@@ -137,6 +137,23 @@ fn split_to_an_unwritable_target_reports_once_per_synthesis_and_exits_zero() {
 }
 
 #[test]
+fn split_probe_leaves_an_unsynthesized_run_without_touching_part_files() {
+    if !have_data() {
+        return;
+    }
+    let dir = scratch_dir("split_probe");
+    let existing = dir.join("kept_01.wav");
+    std::fs::write(&existing, b"previous run").expect("seed part");
+    let out = run_with_stdin(&["-q", "-w", dir.join("kept.wav").to_str().expect("utf8"), "--split=1", "hi"], "");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(std::fs::read(&existing).expect("part"), b"previous run");
+    let out = run_with_stdin(&["-q", "-w", dir.join("fresh.wav").to_str().expect("utf8"), "--split=1", "hi"], "");
+    assert_eq!(out.status.code(), Some(0));
+    assert!(!dir.join("fresh_01.wav").exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn streaming_texts_ends_on_one_final_chunk_for_empty_input() {
     if !have_data() {
         return;

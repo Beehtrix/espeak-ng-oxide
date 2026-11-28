@@ -216,7 +216,7 @@ fn run() -> std::io::Result<()> {
         .map(|m| (m, cli.wave_out.clone().unwrap_or_else(|| PathBuf::from("stdout"))));
     if let Some((_, path)) = split.as_ref().filter(|_| !texts.is_empty()) {
         let first = split_part_path(path, 1);
-        if std::fs::File::create(&first).is_err() {
+        if !part_is_writable(&first) {
             return report_unwritable(&cli, &texts, &first, &|t| announcement(&cli, t));
         }
     }
@@ -1072,6 +1072,17 @@ fn write_split_wavs(
         std::fs::write(split_part_path(path, n + 1), &buf)?;
     }
     Ok(())
+}
+
+/// Whether `path` can be opened for writing; an existing file keeps its contents and a
+/// file the probe created is removed again.
+fn part_is_writable(path: &Path) -> bool {
+    let existed = path.exists();
+    let writable = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(path).is_ok();
+    if writable && !existed {
+        let _ = std::fs::remove_file(path);
+    }
+    writable
 }
 
 /// The file of part `number`: `out.wav` → `out_01.wav`, `out` → `out_01`.
