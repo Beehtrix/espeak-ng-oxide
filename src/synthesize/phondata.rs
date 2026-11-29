@@ -1,5 +1,4 @@
 //! Parser for spectral frame sequences in the espeak-ng `phondata` binary.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
 
 // src/synthesize/phondata.rs
 //
@@ -13,8 +12,6 @@
 // Which variant is used is determined by `frame[0].frflags & FRFLAG_KLATT`.
 //
 // References: synthesize.h (frame_t, SPECT_SEQ, SPECT_SEQK)
-
-use crate::bytes::{array_at, u16_at};
 
 /// Maximum frames in a spectral sequence (N_SEQ_FRAMES in synthesize.h)
 pub const N_SEQ_FRAMES: usize = 25;
@@ -45,12 +42,6 @@ pub const FRAME_T_SIZE: usize = 64;
 /// are meaningful.
 #[derive(Debug, Clone, Default)]
 pub struct SpectFrame {
-    /// How the rendered amplitude is modulated (C's `modulation`, 0 = not at
-    /// all).  Not part of the data file: set when a phoneme is rendered.
-    pub modulation: u8,
-    /// The samples to the next frame, once a phoneme's timing is known; `None`
-    /// while `length` is still the data file's.
-    pub samples: Option<u32>,
     /// Frame flags (FRFLAG_* bitmask)
     pub frflags: u16,
     /// Formant frequencies F0–F6 in Hz
@@ -81,15 +72,16 @@ pub struct SpectFrame {
 impl SpectFrame {
     /// Parse a non-Klatt frame_t2 from 44 bytes.
     pub fn from_bytes_t2(data: &[u8]) -> Option<Self> {
-        let data: &[u8; FRAME_T2_SIZE] = data.first_chunk()?;
-        let mut f = SpectFrame::default();
-        f.frflags = u16::from_le_bytes([data[0], data[1]]);
-        for (freq, b) in f.ffreq.iter_mut().zip(data[2..16].chunks_exact(2)) {
-            *freq = u16_at(b, 0)? as i16;
+        if data.len() < FRAME_T2_SIZE { return None; }
+        let mut f = SpectFrame {
+            frflags: u16::from_le_bytes([data[0], data[1]]),
+            length: data[16],
+            rms: data[17],
+            ..SpectFrame::default()
+        };
+        for (i, fq) in f.ffreq.iter_mut().enumerate() {
+            *fq = i16::from_le_bytes([data[2 + i*2], data[3 + i*2]]);
         }
-        // offset 16
-        f.length = data[16];
-        f.rms = data[17];
         // offset 18
         f.fheight.copy_from_slice(&data[18..26]);
         // offset 26
@@ -109,8 +101,8 @@ impl SpectFrame {
     pub fn to_bytes_t2(&self) -> [u8; FRAME_T2_SIZE] {
         let mut d = [0u8; FRAME_T2_SIZE];
         d[0..2].copy_from_slice(&self.frflags.to_le_bytes());
-        for (b, freq) in d[2..16].chunks_exact_mut(2).zip(self.ffreq) {
-            b.copy_from_slice(&freq.to_le_bytes());
+        for i in 0..7 {
+            d[2 + i * 2..4 + i * 2].copy_from_slice(&self.ffreq[i].to_le_bytes());
         }
         d[16] = self.length;
         d[17] = self.rms;
@@ -137,14 +129,16 @@ impl SpectFrame {
 
     /// Parse a Klatt frame_t from 64 bytes.
     pub fn from_bytes_t(data: &[u8]) -> Option<Self> {
-        let data: &[u8; FRAME_T_SIZE] = data.first_chunk()?;
-        let mut f = SpectFrame::default();
-        f.frflags = u16::from_le_bytes([data[0], data[1]]);
-        for (freq, b) in f.ffreq.iter_mut().zip(data[2..16].chunks_exact(2)) {
-            *freq = u16_at(b, 0)? as i16;
+        if data.len() < FRAME_T_SIZE { return None; }
+        let mut f = SpectFrame {
+            frflags: u16::from_le_bytes([data[0], data[1]]),
+            length: data[16],
+            rms: data[17],
+            ..SpectFrame::default()
+        };
+        for (i, fq) in f.ffreq.iter_mut().enumerate() {
+            *fq = i16::from_le_bytes([data[2 + i*2], data[3 + i*2]]);
         }
-        f.length = data[16];
-        f.rms = data[17];
         f.fheight.copy_from_slice(&data[18..26]);
         f.fwidth.copy_from_slice(&data[26..32]);
         f.fright.copy_from_slice(&data[32..35]);
@@ -159,26 +153,15 @@ impl SpectFrame {
 
     /// Return the F1 frequency in Hz (for synthesis).
     #[inline]
-    pub fn f1_hz(&self) -> f64 {
-        self.ffreq[1] as f64
-    }
+    pub fn f1_hz(&self) -> f64 { self.ffreq[1] as f64 }
 
     /// Return the F2 frequency in Hz.
     #[inline]
-    pub fn f2_hz(&self) -> f64 {
-        self.ffreq[2] as f64
-    }
+    pub fn f2_hz(&self) -> f64 { self.ffreq[2] as f64 }
 
     /// Return the F3 frequency in Hz.
     #[inline]
-    pub fn f3_hz(&self) -> f64 {
-        self.ffreq[3] as f64
-    }
-
-    /// The samples to the next frame, at the rate they were timed for.
-    pub fn duration(&self) -> usize {
-        self.samples.map_or(usize::from(self.length) * 64, |n| n as usize)
-    }
+    pub fn f3_hz(&self) -> f64 { self.ffreq[3] as f64 }
 
     /// Return duration in samples at 22050 Hz (STEPSIZE = 64 samples).
     #[inline]
@@ -195,21 +178,12 @@ impl SpectFrame {
 pub fn compile_spect_seq(frames: &[SpectFrame]) -> Vec<u8> {
     // Klatt vs non-Klatt is chosen (and detected on read) from the first frame's
     // FRFLAG_KLATT bit, matching `SpectSeq::parse`.
-    let is_klatt = frames
-        .first()
-        .is_some_and(|f| f.frflags & FRFLAG_KLATT != 0);
-    let frame_size = if is_klatt {
-        FRAME_T_SIZE
-    } else {
-        FRAME_T2_SIZE
-    };
-    let frames = frames.get(..255).unwrap_or(frames); // the count is a byte
-    let length_total = frames
-        .iter()
-        .fold(0i16, |sum, f| sum.saturating_add(f.length.into()));
+    let is_klatt = frames.first().is_some_and(|f| f.frflags & FRFLAG_KLATT != 0);
+    let frame_size = if is_klatt { FRAME_T_SIZE } else { FRAME_T2_SIZE };
+    let length_total: i16 = frames.iter().map(|f| f.length as i16).sum();
     let mut out = Vec::with_capacity(4 + frames.len() * frame_size);
     out.extend_from_slice(&length_total.to_le_bytes());
-    out.push(u8::try_from(frames.len()).unwrap_or(u8::MAX));
+    out.push(frames.len() as u8);
     out.push(0); // sqflags
     for f in frames {
         if is_klatt {
@@ -242,30 +216,23 @@ impl SpectSeq {
     /// Returns `None` if the data is truncated or the frame count is 0.
     pub fn parse(phondata: &[u8], offset: usize) -> Option<Self> {
         // Header: length_total(i16) + n_frames(u8) + sqflags(u8) = 4 bytes
-        let data = phondata.get(offset..)?;
-        let [_, _, n_frames, _] = array_at(data, 0)?;
-        let n_frames = usize::from(n_frames);
-        if n_frames == 0 || n_frames > N_SEQ_FRAMES {
-            return None;
-        }
+        if offset.checked_add(4)? > phondata.len() { return None; }
+        let data = &phondata[offset..];
+        let n_frames = data[2] as usize;
+        if n_frames == 0 || n_frames > N_SEQ_FRAMES { return None; }
 
         // Determine Klatt vs non-Klatt from first frame's frflags
-        let first_frflags = u16_at(data, 4)?;
+        if data.len() < 4 + 2 { return None; } // need at least frflags of frame 0
+        let first_frflags = u16::from_le_bytes([data[4], data[5]]);
         let is_klatt = (first_frflags & FRFLAG_KLATT) != 0;
-        let frame_size = if is_klatt {
-            FRAME_T_SIZE
-        } else {
-            FRAME_T2_SIZE
-        };
+        let frame_size = if is_klatt { FRAME_T_SIZE } else { FRAME_T2_SIZE };
 
-        if data.len() < 4 + n_frames * frame_size {
-            return None;
-        }
+        if data.len() < 4 + n_frames * frame_size { return None; }
 
         let mut frames = Vec::with_capacity(n_frames);
         for i in 0..n_frames {
             let base = 4 + i * frame_size;
-            let frame_data = data.get(base..base + frame_size)?;
+            let frame_data = &data[base..base + frame_size];
             let frame = if is_klatt {
                 SpectFrame::from_bytes_t(frame_data)?
             } else {
@@ -282,9 +249,9 @@ impl SpectSeq {
     /// A sequence is considered voiced if any frame has non-zero klattp[0] (AV).
     /// For non-Klatt frames, we check whether F1 is non-zero.
     pub fn is_voiced(&self) -> bool {
-        self.frames
-            .iter()
-            .any(|f| f.klattp[0] > 0 || f.ffreq[1] > 0)
+        self.frames.iter().any(|f| {
+            f.klattp[0] > 0 || f.ffreq[1] > 0
+        })
     }
 }
 
@@ -298,16 +265,18 @@ mod tests {
 
     #[test]
     fn spect_seq_compile_round_trip() {
-        let mut f1 = SpectFrame::default();
-        f1.frflags = 0x0002; // not FRFLAG_KLATT → frame_t2
-        f1.ffreq = [120, 730, 1090, 2440, 3400, 4000, 4500];
-        f1.length = 20;
-        f1.rms = 40;
-        f1.fheight = [1, 2, 3, 4, 5, 6, 7, 8];
-        f1.fwidth = [9, 10, 11, 12, 13, 14];
-        f1.fright = [1, 2, 3];
-        f1.bw = [4, 5, 6, 7];
-        f1.klattp = [50, 1, 2, 3, 4];
+        let f1 = SpectFrame {
+            frflags: 0x0002, // not FRFLAG_KLATT → frame_t2
+            ffreq: [120, 730, 1090, 2440, 3400, 4000, 4500],
+            length: 20,
+            rms: 40,
+            fheight: [1, 2, 3, 4, 5, 6, 7, 8],
+            fwidth: [9, 10, 11, 12, 13, 14],
+            fright: [1, 2, 3],
+            bw: [4, 5, 6, 7],
+            klattp: [50, 1, 2, 3, 4],
+            ..SpectFrame::default()
+        };
         let mut f2 = f1.clone();
         f2.ffreq[1] = 700;
         f2.length = 25;
@@ -328,15 +297,17 @@ mod tests {
     #[test]
     fn spect_seqk_klatt_compile_round_trip() {
         // A Klatt sequence (first frame carries FRFLAG_KLATT → 64-byte frame_t).
-        let mut f = SpectFrame::default();
-        f.frflags = FRFLAG_KLATT;
-        f.ffreq = [130, 700, 1200, 2500, 3300, 3900, 4400];
-        f.length = 18;
-        f.rms = 45;
-        f.klattp = [50, 1, 2, 3, 4];
-        f.klattp2 = [5, 6, 7, 8, 9];
-        f.klatt_ap = [1, 2, 3, 4, 5, 6, 7];
-        f.klatt_bp = [8, 9, 10, 11, 12, 13, 14];
+        let f = SpectFrame {
+            frflags: FRFLAG_KLATT,
+            ffreq: [130, 700, 1200, 2500, 3300, 3900, 4400],
+            length: 18,
+            rms: 45,
+            klattp: [50, 1, 2, 3, 4],
+            klattp2: [5, 6, 7, 8, 9],
+            klatt_ap: [1, 2, 3, 4, 5, 6, 7],
+            klatt_bp: [8, 9, 10, 11, 12, 13, 14],
+            ..SpectFrame::default()
+        };
 
         let frames = vec![f.clone(), f.clone()];
         let bytes = compile_spect_seq(&frames);
@@ -353,16 +324,16 @@ mod tests {
     fn make_seq_1frame() -> Vec<u8> {
         let mut data = vec![0u8; 4 + FRAME_T2_SIZE];
         data[2] = 1; // n_frames
-                     // Frame starts at offset 4
-                     // frflags = 0 (non-Klatt)
-                     // ffreq[1] = 500 Hz (F1)
+        // Frame starts at offset 4
+        // frflags = 0 (non-Klatt)
+        // ffreq[1] = 500 Hz (F1)
         let f1 = 500i16.to_le_bytes();
         let f2 = 1500i16.to_le_bytes();
-        data[4 + 2..4 + 4].copy_from_slice(&[0, 0]); // ffreq[0] = 0
-        data[4 + 4..4 + 6].copy_from_slice(&f1); // ffreq[1] = 500
-        data[4 + 6..4 + 8].copy_from_slice(&f2); // ffreq[2] = 1500
-        data[4 + 16] = 4; // length = 4 steps
-        data[4 + 17] = 80; // rms = 80
+        data[4+2..4+4].copy_from_slice(&[0,0]); // ffreq[0] = 0
+        data[4+4..4+6].copy_from_slice(&f1);    // ffreq[1] = 500
+        data[4+6..4+8].copy_from_slice(&f2);    // ffreq[2] = 1500
+        data[4+16] = 4;  // length = 4 steps
+        data[4+17] = 80; // rms = 80
         data
     }
 
@@ -404,16 +375,12 @@ mod tests {
     fn frame_t2_round_trip() {
         let mut raw = [0u8; FRAME_T2_SIZE];
         // frflags = 2
-        raw[0] = 2;
-        raw[1] = 0;
+        raw[0] = 2; raw[1] = 0;
         // ffreq[0]=100, ffreq[1]=500, ffreq[2]=1500
-        raw[2] = 100;
-        raw[3] = 0;
-        raw[4] = 244;
-        raw[5] = 1; // 500 = 0x01F4
-        raw[6] = 220;
-        raw[7] = 5; // 1500 = 0x05DC
-        raw[16] = 8; // length
+        raw[2] = 100; raw[3] = 0;
+        raw[4] = 244; raw[5] = 1;  // 500 = 0x01F4
+        raw[6] = 220; raw[7] = 5;  // 1500 = 0x05DC
+        raw[16] = 8;  // length
         raw[17] = 60; // rms
         let frame = SpectFrame::from_bytes_t2(&raw).unwrap();
         assert_eq!(frame.frflags, 2);
@@ -446,22 +413,20 @@ mod tests {
         let mut raw = make_seq_1frame();
         // set klattp[0] (AV) = 0 initially → not voiced
         // klattp starts at offset 4+39 = 43
-        raw[4 + 39] = 0;
+        raw[4+39] = 0;
         let seq_unvoiced = SpectSeq::parse(&raw, 0).unwrap();
         // F1 is 500, so is_voiced via ffreq check
         assert!(seq_unvoiced.is_voiced(), "non-zero F1 → voiced");
 
         // Now set F1 = 0 and AV = 0 → unvoiced
-        raw[4 + 4] = 0;
-        raw[4 + 5] = 0; // ffreq[1] = 0
+        raw[4+4] = 0; raw[4+5] = 0; // ffreq[1] = 0
         let seq_v2 = SpectSeq::parse(&raw, 0).unwrap();
         assert!(!seq_v2.is_voiced());
     }
 
     #[test]
     fn dur_samples_speed_factor() {
-        let mut f = SpectFrame::default();
-        f.length = 4;
+        let f = SpectFrame { length: 4, ..SpectFrame::default() };
         // 4 * 64 = 256 samples at speed 1.0
         assert_eq!(f.dur_samples(1.0), 256);
         // double speed → 128

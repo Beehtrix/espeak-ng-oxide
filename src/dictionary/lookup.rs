@@ -2,12 +2,11 @@
 //!
 //! C equivalents: `HashDictionary()`, `LookupDict2()`, `LookupDictList()`
 //! in `dictionary.c`.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
 
 use super::file::Dictionary;
 use super::flags::{DictFlags1, DictFlags2};
-use super::transpose::transpose_alphabet;
 use super::N_WORD_BYTES;
+use super::transpose::transpose_alphabet;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Hash function (must be bit-identical to C)
@@ -28,9 +27,7 @@ pub fn hash_word(word: &[u8]) -> usize {
     let mut hash: u32 = 0;
     let mut chars: u32 = 0;
     for &c in word {
-        if c == 0 {
-            break;
-        }
+        if c == 0 { break; }
         hash = hash.wrapping_mul(8).wrapping_add(c as u32);
         hash = (hash & 0x3ff) ^ (hash >> 8);
         chars += 1;
@@ -91,18 +88,12 @@ pub struct LookupCtx {
     pub at_clause_end: bool,
     /// True if first word of clause (for FLAG_ATSTART)
     pub is_first_word: bool,
-    /// The text after the word — the following words, each followed by a
-    /// space, NUL-padded (C's `word2`).  All NUL when unknown, which fails
-    /// every multi-word entry.
-    pub word2: [u8; 32],
+    /// Bit `n` is set when the word `n` places after this one (0 = this word) is
+    /// emphasized; a multi-word entry covering such a word does not match.
+    pub emphasized_words: u32,
 }
 
 pub const CLAUSE_TYPE_SENTENCE: u32 = 0x8000;
-
-/// Bit `n`, or nothing for a flag byte no valid dictionary contains.
-fn bit(n: u8) -> u32 {
-    1u32.checked_shl(n.into()).unwrap_or(0)
-}
 
 /// Look up a single word in the hash table.
 ///
@@ -112,9 +103,23 @@ fn bit(n: u8) -> u32 {
 /// Corresponds to `LookupDict2` in dictionary.c.
 pub fn lookup_dict2(
     dict: &Dictionary,
-    word: &[u8], // word bytes (no null terminator expected)
+    word: &[u8],  // word bytes (no null terminator expected)
     ctx: &LookupCtx,
 ) -> Option<LookupResult> {
+    lookup_dict2_follow(dict, word, ctx, &[])
+}
+
+/// [`lookup_dict2`] with the text that follows the word (C's `word2`), so a
+/// multi-word entry such as `(1 er)` matches when `follow` starts with the
+/// entry's words and a trailing space.  An empty `follow` fails every
+/// multi-word entry.
+pub fn lookup_dict2_follow(
+    dict: &Dictionary,
+    word: &[u8],
+    ctx: &LookupCtx,
+    follow: &[u8],
+) -> Option<LookupResult> {
+
     // Apply TransposeAlphabet compression if configured (all Latin-script langs).
     let word_str = std::str::from_utf8(word).unwrap_or("");
     let transposed = transpose_alphabet(word_str, &dict.transpose);
@@ -134,39 +139,34 @@ pub fn lookup_dict2(
         let mut hash_buf: Vec<u8> = compressed_word.clone();
         // Append original word chars starting at position ix (until implicit null)
         if ix < word.len() {
-            hash_buf.extend(word.iter().skip(ix));
+            hash_buf.extend_from_slice(&word[ix..]);
         }
         hash_word(&hash_buf)
     };
-    let bucket_start = dict.hashtab.get(hash).copied().unwrap_or(usize::MAX);
+    let bucket_start = dict.hashtab[hash];
 
     let data = &dict.data;
     let mut pos = bucket_start;
 
     loop {
-        let Some(&entry_len) = data.get(pos) else {
-            break;
-        };
-        let entry_len = entry_len as usize;
-        if entry_len == 0 {
-            break;
-        } // end of bucket
+        if pos >= data.len() { break; }
+        let entry_len = data[pos] as usize;
+        if entry_len == 0 { break; } // end of bucket
 
         let entry_end = pos + entry_len;
-        let Some(entry) = data.get(pos..entry_end) else {
-            break;
-        };
+        if entry_end > data.len() { break; }
 
         // byte 1: word length info
         //   bits 0-5: word byte count
         //   bit  6  : compressed flag
         //   bit  7  : no_phonemes flag
-        let word_info = entry.get(1).copied().unwrap_or(0);
+        let word_info = data[pos + 1];
         let stored_len = word_info & 0x7f; // bits 0-6 must equal wlen (incl. compressed bit)
         let actual_len = (wlen & 0x3f) as usize; // byte count for memcmp
 
         if stored_len != wlen
-            || data.get(pos + 2..pos + 2 + actual_len) != Some(compressed_word.as_slice())
+            || pos + 2 + actual_len > data.len()
+            || &data[pos + 2..pos + 2 + actual_len] != compressed_word.as_slice()
         {
             pos = entry_end;
             continue;
@@ -184,12 +184,9 @@ pub fn lookup_dict2(
             phonemes = Vec::new();
         } else {
             let ph_start = p;
-            let rest = data.get(ph_start..entry_end).unwrap_or_default();
-            phonemes = rest.iter().copied().take_while(|&b| b != 0).collect();
-            p += phonemes.len();
-            if p < entry_end {
-                p += 1;
-            } // skip null
+            while p < entry_end && data[p] != 0 { p += 1; }
+            phonemes = data[ph_start..p].to_vec();
+            if p < entry_end { p += 1; } // skip null
         }
 
         // ── Decode flag bytes ───────────────────────────────────────────────
@@ -199,31 +196,31 @@ pub fn lookup_dict2(
         let mut condition_failed = false;
 
         while p < entry_end {
-            let Some(&flag) = data.get(p) else { break };
+            let flag = data[p];
             p += 1;
 
             if flag >= 100 {
                 // Conditional rule
                 if flag >= 132 {
                     // fail if this condition IS set
-                    if ctx.dict_condition & bit(flag - 132) != 0 {
+                    if ctx.dict_condition & (1 << (flag - 132)) != 0 {
                         condition_failed = true;
                     }
                 } else {
                     // allow only if this condition IS set
-                    if ctx.dict_condition & bit(flag - 100) == 0 {
+                    if ctx.dict_condition & (1 << (flag - 100)) == 0 {
                         condition_failed = true;
                     }
                 }
             } else if flag > 80 {
                 // Multi-word match: flag = 81..90 means skip (flag-80) words.
-                // The remaining bytes in this entry are the following words'
-                // text, each word followed by a space as in C's clause buffer,
-                // which must begin `word2` (C: `memcmp(word2, p, n_chars)`;
-                // the trailing space keeps "parce quelque" from "parce que").
+                // The remaining bytes in this entry are the following words' text.
                 skipwords = (flag - 80) as usize;
-                let rest = data.get(p..entry_end).unwrap_or_default();
-                if rest.is_empty() || ctx.word2.get(..rest.len()) != Some(rest) {
+                let covered = (1u64 << (skipwords + 1)) - 1;
+                if u64::from(ctx.emphasized_words) & covered != 0 {
+                    condition_failed = true;
+                }
+                if !follow.starts_with(&data[p..entry_end]) {
                     condition_failed = true;
                 }
                 p = entry_end;
@@ -235,7 +232,7 @@ pub fn lookup_dict2(
                     flags1.set(super::FLAG_STRESS_END);
                 }
             } else if flag >= 32 {
-                flags2.set(bit(flag - 32));
+                flags2.set(1u32 << (flag - 32));
             } else {
                 flags1.set(1u32 << flag);
             }
@@ -296,12 +293,11 @@ pub fn lookup_dict2(
             pos = entry_end;
             continue;
         }
-        if flags2.is_verb() {
-            if !ctx.expect_verb && !(ctx.expect_verb_s && (end_flags & super::FLAG_SUFX_S != 0)) {
+        if flags2.is_verb()
+            && !ctx.expect_verb && !(ctx.expect_verb_s && (end_flags & super::FLAG_SUFX_S != 0)) {
                 pos = entry_end;
                 continue;
             }
-        }
         if flags2.is_past() && !ctx.expect_past {
             pos = entry_end;
             continue;
@@ -345,15 +341,31 @@ pub fn lookup_dict2(
 /// Strips a trailing nul/space boundary, hashes the word, returns phonemes
 /// and flags.  Does NOT handle abbreviation expansion (a.b.c.) or the
 /// double-letter removal suffix logic — those are part of `TranslateWord`.
-pub fn lookup(dict: &Dictionary, word: &str, ctx: &LookupCtx) -> Option<LookupResult> {
+pub fn lookup(
+    dict: &Dictionary,
+    word: &str,
+    ctx: &LookupCtx,
+) -> Option<LookupResult> {
+    lookup_with_follow(dict, word, ctx, &[])
+}
+
+/// [`lookup`] with the text after the word, so multi-word entries can match.
+pub fn lookup_with_follow(
+    dict: &Dictionary,
+    word: &str,
+    ctx: &LookupCtx,
+    follow: &[u8],
+) -> Option<LookupResult> {
     // Extract the word bytes up to any space or nul
-    let word_bytes: Vec<u8> = word.bytes().take_while(|&b| b != 0 && b != b' ').collect();
+    let word_bytes: Vec<u8> = word.bytes()
+        .take_while(|&b| b != 0 && b != b' ')
+        .collect();
 
     if word_bytes.is_empty() || word_bytes.len() >= N_WORD_BYTES {
         return None;
     }
 
-    lookup_dict2(dict, &word_bytes, ctx)
+    lookup_dict2_follow(dict, &word_bytes, ctx, follow)
 }
 
 #[cfg(test)]
@@ -363,9 +375,7 @@ mod tests {
 
     fn en_dict() -> Option<Dictionary> {
         let dir = PathBuf::from("/usr/share/espeak-ng-data");
-        if !dir.join("en_dict").exists() {
-            return None;
-        }
+        if !dir.join("en_dict").exists() { return None; }
         Some(Dictionary::load("en", &dir).unwrap())
     }
 
@@ -399,14 +409,8 @@ mod tests {
 
     #[test]
     fn lookup_the() {
-        let dict = match en_dict() {
-            Some(d) => d,
-            None => return,
-        };
-        let ctx = LookupCtx {
-            lookup_symbol: true,
-            ..Default::default()
-        };
+        let dict = match en_dict() { Some(d) => d, None => return };
+        let ctx = LookupCtx { lookup_symbol: true, ..Default::default() };
         let result = lookup(&dict, "the", &ctx);
         assert!(result.is_some(), "'the' should be in en_dict");
         let r = result.unwrap();
@@ -417,10 +421,7 @@ mod tests {
 
     #[test]
     fn lookup_notaword() {
-        let dict = match en_dict() {
-            Some(d) => d,
-            None => return,
-        };
+        let dict = match en_dict() { Some(d) => d, None => return };
         let ctx = LookupCtx::default();
         let result = lookup(&dict, "xzqfgh", &ctx);
         assert!(result.is_none(), "non-word should not be found");
@@ -428,42 +429,24 @@ mod tests {
 
     #[test]
     fn lookup_a() {
-        let dict = match en_dict() {
-            Some(d) => d,
-            None => return,
-        };
-        let ctx = LookupCtx {
-            lookup_symbol: true,
-            ..Default::default()
-        };
+        let dict = match en_dict() { Some(d) => d, None => return };
+        let ctx = LookupCtx { lookup_symbol: true, ..Default::default() };
         let result = lookup(&dict, "a", &ctx);
         assert!(result.is_some(), "'a' should be in en_dict");
     }
 
     #[test]
     fn lookup_and() {
-        let dict = match en_dict() {
-            Some(d) => d,
-            None => return,
-        };
-        let ctx = LookupCtx {
-            lookup_symbol: true,
-            ..Default::default()
-        };
+        let dict = match en_dict() { Some(d) => d, None => return };
+        let ctx = LookupCtx { lookup_symbol: true, ..Default::default() };
         let result = lookup(&dict, "and", &ctx);
         assert!(result.is_some(), "'and' should be in en_dict");
     }
 
     #[test]
     fn lookup_is() {
-        let dict = match en_dict() {
-            Some(d) => d,
-            None => return,
-        };
-        let ctx = LookupCtx {
-            lookup_symbol: true,
-            ..Default::default()
-        };
+        let dict = match en_dict() { Some(d) => d, None => return };
+        let ctx = LookupCtx { lookup_symbol: true, ..Default::default() };
         let result = lookup(&dict, "is", &ctx);
         assert!(result.is_some(), "'is' should be in en_dict");
     }

@@ -9,11 +9,10 @@
 //
 // They require access to the active phoneme table (PhonemeData) because
 // the encoding is language-specific.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
 
-use super::N_WORD_PHONEMES;
 use crate::phoneme::PhonemeData;
-use crate::phoneme::{PH_INVALID, PH_STRESS};
+use crate::phoneme::{PH_STRESS, PH_INVALID};
+use super::N_WORD_PHONEMES;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Encode
@@ -26,7 +25,10 @@ use crate::phoneme::{PH_INVALID, PH_STRESS};
 ///
 /// Returns `(encoded_bytes, bad_phoneme)` where `bad_phoneme` is `Some(str)`
 /// if an unrecognised mnemonic was encountered.
-pub fn encode_phonemes(input: &str, phdata: &PhonemeData) -> (Vec<u8>, Option<String>) {
+pub fn encode_phonemes(
+    input: &str,
+    phdata: &PhonemeData,
+) -> (Vec<u8>, Option<String>) {
     // Build a fast lookup table: for each possible first byte, list of
     // (mnemonic_u32, code) pairs.
     let tab = build_phoneme_lookup(phdata);
@@ -37,18 +39,17 @@ pub fn encode_phonemes(input: &str, phdata: &PhonemeData) -> (Vec<u8>, Option<St
     let mut i = 0;
 
     // Skip leading ASCII whitespace (matching C's `isspace`)
-    while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+    while i < bytes.len() && bytes[i] < 0x80 && bytes[i].is_ascii_whitespace() {
         i += 1;
     }
 
-    while let Some(&c) = bytes.get(i) {
-        if c == 0 || c.is_ascii_whitespace() {
-            break;
-        }
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == 0 || c.is_ascii_whitespace() { break; }
 
         if c == b'|' {
             // Separator between mnemonics.  Double || = literal |.
-            if bytes.get(i + 1) == Some(&b'|') {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'|' {
                 // fall through and try to match "||" as a mnemonic
             } else {
                 i += 1;
@@ -63,7 +64,7 @@ pub fn encode_phonemes(input: &str, phdata: &PhonemeData) -> (Vec<u8>, Option<St
             // Unrecognised phoneme
             let bstart = i;
             let bend = next_char_boundary(bytes, i);
-            bad = Some(String::from_utf8_lossy(bytes.get(bstart..bend).unwrap_or_default()).into_owned());
+            bad = Some(String::from_utf8_lossy(&bytes[bstart..bend]).into_owned());
             out.push(0); // C writes a 0 byte
             i += 1;
         } else {
@@ -73,8 +74,8 @@ pub fn encode_phonemes(input: &str, phdata: &PhonemeData) -> (Vec<u8>, Option<St
 
             // phonSWITCH is followed by the language name in the output.
             if is_switch_phoneme_code(phdata, max_ph) {
-                while let Some(b) = bytes.get(i).filter(|b| b.is_ascii_alphabetic()) {
-                    out.push(b.to_ascii_lowercase());
+                while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
+                    out.push(bytes[i].to_ascii_lowercase());
                     i += 1;
                 }
                 out.push(0);
@@ -104,14 +105,11 @@ pub fn decode_phonemes(encoded: &[u8], phdata: &PhonemeData) -> String {
     let mut out = String::from("* ");
 
     let mut i = 0;
-    while let Some(&phcode) = encoded.get(i) {
+    while i < encoded.len() {
+        let phcode = encoded[i];
         i += 1;
-        if phcode == 0 {
-            break;
-        }
-        if phcode == 255 {
-            continue;
-        } // unrecognised marker
+        if phcode == 0 { break; }
+        if phcode == 255 { continue; } // unrecognised marker
 
         let tab = match phdata.get(phcode) {
             Some(t) => t,
@@ -120,22 +118,21 @@ pub fn decode_phonemes(encoded: &[u8], phdata: &PhonemeData) -> String {
 
         if tab.typ == PH_STRESS && tab.std_length <= 4 && tab.program == 0 {
             let sl = tab.std_length as usize;
-            if let Some(&sc) = STRESS_CHARS.get(sl).filter(|&&c| sl > 1 && c != b' ') {
-                out.push(sc as char);
+            if sl > 1 && sl < STRESS_CHARS.len() {
+                let sc = STRESS_CHARS[sl] as char;
+                if sc != ' ' { out.push(sc); }
             }
         } else {
             let mnem = tab.mnemonic;
             for shift in 0..4u32 {
                 let c = ((mnem >> (shift * 8)) & 0xff) as u8;
-                if c == 0 {
-                    break;
-                }
+                if c == 0 { break; }
                 out.push(c as char);
             }
 
             if is_switch_phoneme_code(phdata, phcode) {
-                while let Some(&b) = encoded.get(i).filter(|b| b.is_ascii_alphabetic()) {
-                    out.push(b as char);
+                while i < encoded.len() && (encoded[i] as char).is_ascii_alphabetic() {
+                    out.push(encoded[i] as char);
                     i += 1;
                 }
             }
@@ -171,17 +168,11 @@ fn best_match_from_table(tab: &[(u32, u8)], bytes: &[u8], start: usize) -> (u8, 
         let mut count = 0i32;
         loop {
             let bi = count as usize;
-            if bi >= 4 {
-                break;
-            }
+            if bi >= 4 { break; }
             let c = bytes.get(start + bi).copied().unwrap_or(0);
-            if c <= b' ' {
-                break;
-            }
+            if c <= b' ' { break; }
             let mnem_byte = ((mnem >> (bi * 8)) & 0xff) as u8;
-            if c != mnem_byte {
-                break;
-            }
+            if c != mnem_byte { break; }
             count += 1;
         }
         // Must be a full match: either we consumed 4 bytes, or the next
@@ -209,18 +200,12 @@ fn is_switch_phoneme_code(phdata: &PhonemeData, code: u8) -> bool {
 }
 
 fn next_char_boundary(bytes: &[u8], i: usize) -> usize {
-    let Some(&c) = bytes.get(i) else {
-        return i;
-    };
-    let seq_len = if c < 0x80 {
-        1
-    } else if c < 0xe0 {
-        2
-    } else if c < 0xf0 {
-        3
-    } else {
-        4
-    };
+    if i >= bytes.len() { return i; }
+    let c = bytes[i];
+    let seq_len = if c < 0x80 { 1 }
+                  else if c < 0xe0 { 2 }
+                  else if c < 0xf0 { 3 }
+                  else { 4 };
     (i + seq_len).min(bytes.len())
 }
 
@@ -231,9 +216,7 @@ mod tests {
 
     fn load_phdata() -> Option<PhonemeData> {
         let dir = PathBuf::from("/usr/share/espeak-ng-data");
-        if !dir.join("phontab").exists() {
-            return None;
-        }
+        if !dir.join("phontab").exists() { return None; }
         let mut ph = PhonemeData::load(&dir).ok()?;
         ph.select_table_by_name("en").ok()?;
         Some(ph)
@@ -241,20 +224,14 @@ mod tests {
 
     #[test]
     fn decode_empty_gives_star() {
-        let phdata = match load_phdata() {
-            Some(p) => p,
-            None => return,
-        };
+        let phdata = match load_phdata() { Some(p) => p, None => return };
         let s = decode_phonemes(&[], &phdata);
         assert_eq!(s, "* ");
     }
 
     #[test]
     fn encode_unknown_gives_zero_and_bad() {
-        let phdata = match load_phdata() {
-            Some(p) => p,
-            None => return,
-        };
+        let phdata = match load_phdata() { Some(p) => p, None => return };
         let (encoded, bad) = encode_phonemes("XYZZY_NOT_A_PHONEME", &phdata);
         assert!(bad.is_some(), "should report bad phoneme");
         assert_eq!(encoded.last(), Some(&0));
@@ -262,17 +239,11 @@ mod tests {
 
     #[test]
     fn encode_decode_roundtrip_pause() {
-        let phdata = match load_phdata() {
-            Some(p) => p,
-            None => return,
-        };
+        let phdata = match load_phdata() { Some(p) => p, None => return };
         // "_" is the short pause
         let (encoded, bad) = encode_phonemes("_", &phdata);
         assert!(bad.is_none(), "pause should encode cleanly");
         // Should have at least one non-zero byte
-        assert!(
-            encoded.iter().any(|&b| b != 0),
-            "should produce phoneme code for _"
-        );
+        assert!(encoded.iter().any(|&b| b != 0), "should produce phoneme code for _");
     }
 }

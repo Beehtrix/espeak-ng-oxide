@@ -21,7 +21,6 @@
 //! declination across the whole utterance with a rising tail for questions —
 //! which had no notion of syllables, stress or tunes.
 
-use crate::bytes::Bounded;
 use super::envelopes::ENVELOPE_DATA;
 
 /// Stress levels, as `intonation.c` uses them.
@@ -81,282 +80,35 @@ struct ToneNucleus {
 }
 
 const TONE_HEAD_TABLE: [ToneHead; 13] = [
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 78,
-        body_end: 50,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW,
-    }, // 0 statement
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 78,
-        body_end: 46,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW,
-    }, // 1 comma
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 78,
-        body_end: 46,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW,
-    }, // 2 question
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 90,
-        body_end: 50,
-        body_max_steps: 3,
-        body_lower_u: 9,
-        n_overflow: 5,
-        overflow: &OFLOW_EMF,
-    }, // 3 exclamation
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 78,
-        body_end: 50,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW,
-    }, // 4 statement, emphatic
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 74,
-        body_end: 55,
-        body_max_steps: 4,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW_LESS,
-    }, // 5 statement, less intonation
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 74,
-        body_end: 55,
-        body_max_steps: 4,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW_LESS,
-    }, // 6 comma, less intonation
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 74,
-        body_end: 55,
-        body_max_steps: 4,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW_LESS,
-    }, // 7 comma, less rise
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 78,
-        body_end: 50,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW,
-    }, // 8 raises at end
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 78,
-        body_end: 46,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW,
-    }, // 9 comma
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 78,
-        body_end: 50,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW,
-    }, // 10 question
-    ToneHead {
-        pre_start: 34,
-        pre_end: 41,
-        body_start: 41,
-        body_end: 32,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW_LESS,
-    }, // 11 test
-    ToneHead {
-        pre_start: 46,
-        pre_end: 57,
-        body_start: 55,
-        body_end: 50,
-        body_max_steps: 3,
-        body_lower_u: 7,
-        n_overflow: 5,
-        overflow: &OFLOW_LESS,
-    }, // 12 test
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 78, body_end: 50, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW },      // 0 statement
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 78, body_end: 46, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW },      // 1 comma
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 78, body_end: 46, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW },      // 2 question
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 90, body_end: 50, body_max_steps: 3, body_lower_u: 9, n_overflow: 5, overflow: &OFLOW_EMF },  // 3 exclamation
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 78, body_end: 50, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW },      // 4 statement, emphatic
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 74, body_end: 55, body_max_steps: 4, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW_LESS }, // 5 statement, less intonation
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 74, body_end: 55, body_max_steps: 4, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW_LESS }, // 6 comma, less intonation
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 74, body_end: 55, body_max_steps: 4, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW_LESS }, // 7 comma, less rise
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 78, body_end: 50, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW },      // 8 raises at end
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 78, body_end: 46, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW },      // 9 comma
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 78, body_end: 50, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW },      // 10 question
+    ToneHead { pre_start: 34, pre_end: 41, body_start: 41, body_end: 32, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW_LESS }, // 11 test
+    ToneHead { pre_start: 46, pre_end: 57, body_start: 55, body_end: 50, body_max_steps: 3, body_lower_u: 7, n_overflow: 5, overflow: &OFLOW_LESS }, // 12 test
 ];
 
 const TONE_NUCLEUS_TABLE: [ToneNucleus; 13] = [
-    ToneNucleus {
-        pitch_env0: PITCH_FALL,
-        tonic_max0: 64,
-        tonic_min0: 8,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 70,
-        tonic_min1: 18,
-        tail_start: 24,
-        tail_end: 12,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FRISE,
-        tonic_max0: 80,
-        tonic_min0: 18,
-        pitch_env1: PITCH_FRISE2,
-        tonic_max1: 78,
-        tonic_min1: 22,
-        tail_start: 34,
-        tail_end: 52,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FRISE,
-        tonic_max0: 88,
-        tonic_min0: 22,
-        pitch_env1: PITCH_FRISE2,
-        tonic_max1: 82,
-        tonic_min1: 22,
-        tail_start: 34,
-        tail_end: 64,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FALL,
-        tonic_max0: 92,
-        tonic_min0: 8,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 92,
-        tonic_min1: 80,
-        tail_start: 76,
-        tail_end: 8,
-        flags: T_EMPH,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FALL,
-        tonic_max0: 86,
-        tonic_min0: 4,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 94,
-        tonic_min1: 66,
-        tail_start: 34,
-        tail_end: 10,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FALL,
-        tonic_max0: 62,
-        tonic_min0: 10,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 62,
-        tonic_min1: 20,
-        tail_start: 28,
-        tail_end: 16,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FRISE,
-        tonic_max0: 68,
-        tonic_min0: 18,
-        pitch_env1: PITCH_FRISE2,
-        tonic_max1: 68,
-        tonic_min1: 22,
-        tail_start: 30,
-        tail_end: 44,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FRISE2,
-        tonic_max0: 64,
-        tonic_min0: 16,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 66,
-        tonic_min1: 32,
-        tail_start: 32,
-        tail_end: 18,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_RISE,
-        tonic_max0: 68,
-        tonic_min0: 46,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 42,
-        tonic_min1: 32,
-        tail_start: 46,
-        tail_end: 58,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FRISE,
-        tonic_max0: 78,
-        tonic_min0: 24,
-        pitch_env1: PITCH_FRISE2,
-        tonic_max1: 72,
-        tonic_min1: 22,
-        tail_start: 42,
-        tail_end: 52,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FRISE,
-        tonic_max0: 88,
-        tonic_min0: 34,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 64,
-        tonic_min1: 32,
-        tail_start: 46,
-        tail_end: 82,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FALL,
-        tonic_max0: 56,
-        tonic_min0: 12,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 56,
-        tonic_min1: 20,
-        tail_start: 24,
-        tail_end: 12,
-        flags: 0,
-    },
-    ToneNucleus {
-        pitch_env0: PITCH_FALL,
-        tonic_max0: 70,
-        tonic_min0: 18,
-        pitch_env1: PITCH_FALL,
-        tonic_max1: 70,
-        tonic_min1: 24,
-        tail_start: 32,
-        tail_end: 20,
-        flags: 0,
-    },
+    ToneNucleus { pitch_env0: PITCH_FALL,   tonic_max0: 64, tonic_min0:  8, pitch_env1: PITCH_FALL,   tonic_max1: 70, tonic_min1: 18, tail_start: 24, tail_end: 12, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FRISE,  tonic_max0: 80, tonic_min0: 18, pitch_env1: PITCH_FRISE2, tonic_max1: 78, tonic_min1: 22, tail_start: 34, tail_end: 52, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FRISE,  tonic_max0: 88, tonic_min0: 22, pitch_env1: PITCH_FRISE2, tonic_max1: 82, tonic_min1: 22, tail_start: 34, tail_end: 64, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FALL,   tonic_max0: 92, tonic_min0:  8, pitch_env1: PITCH_FALL,   tonic_max1: 92, tonic_min1: 80, tail_start: 76, tail_end:  8, flags: T_EMPH },
+    ToneNucleus { pitch_env0: PITCH_FALL,   tonic_max0: 86, tonic_min0:  4, pitch_env1: PITCH_FALL,   tonic_max1: 94, tonic_min1: 66, tail_start: 34, tail_end: 10, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FALL,   tonic_max0: 62, tonic_min0: 10, pitch_env1: PITCH_FALL,   tonic_max1: 62, tonic_min1: 20, tail_start: 28, tail_end: 16, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FRISE,  tonic_max0: 68, tonic_min0: 18, pitch_env1: PITCH_FRISE2, tonic_max1: 68, tonic_min1: 22, tail_start: 30, tail_end: 44, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FRISE2, tonic_max0: 64, tonic_min0: 16, pitch_env1: PITCH_FALL,   tonic_max1: 66, tonic_min1: 32, tail_start: 32, tail_end: 18, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_RISE,   tonic_max0: 68, tonic_min0: 46, pitch_env1: PITCH_FALL,   tonic_max1: 42, tonic_min1: 32, tail_start: 46, tail_end: 58, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FRISE,  tonic_max0: 78, tonic_min0: 24, pitch_env1: PITCH_FRISE2, tonic_max1: 72, tonic_min1: 22, tail_start: 42, tail_end: 52, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FRISE,  tonic_max0: 88, tonic_min0: 34, pitch_env1: PITCH_FALL,   tonic_max1: 64, tonic_min1: 32, tail_start: 46, tail_end: 82, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FALL,   tonic_max0: 56, tonic_min0: 12, pitch_env1: PITCH_FALL,   tonic_max1: 56, tonic_min1: 20, tail_start: 24, tail_end: 12, flags: 0 },
+    ToneNucleus { pitch_env0: PITCH_FALL,   tonic_max0: 70, tonic_min0: 18, pitch_env1: PITCH_FALL,   tonic_max1: 70, tonic_min1: 24, tail_start: 32, tail_end: 20, flags: 0 },
 ];
 
 /// A tune from the `intonations` data file (68-byte `TUNE` records).
@@ -388,34 +140,36 @@ pub struct Tune {
 
 /// Parse the `intonations` file into its `TUNE` records (68 bytes each).
 pub fn parse_tunes(data: &[u8]) -> Vec<Tune> {
-    data.chunks_exact(68)
+    data.as_chunks::<68>()
+        .0
+        .iter()
         .map(|t| Tune {
-            name: t.get(..12).unwrap_or_default()
+            name: t[..12]
                 .iter()
                 .take_while(|&&b| b != 0)
                 .map(|&b| b as char)
                 .collect(),
-            head_extend: std::array::from_fn(|i| t.at(16 + i) as i8),
-            prehead_start: t.at(24),
-            prehead_end: t.at(25),
-            stressed_env: t.at(26),
-            stressed_drop: t.at(27) as i32,
-            onset: t.at(30),
-            head_start: t.at(31),
-            head_end: t.at(32),
-            head_last: t.at(33),
-            head_max_steps: t.at(34) as i32,
-            n_head_extend: t.at(35) as usize,
-            unstr_start: std::array::from_fn(|i| t.at(36 + i) as i8),
-            unstr_end: std::array::from_fn(|i| t.at(39 + i) as i8),
-            nucleus0_env: t.at(42),
-            nucleus0_max: t.at(43) as i32,
-            nucleus0_min: t.at(44) as i32,
-            nucleus1_env: t.at(45),
-            nucleus1_max: t.at(46) as i32,
-            nucleus1_min: t.at(47) as i32,
-            tail_start: t.at(48),
-            tail_end: t.at(49),
+            head_extend: std::array::from_fn(|i| t[16 + i] as i8),
+            prehead_start: t[24],
+            prehead_end: t[25],
+            stressed_env: t[26],
+            stressed_drop: t[27] as i32,
+            onset: t[30],
+            head_start: t[31],
+            head_end: t[32],
+            head_last: t[33],
+            head_max_steps: t[34] as i32,
+            n_head_extend: t[35] as usize,
+            unstr_start: std::array::from_fn(|i| t[36 + i] as i8),
+            unstr_end: std::array::from_fn(|i| t[39 + i] as i8),
+            nucleus0_env: t[42],
+            nucleus0_max: t[43] as i32,
+            nucleus0_min: t[44] as i32,
+            nucleus1_env: t[45],
+            nucleus1_max: t[46] as i32,
+            nucleus1_min: t[47] as i32,
+            tail_start: t[48],
+            tail_end: t[49],
         })
         .collect()
 }
@@ -429,17 +183,11 @@ pub struct Syllable {
     pub pitch1: i32,
     pub pitch2: i32,
     pub flags: u8,
-    /// The pitch envelope of a lexical tone, in place of `env`.
-    pub tone_env: Option<[u8; 128]>,
 }
 
 impl Syllable {
     pub fn new(stress: u8) -> Self {
-        Syllable {
-            stress,
-            env: PITCH_FALL,
-            ..Default::default()
-        }
+        Syllable { stress, env: PITCH_FALL, ..Default::default() }
     }
 
     /// The syllable's pitch value (espeak's 0–254 scale) at `t` ∈ [0,1] through
@@ -449,14 +197,10 @@ impl Syllable {
     /// endpoints low-first (`SetPitch2` swaps them) so envelope 0 is the bottom
     /// of the span and 255 the top — `env_fall` therefore starts at 255 and ends
     /// at 0, giving a falling contour.
-    #[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
     pub fn pitch_at(&self, t: f64) -> f64 {
-        let env = match &self.tone_env {
-            Some(env) => env,
-            None => &ENVELOPE_DATA[(self.env as usize).min(ENVELOPE_DATA.len() - 1)],
-        };
+        let env = ENVELOPE_DATA[(self.env as usize).min(ENVELOPE_DATA.len() - 1)];
         let ix = ((t.clamp(0.0, 1.0) * 127.0).round() as usize).min(127);
-        let frac = env.at(ix) as f64 / 255.0;
+        let frac = env[ix] as f64 / 255.0;
         let lo = self.pitch1.min(self.pitch2) as f64;
         let hi = self.pitch1.max(self.pitch2) as f64;
         lo + (hi - lo) * frac
@@ -483,39 +227,35 @@ fn set_pitch(syl: &mut Syllable, base: i32, drop: i32) {
 }
 
 /// Where the tonic syllable falls, and how many syllables precede/follow it.
-struct Layout {
+#[derive(Clone, Copy)]
+pub(crate) struct Layout {
     number_pre: usize,
     number_tail: usize,
     tone_posn: usize,
     /// Penultimate stressed syllable — where the tonic moves under
-    /// `OPTION_EMPHASIZE_PENULTIMATE`, which this port doesn't expose yet.
-    #[allow(dead_code)]
+    /// `OPTION_EMPHASIZE_PENULTIMATE`.
     tone_posn2: usize,
 }
 
+impl Layout {
+    /// The layout with the tonic on the penultimate stressed syllable.
+    pub(crate) fn on_penultimate(&self) -> Layout {
+        Layout { tone_posn: self.tone_posn2, ..*self }
+    }
+}
+
 /// `count_pitch_vowels()`.
-#[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
-fn count_pitch_vowels(
-    syls: &mut [Syllable],
-    start: usize,
-    end: usize,
-    clause_end: usize,
-    no_tonic: bool,
-) -> Layout {
+pub(crate) fn count_pitch_vowels(syls: &mut [Syllable], start: usize, end: usize, clause_end: usize, no_tonic: bool) -> Layout {
     let mut max_stress = 0u8;
     let mut max_stress_posn = start;
     let mut max_stress_posn2 = start;
     let mut number_pre: Option<usize> = None;
     let mut last_primary: Option<usize> = None;
 
-    for ix in start..end {
-        let stress = syls.at(ix).stress;
+    for (ix, syl) in syls.iter().enumerate().take(end).skip(start) {
+        let stress = syl.stress;
         if stress >= max_stress {
-            max_stress_posn2 = if stress > max_stress {
-                ix
-            } else {
-                max_stress_posn
-            };
+            max_stress_posn2 = if stress > max_stress { ix } else { max_stress_posn };
             max_stress_posn = ix;
             max_stress = stress;
         }
@@ -540,19 +280,14 @@ fn count_pitch_vowels(
         syls[tone_posn].stress = PRIMARY_LAST;
     }
 
-    Layout {
-        number_pre,
-        number_tail,
-        tone_posn,
-        tone_posn2,
-    }
+    Layout { number_pre, number_tail, tone_posn, tone_posn2 }
 }
 
 /// `count_increments()` — primary stresses up to the tonic syllable.
 fn count_increments(syls: &[Syllable], mut ix: usize, end_ix: usize, min_stress: u8) -> i32 {
     let mut count = 0;
     while ix < end_ix {
-        let stress = syls.at(ix).stress;
+        let stress = syls[ix].stress;
         ix += 1;
         if stress >= PRIMARY_LAST {
             break;
@@ -568,7 +303,7 @@ fn count_increments(syls: &[Syllable], mut ix: usize, end_ix: usize, min_stress:
 fn count_unstressed(syls: &[Syllable], start: usize, end: usize, limit: u8) -> i32 {
     let mut ix = start;
     while ix <= end && ix < syls.len() {
-        if syls.at(ix).stress >= limit {
+        if syls[ix].stress >= limit {
             break;
         }
         ix += 1;
@@ -578,14 +313,7 @@ fn count_unstressed(syls: &[Syllable], start: usize, end: usize, limit: u8) -> i
 
 /// `SetPitchGradient()` — a linear pitch change over a run of syllables, used
 /// for the pre-head, the unstressed syllables in the body, and the tail.
-#[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
-fn set_pitch_gradient(
-    syls: &mut [Syllable],
-    start_ix: usize,
-    end_ix: usize,
-    start_pitch: i32,
-    end_pitch: i32,
-) {
+fn set_pitch_gradient(syls: &mut [Syllable], start_ix: usize, end_ix: usize, start_pitch: i32, end_pitch: i32) {
     let n_increments = end_ix as i32 - start_ix as i32;
     if n_increments <= 0 {
         return;
@@ -597,14 +325,14 @@ fn set_pitch_gradient(
     let mut pitch = start_pitch * 256;
 
     for ix in start_ix..end_ix.min(syls.len()) {
-        let stress = syls.at(ix).stress as usize;
+        let stress = syls[ix].stress as usize;
         if increment > 0 {
             set_pitch(&mut syls[ix], pitch / 256, -(increment / 256));
             pitch += increment;
         } else {
             let mut drop = -(increment / 256);
-            if drop < MIN_DROP.at(stress.min(7)) {
-                drop = MIN_DROP.at(stress.min(7));
+            if drop < MIN_DROP[stress.min(7)] {
+                drop = MIN_DROP[stress.min(7)];
             }
             pitch += increment;
             if drop > 18 {
@@ -617,13 +345,7 @@ fn set_pitch_gradient(
 
 /// `SetHeadIntonation()` — the clause body, stepping the pitch once per primary
 /// stress and falling back to the tune's overflow table when the steps run out.
-#[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
-fn set_head_intonation(
-    syls: &mut [Syllable],
-    tune: &Tune,
-    mut syl_ix: usize,
-    end_ix: usize,
-) -> usize {
+fn set_head_intonation(syls: &mut [Syllable], tune: &Tune, mut syl_ix: usize, end_ix: usize) -> usize {
     let pitch_range = (tune.head_end as i32 - tune.head_start as i32) * 256;
     let pitch_range_abs = pitch_range.abs();
     let drops = &DROPS_0;
@@ -642,7 +364,7 @@ fn set_head_intonation(
     let mut head_final = end_ix;
     if tune.head_last != 255 {
         for ix in (syl_ix..end_ix).rev() {
-            if syls.at(ix).stress >= 4 {
+            if syls[ix].stress >= 4 {
                 head_final = ix;
                 break;
             }
@@ -650,7 +372,7 @@ fn set_head_intonation(
     }
 
     while syl_ix < end_ix && syl_ix < syls.len() {
-        let stress = syls.at(syl_ix).stress;
+        let stress = syls[syl_ix].stress;
 
         if initial || stress >= 4 {
             if initial || stress == 5 {
@@ -667,11 +389,7 @@ fn set_head_intonation(
                 if n_steps > tune.head_max_steps {
                     n_steps = tune.head_max_steps;
                 }
-                increment = if n_steps > 1 {
-                    pitch_range / (n_steps - 1)
-                } else {
-                    0
-                };
+                increment = if n_steps > 1 { pitch_range / (n_steps - 1) } else { 0 };
             } else if syl_ix == head_final {
                 pitch = tune.head_last as i32 * 256;
                 stage = 2;
@@ -683,7 +401,7 @@ fn set_head_intonation(
             } else if n_steps > 0 {
                 pitch += increment;
             } else {
-                let extend = tune.head_extend.at(overflow_ix.min(7)) as i32;
+                let extend = tune.head_extend[overflow_ix.min(7)] as i32;
                 pitch = (tune.head_end as i32 * 256) + (pitch_range_abs * extend) / 64;
                 overflow_ix += 1;
                 if tune.n_head_extend == 0 || overflow_ix >= tune.n_head_extend {
@@ -702,16 +420,15 @@ fn set_head_intonation(
         } else if stress >= secondary {
             n_unstressed = count_unstressed(syls, syl_ix + 1, end_ix, secondary);
             unstressed_ix = 0;
-            set_pitch(&mut syls[syl_ix], pitch / 256, drops.at(stress as usize));
+            set_pitch(&mut syls[syl_ix], pitch / 256, drops[stress as usize]);
         } else {
             let unstressed_inc = if n_unstressed > 1 {
-                (tune.unstr_end.at(stage) as i32 - tune.unstr_start.at(stage) as i32) / (n_unstressed - 1)
+                (tune.unstr_end[stage] as i32 - tune.unstr_start[stage] as i32) / (n_unstressed - 1)
             } else {
                 0
             };
-            let base =
-                pitch / 256 + tune.unstr_start.at(stage) as i32 + unstressed_inc * unstressed_ix;
-            set_pitch(&mut syls[syl_ix], base, drops.at(stress as usize));
+            let base = pitch / 256 + tune.unstr_start[stage] as i32 + unstressed_inc * unstressed_ix;
+            set_pitch(&mut syls[syl_ix], base, drops[stress as usize]);
             unstressed_ix += 1;
         }
 
@@ -722,7 +439,6 @@ fn set_head_intonation(
 
 /// `calc_pitch_segment()` — the body when using the built-in tone tables.
 #[allow(clippy::too_many_arguments)]
-#[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
 fn calc_pitch_segment(
     syls: &mut [Syllable],
     mut ix: usize,
@@ -749,7 +465,7 @@ fn calc_pitch_segment(
     };
 
     while ix < end_ix && ix < syls.len() {
-        let stress = syls.at(ix).stress;
+        let stress = syls[ix].stress;
 
         if initial || stress >= min_stress {
             if initial || stress == 5 {
@@ -759,17 +475,13 @@ fn calc_pitch_segment(
                 if n_steps > th.body_max_steps as i32 {
                     n_steps = th.body_max_steps as i32;
                 }
-                increment = if n_steps > 1 {
-                    pitch_range / (n_steps - 1)
-                } else {
-                    0
-                };
+                increment = if n_steps > 1 { pitch_range / (n_steps - 1) } else { 0 };
                 pitch = th.body_start as i32 * 256;
             } else if n_steps > 0 {
                 pitch += increment;
             } else {
                 pitch = (th.body_end as i32 * 256)
-                    + (pitch_range_abs * overflow_tab.at(overflow.min(4)) as i32) / 64;
+                    + (pitch_range_abs * overflow_tab[overflow.min(4)] as i32) / 64;
                 overflow += 1;
                 if overflow >= n_overflow {
                     overflow = 0;
@@ -781,14 +493,14 @@ fn calc_pitch_segment(
 
         if stress >= PRIMARY {
             syls[ix].stress = PRIMARY_STRESSED;
-            set_pitch(&mut syls[ix], pitch / 256, drops.at(stress as usize));
+            set_pitch(&mut syls[ix], pitch / 256, drops[stress as usize]);
         } else if stress >= SECONDARY {
-            set_pitch(&mut syls[ix], pitch / 256, drops.at(stress as usize));
+            set_pitch(&mut syls[ix], pitch / 256, drops[stress as usize]);
         } else {
             // unstressed: drop the pitch if the previous syllable was stressed
-            let prev_stressed = ix > 0 && (syls.at(ix - 1).stress & 0x3f) >= SECONDARY;
+            let prev_stressed = ix > 0 && (syls[ix - 1].stress & 0x3f) >= SECONDARY;
             let base = pitch / 256 - if prev_stressed { th.body_lower_u } else { 0 };
-            set_pitch(&mut syls[ix], base, drops.at(stress as usize));
+            set_pitch(&mut syls[ix], base, drops[stress as usize]);
         }
 
         ix += 1;
@@ -797,23 +509,9 @@ fn calc_pitch_segment(
 }
 
 /// `calc_pitches2()` — assign pitches using a `TUNE` from the data file.
-#[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
-fn calc_pitches_tune(
-    syls: &mut [Syllable],
-    start: usize,
-    end: usize,
-    tune: &Tune,
-    layout: &Layout,
-    no_tonic: bool,
-) -> u8 {
+pub(crate) fn calc_pitches_tune(syls: &mut [Syllable], start: usize, end: usize, tune: &Tune, layout: &Layout, no_tonic: bool) -> u8 {
     let mut ix = start;
-    set_pitch_gradient(
-        syls,
-        ix,
-        ix + layout.number_pre,
-        tune.prehead_start as i32,
-        tune.prehead_end as i32,
-    );
+    set_pitch_gradient(syls, ix, ix + layout.number_pre, tune.prehead_start as i32, tune.prehead_end as i32);
     ix += layout.number_pre;
 
     ix = set_head_intonation(syls, tune, ix, layout.tone_posn);
@@ -838,7 +536,7 @@ fn calc_pitches_tune(
 
     if layout.tone_posn < syls.len() {
         syls[layout.tone_posn].env = tone_pitch_env;
-        if syls.at(layout.tone_posn).stress == PRIMARY {
+        if syls[layout.tone_posn].stress == PRIMARY {
             syls[layout.tone_posn].stress = PRIMARY_STRESSED;
         }
     }
@@ -848,27 +546,13 @@ fn calc_pitches_tune(
 }
 
 /// `calc_pitches()` with `control != 0` — the built-in tone head/nucleus tables.
-#[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
-fn calc_pitches_table(
-    syls: &mut [Syllable],
-    start: usize,
-    end: usize,
-    tune_number: usize,
-    layout: &Layout,
-    no_tonic: bool,
-) -> u8 {
+pub(crate) fn calc_pitches_table(syls: &mut [Syllable], start: usize, end: usize, tune_number: usize, layout: &Layout, no_tonic: bool) -> u8 {
     let th = &TONE_HEAD_TABLE[tune_number.min(TONE_HEAD_TABLE.len() - 1)];
     let tn = &TONE_NUCLEUS_TABLE[tune_number.min(TONE_NUCLEUS_TABLE.len() - 1)];
     let continuing = start > 0;
 
     let mut ix = start;
-    set_pitch_gradient(
-        syls,
-        ix,
-        ix + layout.number_pre,
-        th.pre_start as i32,
-        th.pre_end as i32,
-    );
+    set_pitch_gradient(syls, ix, ix + layout.number_pre, th.pre_start as i32, th.pre_end as i32);
     ix += layout.number_pre;
 
     ix = calc_pitch_segment(syls, ix, layout.tone_posn, th, PRIMARY, continuing);
@@ -895,7 +579,7 @@ fn calc_pitches_table(
 
     if layout.tone_posn < syls.len() {
         syls[layout.tone_posn].env = tone_pitch_env;
-        if syls.at(layout.tone_posn).stress == PRIMARY {
+        if syls[layout.tone_posn].stress == PRIMARY {
             syls[layout.tone_posn].stress = PRIMARY_STRESSED;
         }
     }
@@ -926,16 +610,6 @@ pub fn calc_pitches(syls: &mut [Syllable], clause_type: usize, tune: Option<&Tun
             calc_pitches_table(syls, 0, end, clause_type.min(3), &layout, no_tonic);
         }
     }
-
-    // `CalcPitches`' unpacking: only a stressed syllable takes the tune's
-    // envelope; the others rise or fall.
-    for syl in syls {
-        if syl.flags & SYL_RISE != 0 {
-            syl.env = PITCH_RISE;
-        } else if syl.stress <= 5 {
-            syl.env = PITCH_FALL;
-        }
-    }
 }
 
 /// `punctuation_to_tone[][]` — which tone table a clause type uses, per
@@ -953,23 +627,20 @@ pub const PUNCT_TO_TONE: [[u8; 6]; 8] = [
 
 /// The tone table for a clause type under an `intonation_group`.
 pub fn tone_for_clause(intonation_group: usize, clause_type: usize) -> usize {
-    let group = if intonation_group >= PUNCT_TO_TONE.len() {
-        1
-    } else {
-        intonation_group
-    };
-    PUNCT_TO_TONE.at(group).at(clause_type.min(5)) as usize
+    let group = if intonation_group >= PUNCT_TO_TONE.len() { 1 } else { intonation_group };
+    PUNCT_TO_TONE[group][clause_type.min(5)] as usize
 }
 
 /// `pitch_adjust_tab[]` — how the user's pitch parameter (0–100, default 50)
 /// scales the voice's base pitch; 128 is unity.
 pub static PITCH_ADJUST_TAB: [u8; 102] = [
-    64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 86, 87, 88,
-    89, 91, 92, 93, 94, 96, 97, 98, 100, 101, 103, 104, 105, 107, 108, 110, 111, 113, 115, 116,
-    118, 119, 121, 123, 124, 126, 128, 130, 132, 133, 135, 137, 139, 141, 143, 145, 147, 149, 151,
-    153, 155, 158, 160, 162, 164, 167, 169, 171, 174, 176, 179, 181, 184, 186, 189, 191, 194, 197,
-    199, 202, 205, 208, 211, 214, 217, 220, 223, 226, 229, 232, 236, 239, 242, 246, 249, 252, 254,
-    255,
+    64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79,
+    80, 81, 82, 83, 84, 86, 87, 88, 89, 91, 92, 93, 94, 96, 97, 98,
+    100, 101, 103, 104, 105, 107, 108, 110, 111, 113, 115, 116, 118, 119, 121, 123,
+    124, 126, 128, 130, 132, 133, 135, 137, 139, 141, 143, 145, 147, 149, 151, 153,
+    155, 158, 160, 162, 164, 167, 169, 171, 174, 176, 179, 181, 184, 186, 189, 191,
+    194, 197, 199, 202, 205, 208, 211, 214, 217, 220, 223, 226, 229, 232, 236, 239,
+    242, 246, 249, 252, 254, 255,
 ];
 
 /// Convert a syllable pitch value (espeak's 0–254 scale) to Hz, using the same
@@ -986,7 +657,7 @@ pub fn pitch_to_hz(value: f64, voice_pitch_base_hz: f64, voice_pitch_range: f64)
 /// <pitch2>` line (default `82 118` → 73 Hz), scaled by `pitch_adjust_tab`.
 pub fn base_pitch_hz(voice_pitch1: f64, user_pitch: u32) -> f64 {
     let ix = (user_pitch as usize).min(PITCH_ADJUST_TAB.len() - 1);
-    (voice_pitch1 - 9.0) * PITCH_ADJUST_TAB.at(ix) as f64 / 128.0
+    (voice_pitch1 - 9.0) * PITCH_ADJUST_TAB[ix] as f64 / 128.0
 }
 
 #[cfg(test)]
@@ -1027,13 +698,8 @@ mod tests {
     fn the_tonic_syllable_gets_the_tune_envelope() {
         let mut syls = syllables(&[1, 4, 1, 4]);
         calc_pitches(&mut syls, 2, None); // question → fall-rise nucleus
-        assert_eq!(
-            syls[3].env, PITCH_FRISE,
-            "tonic carries the question envelope"
-        );
-        // The pre-head climbs to the first stress, so it rises.
-        assert_eq!(syls[0].env, PITCH_RISE);
-        assert_eq!(syls[2].env, PITCH_FALL, "others keep the default");
+        assert_eq!(syls[3].env, PITCH_FRISE, "tonic carries the question envelope");
+        assert_eq!(syls[0].env, PITCH_FALL, "others keep the default");
     }
 
     #[test]
@@ -1043,28 +709,15 @@ mod tests {
         // body still runs, which is why the stresses are promoted as usual.
         let mut syls = syllables(&[1, 4, 1, 4]);
         calc_pitches(&mut syls, 4, None);
-        assert!(
-            syls.iter().skip(1).all(|s| s.env == PITCH_FALL),
-            "no nucleus envelope: {syls:?}"
-        );
+        assert!(syls.iter().all(|s| s.env == PITCH_FALL), "no nucleus envelope: {syls:?}");
     }
 
     #[test]
     fn envelope_interpolates_between_the_span() {
-        let syl = Syllable {
-            stress: 4,
-            env: PITCH_FALL,
-            pitch1: 40,
-            pitch2: 20,
-            flags: 0,
-            ..Syllable::default()
-        };
+        let syl = Syllable { stress: 4, env: PITCH_FALL, pitch1: 40, pitch2: 20, flags: 0 };
         let start = syl.pitch_at(0.0);
         let end = syl.pitch_at(1.0);
-        assert!(
-            start > end,
-            "a falling envelope starts high: {start} → {end}"
-        );
+        assert!(start > end, "a falling envelope starts high: {start} → {end}");
         assert!((20.0..=40.0).contains(&start) && (20.0..=40.0).contains(&end));
     }
 

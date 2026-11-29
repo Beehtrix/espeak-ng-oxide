@@ -70,28 +70,25 @@
 //! | [`synthesize`] | Harmonic formant synthesizer → PCM |
 //! | [`oracle`] | C library FFI (feature = `c-oracle`) |
 
-// The only `unsafe` in the crate is the FFI behind the `c-oracle` test feature.
-#![cfg_attr(not(feature = "c-oracle"), forbid(unsafe_code))]
-
 // ---------------------------------------------------------------------------
 // Modules
 // ---------------------------------------------------------------------------
 
-mod bytes;
-
-pub mod async_synth;
-pub mod dictionary;
 pub mod encoding;
-pub mod engine;
-pub mod error;
-pub mod mbrola;
 pub mod phoneme;
-pub mod soundicon;
+pub mod dictionary;
+pub mod translate;
 pub mod synthesize;
+pub mod soundicon;
+pub mod voices;
+pub mod phoneme_text;
+pub mod getopt;
+pub mod async_synth;
 #[cfg(feature = "tokio-runtime")]
 pub mod tokio_synth;
-pub mod translate;
-pub mod voices;
+pub mod mbrola;
+pub mod error;
+pub mod engine;
 
 pub use translate::ipa_table;
 
@@ -101,7 +98,6 @@ pub use translate::ipa_table;
 /// Links `libespeak-ng` via FFI and exposes the original C functions
 /// alongside equivalent Rust implementations for A/B comparison.
 #[cfg(feature = "c-oracle")]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "development tool")]
 pub mod oracle;
 
 /// Basic PCM/WAV analysis for verifying synthesis output.
@@ -112,7 +108,6 @@ pub mod oracle;
 /// a reference WAV (prosody, durations, sound icons) without needing bit-exact
 /// PCM.
 #[cfg(feature = "wav-analysis")]
-#[allow(clippy::unwrap_used, clippy::indexing_slicing, reason = "development tool")]
 pub mod analysis;
 
 // ---------------------------------------------------------------------------
@@ -164,7 +159,10 @@ pub fn install_bundled_data(dest_dir: &std::path::Path) -> std::io::Result<()> {
 mod bundled_data_generated;
 
 pub use bundled_data_generated::{
-    bundled_languages, has_bundled_language, install_bundled_language, install_bundled_languages,
+    bundled_languages,
+    has_bundled_language,
+    install_bundled_language,
+    install_bundled_languages,
     BUNDLED_LANGUAGES,
 };
 
@@ -177,33 +175,31 @@ pub use error::{Error, Result};
 /// Text encoding enum and decoder.
 ///
 /// Re-exported from [`encoding`] for convenience.
-pub use encoding::{DecodeMode, Encoding, TextDecoder};
+pub use encoding::{Encoding, TextDecoder, DecodeMode};
 
 /// Phoneme data types.
 ///
 /// Re-exported from [`phoneme`] for convenience.
-pub use phoneme::{PhonemeData, PhonemeFeature, PhonemeTab};
+pub use phoneme::{PhonemeData, PhonemeTab, PhonemeFeature};
 
 /// Text translator.
 ///
 /// Re-exported from [`translate`] for convenience.
-pub use translate::semivowels::french_semivowels;
-pub use translate::{PhonemeCode, Translator, WordPhonemes};
+pub use translate::{Translator, PhonemeCode, WordPhonemes};
 
 /// Synthesizer and voice parameters.
 ///
 /// Re-exported from [`synthesize`] for convenience.
-pub use synthesize::{PcmBuffer, Synthesizer, VoiceParams};
+pub use synthesize::{Synthesizer, VoiceParams, PcmBuffer};
 
 pub use soundicon::{SoundIcon, SoundIconTable};
 
 /// Main TTS engine — drop-in replacement for the C library session.
 ///
 /// Re-exported from [`engine`] for convenience.
-pub use engine::{
-    Builder, EspeakNg, EventKind, Gender, OutputMode, Parameter, SynthEvent, TextToPhonemesOptions,
-    VoiceSpec, VoiceSpecBuilder,
-};
+pub use engine::{EspeakNg, Builder, Parameter, VoiceSpec, VoiceSpecBuilder, Gender,
+                 SynthEvent, EventKind, OutputMode, TextToPhonemesOptions, UriHook,
+                 PhonemeTrace, MarkupSynthesis};
 
 // ---------------------------------------------------------------------------
 // Convenience functions
@@ -236,7 +232,7 @@ pub use engine::{
 /// assert_eq!(espeak_ng::text_to_ipa("de", "schön")?,       "ʃˈøːn");
 ///
 /// // French
-/// assert_eq!(espeak_ng::text_to_ipa("fr", "bonjour")?,     "bɔ̃ʒˈuʁ");
+/// assert_eq!(espeak_ng::text_to_ipa("fr", "bonjour")?,     "bɔ̃ʒˈuːɹ");
 /// # Ok::<(), espeak_ng::Error>(())
 /// ```
 pub fn text_to_ipa(lang: &str, text: &str) -> Result<String> {

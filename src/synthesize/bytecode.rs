@@ -15,36 +15,35 @@
 // Instruction opcode constants mirror synthesize.h and are used internally.
 #![allow(missing_docs)]
 
-use crate::bytes::Bounded;
 use crate::phoneme::PhonemeTab;
 
 // ---------------------------------------------------------------------------
 // Instruction opcode constants (mirrors synthesize.h)
 // ---------------------------------------------------------------------------
 
-pub const INSTN_RETURN: u16 = 0x0001;
+pub const INSTN_RETURN:   u16 = 0x0001;
 pub const INSTN_CONTINUE: u16 = 0x0002;
 
-pub const I_IPA_NAME: u16 = 0x0d; // group-0, operand = UTF-8 byte count
-pub const I_CHANGE_PHONEME: u16 = 0x01; // group-0: (opcode<<8)|phoneme_code
+pub const I_IPA_NAME:       u16 = 0x0d;  // group-0, operand = UTF-8 byte count
+pub const I_CHANGE_PHONEME: u16 = 0x01;  // group-0: (opcode<<8)|phoneme_code
 pub const I_REPLACE_NEXT_PHONEME: u16 = 0x02;
-pub const I_INSERT_PHONEME: u16 = 0x03;
-pub const I_APPEND_PHONEME: u16 = 0x04;
-pub const I_APPEND_IFNEXTVOWEL: u16 = 0x05;
-pub const I_SET_LENGTH: u16 = 0x0a;
-pub const I_ADD_LENGTH: u16 = 0x0c;
-pub const I_PAUSE_BEFORE: u16 = 0x07;
-pub const I_PAUSE_AFTER: u16 = 0x08;
-pub const I_CALLPH: u16 = 0x9100;
-pub const I_PITCHENV: u16 = 0x9200;
-pub const I_AMPENV: u16 = 0x9300;
-pub const I_VOWELIN: u16 = 0xa100;
-pub const I_VOWELOUT: u16 = 0xa200;
-pub const I_FMT: u16 = 0xb000;
-pub const I_WAV: u16 = 0xc000;
-pub const I_VWLSTART: u16 = 0xd000;
+pub const I_INSERT_PHONEME:       u16 = 0x03;
+pub const I_APPEND_PHONEME:       u16 = 0x04;
+pub const I_APPEND_IFNEXTVOWEL:   u16 = 0x05;
+pub const I_SET_LENGTH:           u16 = 0x0a;
+pub const I_ADD_LENGTH:           u16 = 0x0c;
+pub const I_PAUSE_BEFORE:         u16 = 0x07;
+pub const I_PAUSE_AFTER:          u16 = 0x08;
+pub const I_CALLPH:    u16 = 0x9100;
+pub const I_PITCHENV:  u16 = 0x9200;
+pub const I_AMPENV:    u16 = 0x9300;
+pub const I_VOWELIN:   u16 = 0xa100;
+pub const I_VOWELOUT:  u16 = 0xa200;
+pub const I_FMT:       u16 = 0xb000;
+pub const I_WAV:       u16 = 0xc000;
+pub const I_VWLSTART:  u16 = 0xd000;
 pub const I_VWLENDING: u16 = 0xe000;
-pub const I_WAVADD: u16 = 0xf000;
+pub const I_WAVADD:    u16 = 0xf000;
 
 // ---------------------------------------------------------------------------
 // num_instn_words — how many u16 words does this instruction consume?
@@ -59,7 +58,7 @@ pub fn num_instn_words(instn: u16) -> usize {
     const N_WORDS: [u8; 16] = [0, 1, 0, 0, 1, 1, 0, 1, 1, 2, 4, 0, 0, 0, 0, 0];
 
     let hi4 = (instn >> 12) as usize;
-    let n = N_WORDS.at(hi4);
+    let n = N_WORDS[hi4];
     if n > 0 {
         return n as usize;
     }
@@ -71,7 +70,7 @@ pub fn num_instn_words(instn: u16) -> usize {
             let opcode = (instn >> 8) as u8;
             if opcode == I_IPA_NAME as u8 {
                 let data = (instn & 0xff) as usize; // UTF-8 byte count
-                1 + (data + 1) / 2 // header + ceil(data/2) words
+                1 + data.div_ceil(2)                  // header + ceil(data/2) words
             } else {
                 1
             }
@@ -80,25 +79,17 @@ pub fn num_instn_words(instn: u16) -> usize {
             // Condition instruction: check for 2-word form
             // C: if ((n=instn&0x0f00)==0x600)||(n==0xd00)) return 2; return 1;
             let n = instn & 0x0f00;
-            if n == 0x0600 || n == 0x0d00 {
-                2
-            } else {
-                1
-            }
+            if n == 0x0600 || n == 0x0d00 { 2 } else { 1 }
         }
         6 => {
             // JUMP: check for 12-word switch form (SwitchOnVowelType)
             let type2 = (instn & 0x0f00) >> 9;
-            if type2 == 5 || type2 == 6 {
-                12
-            } else {
-                1
-            }
+            if type2 == 5 || type2 == 6 { 12 } else { 1 }
         }
         // 0xb (i_FMT), 0xc (i_WAV), 0xd (i_VWLSTART), 0xe (i_VWLENDING),
         // 0xf (i_WAVADD): 2 words (instruction + address word)
         // Check if followed by i_WAVADD (4 words total).
-        0xb | 0xc | 0xd | 0xe | 0xf => 2,
+        0xb..=0xf => 2,
         _ => 1,
     }
 }
@@ -126,10 +117,6 @@ pub struct PhonemeExtract {
     pub vwlstart_addr: Option<u32>,
     /// VowelEnding address (for vowel coda transitions).
     pub vwlending_addr: Option<u32>,
-    /// The length adjustment (ms) that comes with `vwlstart_addr`.
-    pub vwlstart_param: i8,
-    /// The length adjustment (ms) that comes with `vwlending_addr`.
-    pub vwlending_param: i8,
 
     /// If the phoneme does an unconditional ChangePhoneme(code), the target code.
     /// The caller should look up this code's synthesis data as a fallback.
@@ -179,6 +166,14 @@ pub struct PhonemeExtract {
     /// Because it is read off the *executed* path, it is context-sensitive in
     /// the same way C's is: Italian `*` is `r` between vowels and `ɾ` elsewhere.
     pub ipa_string: Option<String>,
+
+    /// C's `phdata->sound_addr[]` and `sound_param[]`, indexed by `pd_FMT`,
+    /// `pd_WAV`, `pd_VWLSTART`, `pd_VWLEND`, `pd_ADDWAV`.
+    pub sound_addr: [u32; 5],
+    pub sound_param: [i32; 5],
+    /// `phdata->pitch_env` and `amp_env` (phondata offsets, 0 = none).
+    pub pitch_env: u32,
+    pub amp_env: u32,
 }
 
 // ---------------------------------------------------------------------------
@@ -215,7 +210,9 @@ pub fn select_vowel_start(program: u16, phonindex: &[u8], next_start_type: u8) -
     }
     let voweltype = voweltype as usize;
     let max_words = phonindex.len() / 2;
-    let word = |i: usize| -> u16 { u16::from_le_bytes([phonindex.at(i * 2), phonindex.at(i * 2 + 1)]) };
+    let word = |i: usize| -> u16 {
+        u16::from_le_bytes([phonindex[i * 2], phonindex[i * 2 + 1]])
+    };
     let mut pc = program as usize;
     let scan_limit = pc + 128;
     while pc < max_words && pc < scan_limit {
@@ -258,7 +255,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
         }
 
         let byte_off = pc * 2;
-        let instn = u16::from_le_bytes([phonindex.at(byte_off), phonindex.at(byte_off + 1)]);
+        let instn = u16::from_le_bytes([phonindex[byte_off], phonindex[byte_off + 1]]);
 
         // ── RETURN ───────────────────────────────────────────────────────────
         if instn == INSTN_RETURN {
@@ -272,8 +269,10 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                 // i_FMT: followed by one address word.
                 // Address = ((instn & 0xf) << 18) | (next_word << 2)
                 if result.fmt_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex.at((pc + 1) * 2), phonindex.at((pc + 1) * 2 + 1)]);
+                    let next = u16::from_le_bytes([
+                        phonindex[(pc+1)*2],
+                        phonindex[(pc+1)*2 + 1],
+                    ]);
                     let addr = ((instn & 0xf) as u32) << 18 | ((next as u32) << 2);
                     result.fmt_addr = Some(addr);
                     // The param is stored in bits 11-4 of the instruction, sign-extended.
@@ -283,8 +282,10 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                 // (VWLSTART selection is handled separately by
                 // `select_vowel_start`, which does its own bounded scan.)
                 if pc + 2 < max_words {
-                    let next2 =
-                        u16::from_le_bytes([phonindex.at((pc + 2) * 2), phonindex.at((pc + 2) * 2 + 1)]);
+                    let next2 = u16::from_le_bytes([
+                        phonindex[(pc + 2) * 2],
+                        phonindex[(pc + 2) * 2 + 1],
+                    ]);
                     if next2 >> 12 == 0xf {
                         pc += 2;
                         continue;
@@ -295,8 +296,10 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0xc => {
                 // i_WAV: sampled waveform
                 if result.wav_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex.at((pc + 1) * 2), phonindex.at((pc + 1) * 2 + 1)]);
+                    let next = u16::from_le_bytes([
+                        phonindex[(pc+1)*2],
+                        phonindex[(pc+1)*2 + 1],
+                    ]);
                     let addr = ((instn & 0xf) as u32) << 18 | ((next as u32) << 2);
                     result.wav_addr = Some(addr);
                     result.wav_param = ((instn >> 4) & 0xff) as i8;
@@ -306,10 +309,13 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0xd => {
                 // i_VWLSTART
                 if result.vwlstart_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex.at((pc + 1) * 2), phonindex.at((pc + 1) * 2 + 1)]);
-                    result.vwlstart_addr =
-                        Some(((instn & 0xf) as u32) << 18 | ((next as u32) << 2));
+                    let next = u16::from_le_bytes([
+                        phonindex[(pc+1)*2],
+                        phonindex[(pc+1)*2 + 1],
+                    ]);
+                    result.vwlstart_addr = Some(
+                        ((instn & 0xf) as u32) << 18 | ((next as u32) << 2)
+                    );
                 }
                 pc += 2;
                 continue;
@@ -317,10 +323,13 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0xe => {
                 // i_VWLENDING
                 if result.vwlending_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex.at((pc + 1) * 2), phonindex.at((pc + 1) * 2 + 1)]);
-                    result.vwlending_addr =
-                        Some(((instn & 0xf) as u32) << 18 | ((next as u32) << 2));
+                    let next = u16::from_le_bytes([
+                        phonindex[(pc+1)*2],
+                        phonindex[(pc+1)*2 + 1],
+                    ]);
+                    result.vwlending_addr = Some(
+                        ((instn & 0xf) as u32) << 18 | ((next as u32) << 2)
+                    );
                 }
                 pc += 2;
                 continue;
@@ -328,9 +337,13 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0xf => {
                 // i_WAVADD
                 if result.wav_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex.at((pc + 1) * 2), phonindex.at((pc + 1) * 2 + 1)]);
-                    result.wav_addr = Some(((instn & 0xf) as u32) << 18 | ((next as u32) << 2));
+                    let next = u16::from_le_bytes([
+                        phonindex[(pc+1)*2],
+                        phonindex[(pc+1)*2 + 1],
+                    ]);
+                    result.wav_addr = Some(
+                        ((instn & 0xf) as u32) << 18 | ((next as u32) << 2)
+                    );
                 }
                 // WAVADD after FMT → this was the last instruction
                 break;
@@ -341,29 +354,18 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                 if instn2 == 1 && pc + 1 < max_words {
                     // i_CALLPH: the next word is the program index to call.
                     // data = ((instn & 0xf) << 16) | next_word
-                    let next =
-                        u16::from_le_bytes([phonindex.at((pc + 1) * 2), phonindex.at((pc + 1) * 2 + 1)]);
+                    let next = u16::from_le_bytes([phonindex[(pc+1)*2], phonindex[(pc+1)*2+1]]);
                     let called_prog = ((((instn & 0xf) as u32) << 16) | next as u32) as usize;
                     // Recursively scan the called program and merge results.
                     if called_prog > 0 && called_prog < max_words {
                         let sub = scan_phoneme(called_prog as u16, phonindex);
-                        if result.fmt_addr.is_none() {
-                            result.fmt_addr = sub.fmt_addr;
-                            result.fmt_param = sub.fmt_param;
-                        }
-                        if result.wav_addr.is_none() {
-                            result.wav_addr = sub.wav_addr;
-                            result.wav_param = sub.wav_param;
-                        }
-                        if result.vwlstart_addr.is_none() {
-                            result.vwlstart_addr = sub.vwlstart_addr;
-                        }
-                        if result.vwlending_addr.is_none() {
-                            result.vwlending_addr = sub.vwlending_addr;
-                        }
+                        if result.fmt_addr.is_none() { result.fmt_addr = sub.fmt_addr; result.fmt_param = sub.fmt_param; }
+                        if result.wav_addr.is_none() { result.wav_addr = sub.wav_addr; result.wav_param = sub.wav_param; }
+                        if result.vwlstart_addr.is_none() { result.vwlstart_addr = sub.vwlstart_addr; }
+                        if result.vwlending_addr.is_none() { result.vwlending_addr = sub.vwlending_addr; }
                         for k in 0..4 {
-                            if result.vowel_transition.at(k) == 0 {
-                                result.vowel_transition.put(k, sub.vowel_transition.at(k));
+                            if result.vowel_transition[k] == 0 {
+                                result.vowel_transition[k] = sub.vowel_transition[k];
                             }
                         }
                     }
@@ -388,19 +390,17 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                 //                        vt[k+1]=(prog2<<16)+prog3.
                 if pc + 3 < max_words {
                     let w = |o: usize| {
-                        u16::from_le_bytes([phonindex.at((pc + o) * 2), phonindex.at((pc + o) * 2 + 1)])
+                        u16::from_le_bytes([phonindex[(pc + o) * 2], phonindex[(pc + o) * 2 + 1]])
                             as u32
                     };
                     let t0 = ((instn as u32 & 0xff) << 16) | w(1);
                     let t1 = (w(2) << 16) | w(3);
                     match (instn >> 8) & 0xf {
-                        1 => {
-                            // i_VOWELIN
+                        1 => { // i_VOWELIN
                             result.vowel_transition[0] = t0;
                             result.vowel_transition[1] = t1;
                         }
-                        2 => {
-                            // i_VOWELOUT
+                        2 => { // i_VOWELOUT
                             result.vowel_transition[2] = t0;
                             result.vowel_transition[3] = t1;
                         }
@@ -436,33 +436,33 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
 // `InterpretPhoneme(NULL, 0, ...)`, i.e. tr == NULL, control == 0).
 
 // Condition / instruction constants (mirror synthesize.h / phoneme.h).
-const COND_MARK: u16 = 0x2000; // (instn & 0xe000) == 0x2000 → condition
-const COND_OR_FLAG: u16 = 0x1000;
-const INSTN_NOT: u16 = 0x0003;
-const JUMP_FALSE_MASK: u16 = 0xf800;
-const JUMP_FALSE: u16 = 0x6800;
+const COND_MARK:        u16 = 0x2000; // (instn & 0xe000) == 0x2000 → condition
+const COND_OR_FLAG:     u16 = 0x1000;
+const INSTN_NOT:        u16 = 0x0003;
+const JUMP_FALSE_MASK:  u16 = 0xf800;
+const JUMP_FALSE:       u16 = 0x6800;
 
 // CONDITION_IS_* categories (bits 5-7 in attribute mode).
-const COND_IS_TYPE: u16 = 0x00;
+const COND_IS_TYPE:  u16 = 0x00;
 const COND_IS_PLACE: u16 = 0x20;
-const COND_IS_FLAG: u16 = 0x40;
+const COND_IS_FLAG:  u16 = 0x40;
 const COND_IS_OTHER: u16 = 0x80;
 
 // "other" condition codes (attribute-mode data value, bits 0-4).
 const OTHER_IS_AFTER_STRESS: u16 = 9;
-const OTHER_IS_NOT_VOWEL: u16 = 10;
-const OTHER_IS_FINAL_VOWEL: u16 = 11;
-const OTHER_IS_VOICED: u16 = 12;
-const OTHER_IS_FIRST_VOWEL: u16 = 13;
+const OTHER_IS_NOT_VOWEL:    u16 = 10;
+const OTHER_IS_FINAL_VOWEL:  u16 = 11;
+const OTHER_IS_VOICED:       u16 = 12;
+const OTHER_IS_FIRST_VOWEL:  u16 = 13;
 const OTHER_IS_SECOND_VOWEL: u16 = 14;
-const OTHER_IS_TRANSLATION: u16 = 16;
-const OTHER_IS_BREAK: u16 = 17;
-const OTHER_IS_WORD_START: u16 = 18;
-const OTHER_IS_WORD_END: u16 = 19;
+const OTHER_IS_TRANSLATION:  u16 = 16;
+const OTHER_IS_BREAK:        u16 = 17;
+const OTHER_IS_WORD_START:   u16 = 18;
+const OTHER_IS_WORD_END:     u16 = 19;
 
 // Phoneme type / flag constants (mirror phoneme.h).
-const PH_PAUSE: u8 = 0;
-const PH_VOWEL: u8 = 2;
+const PH_PAUSE:  u8 = 0;
+const PH_VOWEL:  u8 = 2;
 const PH_LIQUID: u8 = 3;
 const PH_VOICED_FLAG: u32 = 1 << 4; // phFLAGBIT_VOICED
 
@@ -476,8 +476,6 @@ const PHON_VOWEL_TYPES: i32 = 28; // start_type/end_type base for vowel categori
 /// flags mark `sourceix != 0` positions for the `*PhW` condition variants.
 #[derive(Debug, Clone)]
 pub struct Neighbours {
-    /// A primary-stressed vowel precedes this phoneme in its word.
-    pub after_stress: bool,
     pub prev: u8,
     pub this: u8,
     pub next: u8,
@@ -518,14 +516,16 @@ pub struct Neighbours {
     pub this_wordstart: bool,
     pub prev_wordstart: bool,
     pub next_wordstart: bool,
-    /// The next-but-one phoneme itself starts a word.
     pub next2_wordstart: bool,
-    /// The phonemes two before and three after (C's `prev2PhW`, `next3PhW`).
-    pub prev2: u8,
+    /// The phoneme two before this one (`prev2PhW`), `None` when the list does
+    /// not reach back that far; `prev2_wordstart` is true when a word starts at
+    /// this phoneme or the one before it.
+    pub prev2: Option<u8>,
+    pub prev2_wordstart: bool,
+    /// The phoneme three after this one (`next3PhW`); `next3_wordstart` is true
+    /// when a word starts at any of the three following phonemes.
     pub next3: u8,
     pub next3_wordstart: bool,
-    /// The voicing before a voiced stop's release is wanted (C's `control & 1`).
-    pub prevoicing: bool,
     /// The next vowel **in this word**, and its syllable's stress level — C's
     /// `nextVowel` condition, which scans forward to the next vowel and stops
     /// at a word boundary rather than looking a fixed distance ahead.  `0`
@@ -535,6 +535,9 @@ pub struct Neighbours {
     /// `двадцатьпять` the stressed vowel is three phonemes away.
     pub next_vowel: u8,
     pub next_vowel_stress: u8,
+    /// The phoneme after `next_vowel` starts a new word, is a pause, or is
+    /// missing: `nextVowel(isWordEnd)`.
+    pub next_vowel_word_end: bool,
     /// The previous vowel in this word (C's `worddata->prev_vowel`) and its
     /// stress level; `0` = none.
     pub prev_vowel: u8,
@@ -544,6 +547,15 @@ pub struct Neighbours {
     /// word" and `isFinalVowel` is exact; when it didn't, the conditions fall
     /// back to looking within the two-phoneme window.
     pub vowels_tracked: bool,
+    /// An earlier phoneme of this word carries stress >= 4 (C's `isAfterStress`).
+    pub after_stress: bool,
+    /// The phoneme being interpreted carries `SFLAG_NEXT_PAUSE`: `Generate`
+    /// found an unreleased stop, so `isBreak` holds whatever follows.
+    pub this_next_pause: bool,
+    /// `InterpretPhoneme` control bit 0: the voiced lead-in of a stop.
+    pub pre_voicing: bool,
+    /// The voice is a Klatt voice (C's `KlattSynth` condition).
+    pub klatt_synth: bool,
 }
 
 /// `next_stress`/`wordstress` value meaning "the caller doesn't track this".
@@ -552,7 +564,6 @@ pub const STRESS_UNKNOWN: u8 = u8::MAX;
 impl Default for Neighbours {
     fn default() -> Self {
         Neighbours {
-            after_stress: false,
             prev: 0,
             this: 0,
             next: 0,
@@ -567,17 +578,22 @@ impl Default for Neighbours {
             translation_given: false,
             next_vowel: 0,
             next_vowel_stress: STRESS_UNKNOWN,
+            next_vowel_word_end: false,
             prev_vowel: 0,
             prev_vowel_stress: STRESS_UNKNOWN,
             vowels_tracked: false,
+            after_stress: false,
+            this_next_pause: false,
+            pre_voicing: false,
+            klatt_synth: false,
             this_wordstart: false,
             prev_wordstart: false,
             next_wordstart: false,
             next2_wordstart: false,
-            prev2: 0,
+            prev2: None,
+            prev2_wordstart: false,
             next3: 0,
             next3_wordstart: false,
-            prevoicing: false,
         }
     }
 }
@@ -587,7 +603,7 @@ impl Default for Neighbours {
 fn word_at(phonindex: &[u8], i: usize) -> u16 {
     let b = i * 2;
     if b + 1 < phonindex.len() {
-        u16::from_le_bytes([phonindex.at(b), phonindex.at(b + 1)])
+        u16::from_le_bytes([phonindex[b], phonindex[b + 1]])
     } else {
         0
     }
@@ -677,10 +693,9 @@ where
                 // Group 0: parameters / RETURN / IPA name.
                 let data = (instn & 0xff) as usize;
                 if instn2 == 0 {
-                    match data {
-                        0x0001 /* INSTN_RETURN */ => end_flag = 1,
-                        _ => {} // INSTN_CONTINUE and others: no-op
-                    }
+                    if data == 0x0001 /* INSTN_RETURN */ {
+                        end_flag = 1;
+                    } // INSTN_CONTINUE and others: no-op
                     pc += 1;
                 } else if instn2 == I_IPA_NAME as usize {
                     // Followed by UTF-8 bytes, two per instruction word.  C caps
@@ -695,7 +710,7 @@ where
                     }
                     bytes.truncate(n);
                     result.ipa_string = String::from_utf8(bytes).ok();
-                    pc += 1 + (data + 1) / 2; // header + ceil(data/2) UTF-8 words
+                    pc += 1 + data.div_ceil(2); // header + ceil(data/2) UTF-8 words
                 } else {
                     let param = (instn & 0xff) as u8;
                     match instn2 as u16 {
@@ -728,12 +743,11 @@ where
                 // a Translator, which is exactly the translate stage
                 // (`InterpretPhoneme(tr, 0x100, …)` in phonemelist.c); at
                 // synthesis time `tr` is NULL and the instruction is skipped.
-                if phoneme_list_mode && instn2 < 8 {
-                    if stress_condition(nb, (instn2 & 7) as u16, 1, true, &lookup) {
+                if phoneme_list_mode && instn2 < 8
+                    && stress_condition(nb, (instn2 & 7) as u16, 1, true, &lookup) {
                         change_phoneme = Some((instn & 0xff) as u8);
                         end_flag = 1; // change phoneme, exit
                     }
-                }
                 pc += 1;
             }
             2 | 3 => {
@@ -778,9 +792,7 @@ where
                         // phoneme" → set pd_FORNEXTPH (C SwitchOnVowelType).
                         result.pd_fornextph = true;
                         if let Some((addr, param)) = switch_on_vowel_type(
-                            phonindex,
-                            pc,
-                            lookup(nb.next).map(|p| p.start_type),
+                            phonindex, pc, lookup(nb.next).map(|p| p.start_type),
                         ) {
                             sound_addr[2] = addr;
                             sound_param[2] = param;
@@ -789,9 +801,9 @@ where
                     }
                     6 => {
                         // PrevVowelEndings: pick VWLEND by prev vowel's end_type.
-                        if let Some((addr, param)) =
-                            switch_on_vowel_type(phonindex, pc, lookup(nb.prev).map(|p| p.end_type))
-                        {
+                        if let Some((addr, param)) = switch_on_vowel_type(
+                            phonindex, pc, lookup(nb.prev).map(|p| p.end_type),
+                        ) {
                             sound_addr[3] = addr;
                             sound_param[3] = param;
                         }
@@ -810,15 +822,22 @@ where
                     1 => {
                         // Call another phoneme/procedure.
                         if n_return < N_RETURN && data > 0 && data < max_words {
-                            return_stack.put(n_return, pc + 2);
+                            return_stack[n_return] = pc + 2;
                             n_return += 1;
                             pc = data;
                         } else {
                             pc += 2;
                         }
                     }
+                    2 => {
+                        result.pitch_env = data as u32;
+                        pc += 2;
+                    }
+                    3 => {
+                        result.amp_env = data as u32;
+                        pc += 2;
+                    }
                     _ => {
-                        // PITCHENV (2) / AMPENV (3): not needed for FMT selection.
                         pc += 2;
                     }
                 }
@@ -841,13 +860,12 @@ where
                 }
                 pc += 4;
             }
-            0xb | 0xc | 0xd | 0xe | 0xf => {
+            0xb..=0xf => {
                 // FMT / WAV / VWLSTART / VWLEND / ADDWAV.
                 let idx = (hi4 - 0xb) as usize; // 0..4
-                let addr =
-                    ((instn & 0xf) as u32) << 18 | ((word_at(phonindex, pc + 1) as u32) << 2);
-                sound_addr.put(idx, addr);
-                sound_param.put(idx, ((instn >> 4) & 0xff) as i8); // signed char
+                let addr = ((instn & 0xf) as u32) << 18 | ((word_at(phonindex, pc + 1) as u32) << 2);
+                sound_addr[idx] = addr;
+                sound_param[idx] = ((instn >> 4) & 0xff) as i8; // signed char
                 let after = word_at(phonindex, pc + 2);
                 if after != INSTN_CONTINUE {
                     if idx < 2 {
@@ -872,7 +890,7 @@ where
         if end_flag == 1 && n_return > 0 {
             end_flag = 0;
             n_return -= 1;
-            pc = return_stack.at(n_return);
+            pc = return_stack[n_return];
         }
     }
 
@@ -891,12 +909,15 @@ where
     }
     if sound_addr[2] != 0 {
         result.vwlstart_addr = Some(sound_addr[2]);
-        result.vwlstart_param = sound_param[2];
     }
     if sound_addr[3] != 0 {
         result.vwlending_addr = Some(sound_addr[3]);
-        result.vwlending_param = sound_param[3];
     }
+    result.sound_addr = sound_addr;
+    result.sound_param = std::array::from_fn(|i| match i {
+        2 | 3 => sound_param[i] as i32,
+        _ => sound_param[i] as u8 as i32,
+    });
     result.change_phoneme_code = change_phoneme;
     result.vowel_transition = vowel_transition;
     result
@@ -926,7 +947,12 @@ fn switch_on_vowel_type(
 
 /// Evaluate a single condition instruction at word-index `pc`.  Mirrors
 /// `InterpretCondition()` (synthesis stage) from synthdata.c.
-fn interpret_condition<F>(pc: usize, phonindex: &[u8], nb: &Neighbours, lookup: &F) -> bool
+fn interpret_condition<F>(
+    pc: usize,
+    phonindex: &[u8],
+    nb: &Neighbours,
+    lookup: &F,
+) -> bool
 where
     F: Fn(u8) -> Option<PhonemeTab>,
 {
@@ -944,8 +970,7 @@ where
     let instn2 = (instn >> 8) as usize; // 0..15
 
     if instn2 >= 14 {
-        // Other conditions: `PreVoicing` (Klatt and Mbrola are always false).
-        return instn2 == 15 && data == 1 && nb.prevoicing;
+        return instn2 == 0xf && ((data == 1 && nb.pre_voicing) || (data == 2 && nb.klatt_synth));
     }
 
     let mut which = instn2 % 7;
@@ -1025,17 +1050,18 @@ where
             }
         }
         9 => {
-            if nb.next_wordstart || nb.next2_wordstart || nb.next3_wordstart {
+            if nb.next3_wordstart {
                 return false; // next3PhW across a word boundary
             }
             nb.next3
         }
         10 => {
-            if nb.this_wordstart || nb.prev_wordstart || nb.prev2 == 0 {
+            let Some(code) = nb.prev2 else { return false };
+            if nb.prev2_wordstart {
                 return false; // prev2PhW across a word boundary
             }
             check_endtype = true;
-            nb.prev2
+            code
         }
         _ => return false,
     };
@@ -1063,7 +1089,7 @@ where
         COND_IS_FLAG => (ph.phflags & (1u32 << data)) != 0,
         COND_IS_OTHER => match data {
             0..=4 => stress_condition(nb, data, which, false, &lookup),
-            OTHER_IS_AFTER_STRESS => nb.after_stress,
+            OTHER_IS_AFTER_STRESS => which == 1 && nb.after_stress,
             OTHER_IS_NOT_VOWEL => ph.typ != PH_VOWEL,
             OTHER_IS_FINAL_VOWEL => {
                 // C scans to the end of the *word*: the last vowel in it is
@@ -1082,7 +1108,7 @@ where
             OTHER_IS_VOICED => {
                 ph.typ == PH_VOWEL || ph.typ == PH_LIQUID || (ph.phflags & PH_VOICED_FLAG) != 0
             }
-            OTHER_IS_BREAK => ph.typ == PH_PAUSE,
+            OTHER_IS_BREAK => ph.typ == PH_PAUSE || nb.this_next_pause,
             OTHER_IS_WORD_START => match which {
                 0 | 5 => nb.prev_wordstart,
                 1 => nb.this_wordstart,
@@ -1094,10 +1120,9 @@ where
                 // The phoneme after the moved position starts a new word / pause.
                 match which {
                     1 => nb.next == 0 || nb.next_wordstart || resolve(nb.next).typ == PH_PAUSE,
+                    2 | 4 => nb.next2 == 0 || nb.next2_wordstart || resolve(nb.next2).typ == PH_PAUSE,
                     0 | 5 => nb.this_wordstart,
-                    2 | 4 => {
-                        nb.next2 == 0 || nb.next2_wordstart || resolve(nb.next2).typ == PH_PAUSE
-                    }
+                    7 => nb.next_vowel_word_end,
                     _ => false,
                 }
             }
@@ -1169,11 +1194,7 @@ where
         // "Don't change phonemes which are given for the word in the dictionary."
         return false;
     }
-    let wordstress = if nb.wordstress == STRESS_UNKNOWN {
-        4
-    } else {
-        nb.wordstress
-    };
+    let wordstress = if nb.wordstress == STRESS_UNKNOWN { 4 } else { nb.wordstress };
     if nb.reduce & 2 != 0 && level >= wordstress {
         // The most stressed syllable of an unstressed word counts as stressed.
         level = 4; // STRESS_IS_PRIMARY
@@ -1183,7 +1204,7 @@ where
     match condition {
         4 /* STRESS_IS_PRIMARY */ => level >= wordstress as u16,
         3 /* STRESS_IS_SECONDARY */ => level > 3,
-        c => level < CONDITION_LEVEL.at((c & 3) as usize),
+        c => level < CONDITION_LEVEL[(c & 3) as usize],
     }
 }
 
@@ -1226,7 +1247,9 @@ pub fn compile_program(instns: &[ProgInstn]) -> Vec<u8> {
     for instn in instns {
         match *instn {
             ProgInstn::Fmt { addr, param } => {
-                let word = I_FMT | (((param as u8) as u16) << 4) | (((addr >> 18) & 0xf) as u16);
+                let word = I_FMT
+                    | (((param as u8) as u16) << 4)
+                    | (((addr >> 18) & 0xf) as u16);
                 out.extend_from_slice(&word.to_le_bytes());
                 out.extend_from_slice(&(((addr >> 2) & 0xffff) as u16).to_le_bytes());
             }
@@ -1285,10 +1308,7 @@ mod tests {
             ProgInstn::VwlStart { addr: vs },
             ProgInstn::VwlEnding { addr: ve },
             ProgInstn::Continue,
-            ProgInstn::Fmt {
-                addr: fmt,
-                param: 7,
-            },
+            ProgInstn::Fmt { addr: fmt, param: 7 },
             ProgInstn::Return,
         ]);
         let phonindex = pad(&bytecode);
@@ -1315,11 +1335,7 @@ mod tests {
         let phonindex = pad(&bytes);
 
         let r = scan_phoneme(PROG, &phonindex);
-        assert_eq!(
-            r.fmt_addr,
-            Some(addr),
-            "CALLPH did not resolve the callee's FMT"
-        );
+        assert_eq!(r.fmt_addr, Some(addr), "CALLPH did not resolve the callee's FMT");
         assert_eq!(r.fmt_param, 9);
     }
 
@@ -1338,7 +1354,7 @@ mod tests {
     /// Build a minimal phonindex with a single i_FMT instruction at program=1.
     fn make_fmt_phonindex(fmt_addr: u32) -> Vec<u8> {
         let instn: u16 = 0xb000 | (((fmt_addr >> 18) & 0xf) as u16);
-        let next: u16 = ((fmt_addr >> 2) & 0xffff) as u16;
+        let next:  u16 = ((fmt_addr >> 2) & 0xffff) as u16;
         let mut insns = vec![0u8; 4];
         insns[0..2].copy_from_slice(&instn.to_le_bytes());
         insns[2..4].copy_from_slice(&next.to_le_bytes());
@@ -1347,10 +1363,10 @@ mod tests {
 
     /// Build phonindex with: [i_IPA_NAME(2 bytes) | i_FMT]
     fn make_ipa_then_fmt(fmt_addr: u32) -> Vec<u8> {
-        let ipa_instn: u16 = ((I_IPA_NAME as u16) << 8) | 2; // 0x0d02
-        let ipa_data: u16 = u16::from_be_bytes([b'e', b':']);
+        let ipa_instn: u16 = (I_IPA_NAME << 8) | 2; // 0x0d02
+        let ipa_data:  u16 = u16::from_be_bytes(*b"e:");
         let fmt_instn: u16 = 0xb000 | (((fmt_addr >> 18) & 0xf) as u16);
-        let fmt_next: u16 = ((fmt_addr >> 2) & 0xffff) as u16;
+        let fmt_next:  u16 = ((fmt_addr >> 2) & 0xffff) as u16;
         let mut insns = vec![0u8; 8];
         insns[0..2].copy_from_slice(&ipa_instn.to_le_bytes());
         insns[2..4].copy_from_slice(&ipa_data.to_le_bytes());
@@ -1396,7 +1412,7 @@ mod tests {
     #[test]
     fn scan_zero_program_returns_empty() {
         let phonindex = vec![0u8; 4];
-        let result = scan_phoneme(0, &phonindex); // 0 = "no program"
+        let result = scan_phoneme(0, &phonindex);   // 0 = "no program"
         assert!(result.fmt_addr.is_none());
         assert!(result.wav_addr.is_none());
     }
@@ -1406,7 +1422,7 @@ mod tests {
         // RETURN then FMT — should not find FMT
         let addr = 0x1000u32 * 4;
         let fmt_instn: u16 = 0xb000 | (((addr >> 18) & 0xf) as u16);
-        let fmt_next: u16 = ((addr >> 2) & 0xffff) as u16;
+        let fmt_next:  u16 = ((addr >> 2) & 0xffff) as u16;
         let mut insns = vec![0u8; 8];
         insns[0..2].copy_from_slice(&INSTN_RETURN.to_le_bytes());
         insns[2..4].copy_from_slice(&[0, 0]);
@@ -1433,7 +1449,7 @@ mod tests {
     #[test]
     fn num_instn_words_ipa_name_4bytes() {
         // IPA_NAME with 4 bytes of data: 1 header + ceil(4/2) = 1 + 2 = 3 words
-        let instn: u16 = ((I_IPA_NAME as u16) << 8) | 4;
+        let instn: u16 = (I_IPA_NAME << 8) | 4;
         assert_eq!(num_instn_words(instn), 3);
     }
 
@@ -1448,7 +1464,7 @@ mod tests {
     fn scan_wav_only() {
         let addr = 0x2000u32 * 4;
         let wav_instn: u16 = 0xc000 | (((addr >> 18) & 0xf) as u16);
-        let wav_next: u16 = ((addr >> 2) & 0xffff) as u16;
+        let wav_next:  u16 = ((addr >> 2) & 0xffff) as u16;
         let mut insns = vec![0u8; 4];
         insns[0..2].copy_from_slice(&wav_instn.to_le_bytes());
         insns[2..4].copy_from_slice(&wav_next.to_le_bytes());
@@ -1462,9 +1478,9 @@ mod tests {
         let fmt_a = 0x1000u32 * 4;
         let wav_a = 0x2000u32 * 4;
         let fmt_instn: u16 = 0xb000 | (((fmt_a >> 18) & 0xf) as u16);
-        let fmt_next: u16 = ((fmt_a >> 2) & 0xffff) as u16;
+        let fmt_next:  u16 = ((fmt_a >> 2) & 0xffff) as u16;
         let add_instn: u16 = 0xf000 | (((wav_a >> 18) & 0xf) as u16);
-        let add_next: u16 = ((wav_a >> 2) & 0xffff) as u16;
+        let add_next:  u16 = ((wav_a >> 2) & 0xffff) as u16;
         let mut insns = vec![0u8; 8];
         insns[0..2].copy_from_slice(&fmt_instn.to_le_bytes());
         insns[2..4].copy_from_slice(&fmt_next.to_le_bytes());
@@ -1528,25 +1544,13 @@ mod tests {
         };
 
         // next = vowel → condition false → default FMT(B)
-        let nb_v = Neighbours {
-            this: 10,
-            next: 20,
-            ..Default::default()
-        };
-        let r = interpret_phoneme(PROG, &phonindex, &nb_v, &lookup);
-        assert_eq!(
-            r.fmt_addr,
-            Some(b),
-            "next=vowel should reach default FMT(B)"
-        );
+        let nb_v = Neighbours { this: 10, next: 20, ..Default::default() };
+        let r = interpret_phoneme(PROG, &phonindex, &nb_v, lookup);
+        assert_eq!(r.fmt_addr, Some(b), "next=vowel should reach default FMT(B)");
 
         // next = consonant → condition true → FMT(A)
-        let nb_c = Neighbours {
-            this: 10,
-            next: 30,
-            ..Default::default()
-        };
-        let r = interpret_phoneme(PROG, &phonindex, &nb_c, &lookup);
+        let nb_c = Neighbours { this: 10, next: 30, ..Default::default() };
+        let r = interpret_phoneme(PROG, &phonindex, &nb_c, lookup);
         assert_eq!(r.fmt_addr, Some(a), "next=consonant should reach FMT(A)");
     }
 
@@ -1574,21 +1578,13 @@ mod tests {
         };
 
         // prev = t → FMT(A)
-        let nb_t = Neighbours {
-            this: 10,
-            prev: 30,
-            ..Default::default()
-        };
-        let r = interpret_phoneme(PROG, &phonindex, &nb_t, &lookup);
+        let nb_t = Neighbours { this: 10, prev: 30, ..Default::default() };
+        let r = interpret_phoneme(PROG, &phonindex, &nb_t, lookup);
         assert_eq!(r.fmt_addr, Some(a), "prev=t should reach FMT(A)");
 
         // prev = p → FMT(B)
-        let nb_p = Neighbours {
-            this: 10,
-            prev: 31,
-            ..Default::default()
-        };
-        let r = interpret_phoneme(PROG, &phonindex, &nb_p, &lookup);
+        let nb_p = Neighbours { this: 10, prev: 31, ..Default::default() };
+        let r = interpret_phoneme(PROG, &phonindex, &nb_p, lookup);
         assert_eq!(r.fmt_addr, Some(b), "prev=p should reach default FMT(B)");
     }
 
@@ -1610,24 +1606,11 @@ mod tests {
         let fmt_s_i = 0xb000 | (((sub_addr >> 18) & 0xf) as u16);
         let fmt_s_n = ((sub_addr >> 2) & 0xffff) as u16;
         let phonindex = words_bytes(&[
-            callph_i,
-            callph_d,
-            fmt_m_i,
-            fmt_m_n,
-            INSTN_RETURN,
-            fmt_s_i,
-            fmt_s_n,
+            callph_i, callph_d, fmt_m_i, fmt_m_n, INSTN_RETURN, fmt_s_i, fmt_s_n,
         ]);
-        let nb = Neighbours {
-            this: 10,
-            ..Default::default()
-        };
+        let nb = Neighbours { this: 10, ..Default::default() };
         let r = interpret_phoneme(PROG, &phonindex, &nb, |_| None);
         // The sub sets FMT(sub); after RETURN the main FMT overwrites it.
-        assert_eq!(
-            r.fmt_addr,
-            Some(main_addr),
-            "main FMT should win after CALLPH"
-        );
+        assert_eq!(r.fmt_addr, Some(main_addr), "main FMT should win after CALLPH");
     }
 }

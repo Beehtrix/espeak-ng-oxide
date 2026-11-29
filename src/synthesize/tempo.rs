@@ -10,7 +10,6 @@
 //! caller can post-process synthesized audio to adjust tempo independently of the
 //! frame-duration rate control already in the synthesizer.
 
-use crate::bytes::Bounded;
 /// Lowest pitch we track (Hz) → the longest pitch period searched.
 const MIN_PITCH_HZ: f64 = 65.0;
 /// Highest pitch we track (Hz) → the shortest pitch period searched.
@@ -31,7 +30,7 @@ fn find_pitch_period(s: &[i16], min_p: usize, max_p: usize) -> usize {
     for p in min_p..=max_p {
         let mut diff = 0i64;
         for i in 0..n {
-            diff += (s.at(i) as i64 - s.at(i + p) as i64).abs();
+            diff += (s[i] as i64 - s[i + p] as i64).abs();
         }
         if diff < best_diff {
             best_diff = diff;
@@ -45,7 +44,7 @@ fn find_pitch_period(s: &[i16], min_p: usize, max_p: usize) -> usize {
 fn overlap_add(out: &mut Vec<i16>, down: &[i16], up: &[i16], n: usize) {
     for i in 0..n {
         let t = (i as f64 + 0.5) / n as f64;
-        let v = down.at(i) as f64 * (1.0 - t) + up.at(i) as f64 * t;
+        let v = down[i] as f64 * (1.0 - t) + up[i] as f64 * t;
         out.push(v.round().clamp(i16::MIN as f64, i16::MAX as f64) as i16);
     }
 }
@@ -65,30 +64,30 @@ pub fn change_tempo(pcm: &[i16], speed: f64, sample_rate: u32) -> Vec<i16> {
     let mut pos = 0usize;
 
     while pos + 2 * max_p <= pcm.len() {
-        let period = find_pitch_period(pcm.get(pos..).unwrap_or_default(), min_p, max_p).clamp(min_p.max(1), max_p);
+        let period = find_pitch_period(&pcm[pos..], min_p, max_p).clamp(min_p.max(1), max_p);
         // Where the output "should" be, given how much input we've consumed.
         let expected = pos as f64 / speed;
 
         if speed > 1.0 && out.len() as f64 > expected {
             // Ahead of schedule → drop one period: merge this period with the
             // next (crossfade), consuming two periods but emitting one.
-            overlap_add(&mut out, pcm.get(pos..).unwrap_or_default(), pcm.get(pos + period..).unwrap_or_default(), period);
+            overlap_add(&mut out, &pcm[pos..], &pcm[pos + period..], period);
             pos += 2 * period;
         } else if speed < 1.0 && (out.len() as f64) < expected {
             // Behind schedule → insert one period: emit it, then a crossfade
             // into the next, emitting two periods for one consumed.
-            out.extend_from_slice(pcm.get(pos..pos + period).unwrap_or_default());
-            overlap_add(&mut out, pcm.get(pos..).unwrap_or_default(), pcm.get(pos + period..).unwrap_or_default(), period);
+            out.extend_from_slice(&pcm[pos..pos + period]);
+            overlap_add(&mut out, &pcm[pos..], &pcm[pos + period..], period);
             pos += period;
         } else {
             // On schedule → copy one period straight through.
-            out.extend_from_slice(pcm.get(pos..pos + period).unwrap_or_default());
+            out.extend_from_slice(&pcm[pos..pos + period]);
             pos += period;
         }
     }
 
     // Copy whatever tail remains.
-    out.extend_from_slice(pcm.get(pos..).unwrap_or_default());
+    out.extend_from_slice(&pcm[pos..]);
     out
 }
 
@@ -107,11 +106,9 @@ fn resample_linear(s: &[i16], target_len: usize) -> Vec<i16> {
             let src = i as f64 * last / denom;
             let idx = src.floor() as usize;
             let frac = src - idx as f64;
-            let a = s.at(idx) as f64;
-            let b = s.at((idx + 1).min(s.len() - 1)) as f64;
-            (a + (b - a) * frac)
-                .round()
-                .clamp(i16::MIN as f64, i16::MAX as f64) as i16
+            let a = s[idx] as f64;
+            let b = s[(idx + 1).min(s.len() - 1)] as f64;
+            (a + (b - a) * frac).round().clamp(i16::MIN as f64, i16::MAX as f64) as i16
         })
         .collect()
 }
@@ -176,16 +173,10 @@ mod tests {
         let fast = change_tempo(&s, 2.0, SR);
         // ~half the length.
         let ratio = fast.len() as f64 / s.len() as f64;
-        assert!(
-            (ratio - 0.5).abs() < 0.12,
-            "expected ~0.5x length, got {ratio:.3}"
-        );
+        assert!((ratio - 0.5).abs() < 0.12, "expected ~0.5x length, got {ratio:.3}");
         // Pitch preserved (not doubled, as naive resampling would).
         let f = est_freq(&fast);
-        assert!(
-            (f - 200.0).abs() < 20.0,
-            "pitch should stay ~200 Hz, got {f:.0}"
-        );
+        assert!((f - 200.0).abs() < 20.0, "pitch should stay ~200 Hz, got {f:.0}");
     }
 
     #[test]
@@ -193,15 +184,9 @@ mod tests {
         let s = sine(150.0, 20_000);
         let slow = change_tempo(&s, 0.5, SR);
         let ratio = slow.len() as f64 / s.len() as f64;
-        assert!(
-            (ratio - 2.0).abs() < 0.25,
-            "expected ~2x length, got {ratio:.3}"
-        );
+        assert!((ratio - 2.0).abs() < 0.25, "expected ~2x length, got {ratio:.3}");
         let f = est_freq(&slow);
-        assert!(
-            (f - 150.0).abs() < 15.0,
-            "pitch should stay ~150 Hz, got {f:.0}"
-        );
+        assert!((f - 150.0).abs() < 15.0, "pitch should stay ~150 Hz, got {f:.0}");
     }
 
     #[test]

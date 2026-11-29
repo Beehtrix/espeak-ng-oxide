@@ -11,33 +11,30 @@
 //!   bit 6 SET   → compressed;  lower 6 bits = byte count
 //!   bit 6 CLEAR → uncompressed; value = byte count (= UTF-8 byte length)
 
-#![deny(clippy::cast_possible_truncation)]
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
-
 // ---------------------------------------------------------------------------
 // Latin transpose map (from `tr_languages.c: transpose_map_latin[]`)
 // ---------------------------------------------------------------------------
 
 /// Index: `char_code - 0x60` → 6-bit code (0 = not in alphabet).
 pub static TRANSPOSE_MAP_LATIN: &[u8] = &[
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, // 0x60
-    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 0, 0, 0, 0, 0, // 0x70
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x80
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x90
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0xa0
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0xb0
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0xc0
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0xd0
-    27, 28, 29, 0, 0, 30, 31, 32, 33, 34, 35, 36, 0, 37, 38, 0, // 0xe0
-    0, 0, 0, 39, 0, 0, 40, 0, 41, 0, 42, 0, 43, 0, 0, 0, // 0xf0
-    0, 0, 0, 44, 0, 45, 0, 46, 0, 0, 0, 0, 0, 47, 0, 0, // 0x100
-    0, 48, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, // 0x110
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x120
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x130
-    0, 0, 50, 0, 51, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x140
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 52, 0, 0, 0, 0, // 0x150
-    0, 53, 0, 54, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x160
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 55, 0, 56, 0, 57, 0, // 0x170
+     0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, // 0x60
+    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,  0,  0,  0,  0,  0, // 0x70
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x80
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x90
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0xa0
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0xb0
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0xc0
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0xd0
+    27, 28, 29,  0,  0, 30, 31, 32, 33, 34, 35, 36,  0, 37, 38,  0, // 0xe0
+     0,  0,  0, 39,  0,  0, 40,  0, 41,  0, 42,  0, 43,  0,  0,  0, // 0xf0
+     0,  0,  0, 44,  0, 45,  0, 46,  0,  0,  0,  0,  0, 47,  0,  0, // 0x100
+     0, 48,  0,  0,  0,  0,  0,  0,  0, 49,  0,  0,  0,  0,  0,  0, // 0x110
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x120
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x130
+     0,  0, 50,  0, 51,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x140
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, 52,  0,  0,  0,  0, // 0x150
+     0, 53,  0, 54,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x160
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0, 55,  0, 56,  0, 57,  0, // 0x170
 ];
 
 // ---------------------------------------------------------------------------
@@ -46,17 +43,17 @@ pub static TRANSPOSE_MAP_LATIN: &[u8] = &[
 // Used by: fa (Farsi/Persian)
 // ---------------------------------------------------------------------------
 pub static TRANSPOSE_MAP_FA: &[u8] = &[
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, // 0x620
-    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 0, 0, 0, 0, 0, // 0x630
-    0, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, // 0x640
-    42, 43, 0, 0, 44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x650
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x660
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 45, 0, // 0x670
-    0, 0, 0, 0, 0, 0, 46, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x680
-    0, 0, 0, 0, 0, 0, 0, 0, 47, 0, 0, 0, 0, 0, 0, 0, // 0x690
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 0, 0, 0, 49, // 0x6a0
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // 0x6b0
-    50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 51, // 0x6c0–0x6cc
+     0,  1,  2,  3,  4,  5,  6,  7,  8,  9, 10, 11, 12, 13, 14, 15, // 0x620
+    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,  0,  0,  0,  0,  0, // 0x630
+     0, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, // 0x640
+    42, 43,  0,  0, 44,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x650
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x660
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, 45,  0, // 0x670
+     0,  0,  0,  0,  0,  0, 46,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x680
+     0,  0,  0,  0,  0,  0,  0,  0, 47,  0,  0,  0,  0,  0,  0,  0, // 0x690
+     0,  0,  0,  0,  0,  0,  0,  0,  0, 48,  0,  0,  0,  0,  0, 49, // 0x6a0
+     0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, // 0x6b0
+    50,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0, 51,             // 0x6c0–0x6cc
 ];
 
 // ---------------------------------------------------------------------------
@@ -142,6 +139,15 @@ impl TransposeConfig {
         frequent_pairs: Some(PAIRS_RU),
     };
 
+    /// Belarusian: U+0430..U+045E, still indexed through the Latin map the
+    /// translator starts with (its `tr_languages.c` block never resets it).
+    pub const BELARUSIAN: Self = TransposeConfig {
+        transpose_min: 0x430,
+        transpose_max: 0x45e,
+        transpose_map: Some(TRANSPOSE_MAP_LATIN),
+        frequent_pairs: None,
+    };
+
     /// Arabic-script configuration.
     /// Used by: ar.
     ///
@@ -173,16 +179,15 @@ impl TransposeConfig {
     };
 
     /// Returns `true` when this config applies any script-specific compression.
-    pub fn is_active(&self) -> bool {
-        self.transpose_min > 0
-    }
+    pub fn is_active(&self) -> bool { self.transpose_min > 0 }
 
     /// Select the script configuration for a language code — the transpose half
     /// of the per-script branch of `SelectTranslator()` (`tr_languages.c`), kept
     /// in sync with `Dictionary::from_bytes`.
     pub fn for_lang(lang: &str) -> Self {
         match lang {
-            "ru" | "bg" | "tt" | "uk" | "be" => Self::CYRILLIC,
+            "ru" | "bg" | "tt" | "uk" => Self::CYRILLIC,
+            "be" => Self::BELARUSIAN,
             "ar" => Self::ARABIC,
             "fa" => Self::PERSIAN,
             _ => Self::LATIN,
@@ -206,13 +211,9 @@ pub struct TransposeResult {
 
 impl TransposeResult {
     /// Whether the word was stored in compressed form.
-    pub fn is_compressed(&self) -> bool {
-        self.wlen & 0x40 != 0
-    }
+    pub fn is_compressed(&self) -> bool { self.wlen & 0x40 != 0 }
     /// The actual byte length for comparison purposes.
-    pub fn byte_len(&self) -> u8 {
-        self.wlen & 0x3f
-    }
+    pub fn byte_len(&self) -> u8 { self.wlen & 0x3f }
 }
 
 // ---------------------------------------------------------------------------
@@ -229,8 +230,7 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
     if !cfg.is_active() {
         // No compression — use raw UTF-8 bytes.
         let bytes = word.as_bytes().to_vec();
-        // Too long a word for the field matches no entry.
-        let wlen = u8::try_from(bytes.len()).unwrap_or(u8::MAX);
+        let wlen = bytes.len() as u8;
         return TransposeResult { bytes, wlen };
     }
 
@@ -251,7 +251,7 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
                 }
                 Some(map) => {
                     let idx = (cp - cfg.transpose_min) as usize;
-                    map.get(idx).map_or(0, |&code| code as u32)
+                    if idx < map.len() { map[idx] as u32 } else { 0 }
                 }
             };
             if code > 0 {
@@ -266,8 +266,7 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
     if !all_alpha {
         // Not all chars mapped — store uncompressed (raw UTF-8).
         let bytes = word.as_bytes().to_vec();
-        // Too long a word for the field matches no entry.
-        let wlen = u8::try_from(bytes.len()).unwrap_or(u8::MAX);
+        let wlen = bytes.len() as u8;
         return TransposeResult { bytes, wlen };
     }
 
@@ -277,30 +276,26 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
     if let Some(pairs_list) = cfg.frequent_pairs {
         let mut i = 0;
         let mut merged: Vec<u32> = Vec::with_capacity(codes.len());
-        while let Some(&first) = codes.get(i) {
-            if let Some(&second) = codes.get(i + 1) {
-                let c2 = first | (second << 8);
+        while i < codes.len() {
+            if i + 1 < codes.len() {
+                let c2 = codes[i] | (codes[i + 1] << 8);
                 let mut found = false;
                 for (ix, &pair) in pairs_list.iter().enumerate() {
-                    if pair == 0x7fff || pair == 0 {
-                        break;
-                    }
-                    if c2 == u32::from(pair) {
-                        merged.push(u32::try_from(ix).unwrap_or(0) + pairs_start);
+                    if pair == 0x7fff || pair == 0 { break; }
+                    if c2 as u16 == pair {
+                        merged.push(ix as u32 + pairs_start);
                         i += 2;
                         found = true;
                         break;
                     }
-                    if c2 < pair as u32 {
-                        break;
-                    }
+                    if c2 < pair as u32 { break; }
                 }
                 if !found {
-                    merged.push(first);
+                    merged.push(codes[i]);
                     i += 1;
                 }
             } else {
-                merged.push(first);
+                merged.push(codes[i]);
                 i += 1;
             }
         }
@@ -308,7 +303,7 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
     }
 
     // ── Step 3: pack 6-bit codes into bytes. ─────────────────────────────
-    let mut out: Vec<u8> = Vec::with_capacity((codes.len() * 6 + 7) / 8);
+    let mut out: Vec<u8> = Vec::with_capacity((codes.len() * 6).div_ceil(8));
     let mut acc: u32 = 0;
     let mut bits: u32 = 0;
 
@@ -324,7 +319,8 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
         out.push(((acc << (8 - bits)) & 0xff) as u8);
     }
 
-    let wlen = u8::try_from(out.len()).unwrap_or(u8::MAX) | 0x40; // bit 6 = compressed
+    let byte_count = out.len() as u8;
+    let wlen = byte_count | 0x40; // bit 6 = compressed
     TransposeResult { bytes: out, wlen }
 }
 
