@@ -956,17 +956,8 @@ fn interpret_condition<F>(
 where
     F: Fn(u8) -> Option<PhonemeTab>,
 {
-    // Resolve a phoneme code to its table entry; code 0 → synthetic pause.
-    let resolve = |code: u8| -> PhonemeTab {
-        if code == 0 {
-            PhonemeTab::default() // type 0 == phPAUSE, mnemonic 0
-        } else {
-            lookup(code).unwrap_or_default()
-        }
-    };
-
     let instn = word_at(phonindex, pc) & 0xfff;
-    let mut data = instn & 0xff;
+    let data = instn & 0xff;
     let instn2 = (instn >> 8) as usize; // 0..15
 
     if instn2 >= 14 {
@@ -979,158 +970,183 @@ where
         which = word_at(phonindex, pc + 1) as usize;
     }
 
-    // Word-boundary guards for the *PhW variants (C `sourceix` checks).
-    let mut check_endtype = false;
-    let code: u8 = match which {
-        0 => {
-            check_endtype = true;
-            nb.prev
-        }
-        5 => {
-            if nb.this_wordstart {
-                return false; // prevPhW across a word boundary
-            }
-            check_endtype = true;
-            nb.prev
-        }
-        1 => nb.this,
-        2 => nb.next,
-        4 => {
-            if nb.next_wordstart {
-                return false; // nextPhW across a word boundary
-            }
-            nb.next
-        }
-        3 => nb.next2,
-        6 => {
-            if nb.next_wordstart || nb.next2_wordstart {
-                return false; // next2PhW across a word boundary
-            }
-            nb.next2
-        }
-        7 => {
-            // nextVowel: the next vowel in this word, scanned by the caller.
-            if nb.vowels_tracked {
-                if nb.next_vowel == 0 {
-                    return false; // no further vowel in this word
-                }
-                nb.next_vowel
-            } else {
-                // Not tracked: look within the two-phoneme window instead.
-                if nb.next_wordstart {
-                    return false;
-                }
-                if resolve(nb.next).typ == PH_VOWEL {
-                    nb.next
-                } else {
-                    if nb.next2_wordstart {
-                        return false;
-                    }
-                    if resolve(nb.next2).typ == PH_VOWEL {
-                        nb.next2
-                    } else {
-                        return false; // no vowel within window
-                    }
-                }
-            }
-        }
-        8 => {
-            // prevVowel in this word (C `worddata->prev_vowel`), or — when the
-            // caller doesn't track it — the previous phoneme if it is a vowel.
-            check_endtype = true;
-            if nb.vowels_tracked {
-                if nb.prev_vowel == 0 {
-                    return false;
-                }
-                nb.prev_vowel
-            } else if resolve(nb.prev).typ == PH_VOWEL {
-                nb.prev
-            } else {
-                return false;
-            }
-        }
-        9 => {
-            if nb.next3_wordstart {
-                return false; // next3PhW across a word boundary
-            }
-            nb.next3
-        }
-        10 => {
-            let Some(code) = nb.prev2 else { return false };
-            if nb.prev2_wordstart {
-                return false; // prev2PhW across a word boundary
-            }
-            check_endtype = true;
-            code
-        }
-        _ => return false,
+    let Some((code, check_endtype)) = condition_source_code(which, nb, lookup) else {
+        return false;
     };
 
-    let ph = resolve(code);
+    let ph = resolve_phoneme(lookup, code);
 
     if instn2 < 7 {
-        // 'data' is a phoneme number (or a vowel-type value).
-        if let Some(target) = lookup(data as u8) {
-            if target.mnemonic != 0 && target.mnemonic == ph.mnemonic {
-                return true;
-            }
-        }
-        if check_endtype && ph.typ == PH_VOWEL {
-            return data as u8 == ph.end_type; // prevPh() match on end_type
-        }
-        return data as u8 == ph.start_type; // thisPh()/nextPh() match on start_type
+        return phoneme_match_condition(data, &ph, check_endtype, lookup);
     }
 
-    // Attribute conditions.
-    data = instn & 0x1f;
+    attribute_condition(instn, which, &ph, nb, lookup)
+}
+
+/// Resolves a phoneme code to its table entry; code 0 is a synthetic pause.
+fn resolve_phoneme<F>(lookup: &F, code: u8) -> PhonemeTab
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    if code == 0 {
+        PhonemeTab::default() // type 0 == phPAUSE, mnemonic 0
+    } else {
+        lookup(code).unwrap_or_default()
+    }
+}
+
+/// Phoneme code a condition inspects for `which`, with whether the end type
+/// is compared; `None` when a word-boundary guard rejects it.
+fn condition_source_code<F>(which: usize, nb: &Neighbours, lookup: &F) -> Option<(u8, bool)>
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    match which {
+        0 => Some((nb.prev, true)),
+        5 => (!nb.this_wordstart).then_some((nb.prev, true)),
+        1 => Some((nb.this, false)),
+        2 => Some((nb.next, false)),
+        4 => (!nb.next_wordstart).then_some((nb.next, false)),
+        3 => Some((nb.next2, false)),
+        6 => (!(nb.next_wordstart || nb.next2_wordstart)).then_some((nb.next2, false)),
+        7 => next_vowel_code(nb, lookup).map(|code| (code, false)),
+        8 => prev_vowel_code(nb, lookup).map(|code| (code, true)),
+        9 => (!nb.next3_wordstart).then_some((nb.next3, false)),
+        10 => nb.prev2.filter(|_| !nb.prev2_wordstart).map(|code| (code, true)),
+        _ => None,
+    }
+}
+
+/// The next vowel in this word, scanned by the caller or else looked up
+/// within the two-phoneme window.
+fn next_vowel_code<F>(nb: &Neighbours, lookup: &F) -> Option<u8>
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    if nb.vowels_tracked {
+        return (nb.next_vowel != 0).then_some(nb.next_vowel);
+    }
+    if nb.next_wordstart {
+        return None;
+    }
+    if resolve_phoneme(lookup, nb.next).typ == PH_VOWEL {
+        return Some(nb.next);
+    }
+    if nb.next2_wordstart {
+        return None;
+    }
+    (resolve_phoneme(lookup, nb.next2).typ == PH_VOWEL).then_some(nb.next2)
+}
+
+/// The previous vowel in this word (C `worddata->prev_vowel`), or the previous
+/// phoneme when it is a vowel and the caller does not track vowels.
+fn prev_vowel_code<F>(nb: &Neighbours, lookup: &F) -> Option<u8>
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    if nb.vowels_tracked {
+        return (nb.prev_vowel != 0).then_some(nb.prev_vowel);
+    }
+    (resolve_phoneme(lookup, nb.prev).typ == PH_VOWEL).then_some(nb.prev)
+}
+
+/// `data` is a phoneme number (or a vowel-type value).
+fn phoneme_match_condition<F>(data: u16, ph: &PhonemeTab, check_endtype: bool, lookup: &F) -> bool
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    if let Some(target) = lookup(data as u8) {
+        if target.mnemonic != 0 && target.mnemonic == ph.mnemonic {
+            return true;
+        }
+    }
+    if check_endtype && ph.typ == PH_VOWEL {
+        return data as u8 == ph.end_type; // prevPh() match on end_type
+    }
+    data as u8 == ph.start_type // thisPh()/nextPh() match on start_type
+}
+
+fn attribute_condition<F>(
+    instn: u16,
+    which: usize,
+    ph: &PhonemeTab,
+    nb: &Neighbours,
+    lookup: &F,
+) -> bool
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    let data = instn & 0x1f;
     match instn & 0xe0 {
         COND_IS_TYPE => ph.typ as u16 == data,
         COND_IS_PLACE => ((ph.phflags >> 16) & 0xf) as u16 == data,
         COND_IS_FLAG => (ph.phflags & (1u32 << data)) != 0,
-        COND_IS_OTHER => match data {
-            0..=4 => stress_condition(nb, data, which, false, &lookup),
-            OTHER_IS_AFTER_STRESS => which == 1 && nb.after_stress,
-            OTHER_IS_NOT_VOWEL => ph.typ != PH_VOWEL,
-            OTHER_IS_FINAL_VOWEL => {
-                // C scans to the end of the *word*: the last vowel in it is
-                // final, whatever follows in the next word.  Turkish turns
-                // every word-final `i`/`e`/`o` into `I`/`E`/`O` this way, so
-                // the two-phoneme window read `eksi işareti` as `Eks'i` —
-                // seeing the next word's vowel and deciding it was not final.
-                if nb.vowels_tracked {
-                    nb.next_vowel == 0
-                } else {
-                    let n = resolve(nb.next);
-                    let n2 = resolve(nb.next2);
-                    !(n.typ == PH_VOWEL || n2.typ == PH_VOWEL)
-                }
-            }
-            OTHER_IS_VOICED => {
-                ph.typ == PH_VOWEL || ph.typ == PH_LIQUID || (ph.phflags & PH_VOICED_FLAG) != 0
-            }
-            OTHER_IS_BREAK => ph.typ == PH_PAUSE || nb.this_next_pause,
-            OTHER_IS_WORD_START => match which {
-                0 | 5 => nb.prev_wordstart,
-                1 => nb.this_wordstart,
-                2 | 4 => nb.next_wordstart,
-                3 | 6 => nb.next2_wordstart,
-                _ => false,
-            },
-            OTHER_IS_WORD_END => {
-                // The phoneme after the moved position starts a new word / pause.
-                match which {
-                    1 => nb.next == 0 || nb.next_wordstart || resolve(nb.next).typ == PH_PAUSE,
-                    2 | 4 => nb.next2 == 0 || nb.next2_wordstart || resolve(nb.next2).typ == PH_PAUSE,
-                    0 | 5 => nb.this_wordstart,
-                    7 => nb.next_vowel_word_end,
-                    _ => false,
-                }
-            }
-            OTHER_IS_TRANSLATION => which == 1 && nb.translation_given,
-            OTHER_IS_FIRST_VOWEL => which == 1 && nb.vowel_position == 1,
-            OTHER_IS_SECOND_VOWEL => which == 1 && nb.vowel_position == 2,
-            _ => false,
-        },
+        COND_IS_OTHER => other_condition(data, which, ph, nb, lookup),
+        _ => false,
+    }
+}
+
+fn other_condition<F>(data: u16, which: usize, ph: &PhonemeTab, nb: &Neighbours, lookup: &F) -> bool
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    match data {
+        0..=4 => stress_condition(nb, data, which, false, &lookup),
+        OTHER_IS_AFTER_STRESS => which == 1 && nb.after_stress,
+        OTHER_IS_NOT_VOWEL => ph.typ != PH_VOWEL,
+        OTHER_IS_FINAL_VOWEL => final_vowel_condition(nb, lookup),
+        OTHER_IS_VOICED => {
+            ph.typ == PH_VOWEL || ph.typ == PH_LIQUID || (ph.phflags & PH_VOICED_FLAG) != 0
+        }
+        OTHER_IS_BREAK => ph.typ == PH_PAUSE || nb.this_next_pause,
+        OTHER_IS_WORD_START => word_start_condition(which, nb),
+        OTHER_IS_WORD_END => word_end_condition(which, nb, lookup),
+        OTHER_IS_TRANSLATION => which == 1 && nb.translation_given,
+        OTHER_IS_FIRST_VOWEL => which == 1 && nb.vowel_position == 1,
+        OTHER_IS_SECOND_VOWEL => which == 1 && nb.vowel_position == 2,
+        _ => false,
+    }
+}
+
+/// C scans to the end of the *word*: the last vowel in it is final, whatever
+/// follows in the next word.  Turkish turns every word-final `i`/`e`/`o` into
+/// `I`/`E`/`O` this way, so the two-phoneme window read `eksi işareti` as
+/// `Eks'i` — seeing the next word's vowel and deciding it was not final.
+fn final_vowel_condition<F>(nb: &Neighbours, lookup: &F) -> bool
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    if nb.vowels_tracked {
+        return nb.next_vowel == 0;
+    }
+    let n = resolve_phoneme(lookup, nb.next);
+    let n2 = resolve_phoneme(lookup, nb.next2);
+    !(n.typ == PH_VOWEL || n2.typ == PH_VOWEL)
+}
+
+fn word_start_condition(which: usize, nb: &Neighbours) -> bool {
+    match which {
+        0 | 5 => nb.prev_wordstart,
+        1 => nb.this_wordstart,
+        2 | 4 => nb.next_wordstart,
+        3 | 6 => nb.next2_wordstart,
+        _ => false,
+    }
+}
+
+/// The phoneme after the moved position starts a new word / pause.
+fn word_end_condition<F>(which: usize, nb: &Neighbours, lookup: &F) -> bool
+where
+    F: Fn(u8) -> Option<PhonemeTab>,
+{
+    let ends_at = |code: u8, wordstart: bool| {
+        code == 0 || wordstart || resolve_phoneme(lookup, code).typ == PH_PAUSE
+    };
+    match which {
+        1 => ends_at(nb.next, nb.next_wordstart),
+        2 | 4 => ends_at(nb.next2, nb.next2_wordstart),
+        0 | 5 => nb.this_wordstart,
+        7 => nb.next_vowel_word_end,
         _ => false,
     }
 }

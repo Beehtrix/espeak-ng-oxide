@@ -510,12 +510,7 @@ pub fn wavegen_segment(
     // (7500 = 75 * 100 for primary stress at default volume)
     let amp_scale: i64 = (global_amp * 7500.0 * seg.amp_factor) as i64;
 
-    // harmonic amplitude tables (two copies, we interpolate between them)
-    let mut htab = [[0i32; MAX_HARMONIC]; 2];
-    let mut harm_inc = [0i32; N_LOWHARM];
-    let mut hswitch = 0usize;
-    let mut maxh = 0usize;
-    let mut maxh2; // computed each STEPSIZE block
+    let mut tables = HarmonicTables::new();
 
     let mut rng = Xorshift32::seeded(seg.rand_seed);
     let tone_adjust = seg.tone_adjust;
@@ -531,118 +526,37 @@ pub fn wavegen_segment(
     let hf_factor = ((f0_hz as i64 * 4096) >> 11).max(1); // = f0_hz * 2
     // peak_harmonic[pk-6] = nearest harmonic to F(6+pk)
     // peak_height[pk-6] = amplitude^2 for HF peak
-    const N_HF: usize = 3; // peaks 6,7,8
-    let mut peak_harmonic = [0u32; N_HF];
-    let mut peak_height = [0i64; N_HF];
-    let hmax_sr = ((22050 * 19 / 40) as f64 / f0_hz) as u32; // Nyquist limit
-
-    // Initialize HF peaks from interpolated frame at t=0
-    {
-        let t = 0.0f64;
-        let interp = interpolate_peaks(&frame_to_peaks(&seg.fr1), &frame_to_peaks(&seg.fr2), t);
-        for (k, fk) in (N_HARMONIC_PEAKS + 1..9).enumerate() {
-            let freq_hz16 = interp[fk].freq;
-            let pitch = (f0_hz as i64) * 4096; // wdata.pitch = Hz<<12
-            // C: peak_harmonic = (peaks.freq / (pitch*8) + 1) / 2
-            // where peaks.freq is Hz<<16 and pitch is Hz<<12
-            let h = if pitch > 0 { ((freq_hz16 / (pitch * 8) + 1) / 2).max(0) as u32 } else { 0 };
-            peak_harmonic[k] = if h <= hmax_sr { h } else { 0 };
-            // C: x = peaks.height >> 14; peak_height = (x*x*5)/2
-            let x = interp[fk].height >> 14;
-            peak_height[k] = if peak_harmonic[k] > 0 { (x * x * 5) / 2 } else { 0 };
-        }
-    }
+    let (peak_harmonic, peak_height) = initial_hf_peaks(seg, f0_hz, ((22050 * 19 / 40) as f64 / f0_hz) as u32);
     let mut cbytes: i32 = WAVEMULT_OFFSET - cycle_samples / 2; // starts negative
+    let cycle_amplitude = (amp_scale * ((pitch_i32 >> 8) as i64)) / (10000 * 8);
 
     for (i, out_slot) in output.iter_mut().enumerate().take(n) {
-        // ── Every 64 samples: update harmonic table ──────────────────────
         if (i & 63) == 0 {
-            let t = i as f64 / n as f64;
-            let interp_peaks = interpolate_peaks(&peaks1, &peaks2, t);
-
+            tables.refresh(i, n, &peaks1, &peaks2, pitch_hz16, &tone_adjust);
             if i == 0 {
-                hswitch = 0;
-                let hm = peaks_to_harmspect(&interp_peaks, pitch_hz16, &mut htab[0], &tone_adjust);
-                hswitch ^= 1;
-                maxh = hm;
-
-                // adjust amplitude for pitch (fewer harmonics at high pitch)
-                amplitude2 = (amp_scale * ((pitch_i32 >> 8) as i64)) / (10000 * 8);
-            } else {
-                maxh2 = peaks_to_harmspect(&interp_peaks, pitch_hz16, &mut htab[hswitch], &tone_adjust);
-
-                // Compute interpolation increments for low harmonics
-                let other = hswitch ^ 1;
-                let n_lo = N_LOWHARM.min(maxh2).min(maxh);
-                for h in 1..n_lo {
-                    harm_inc[h] = (htab[hswitch][h] - htab[other][h]) >> 3;
-                }
-
-                hswitch ^= 1;
-                maxh = maxh2;
+                amplitude2 = cycle_amplitude;
             }
         } else if (i & 7) == 0 {
-            // Every 8 samples: interpolate low harmonics
-            for h in 1..N_LOWHARM.min(maxh) {
-                htab[hswitch][h] = htab[hswitch][h].saturating_add(harm_inc[h]);
-            }
+            tables.interpolate_low_harmonics();
         }
 
-        // ── Advance oscillator ────────────────────────────────────────────
         let old_phase = *wavephase;
         *wavephase = wavephase.wrapping_add(phaseinc);
 
-        // Detect zero crossing (quiet point of waveform cycle) — new glottal pulse
+        // A zero crossing starts a new glottal pulse.
         if old_phase > 0 && *wavephase < 0 {
-            // Recompute amplitude every cycle
-            amplitude2 = (amp_scale * ((pitch_i32 >> 8) as i64)) / (10000 * 8);
-            // Reset cbytes to start of window (C: cbytes = wavemult_offset - cycle_samples/2)
+            amplitude2 = cycle_amplitude;
             cbytes = WAVEMULT_OFFSET - cycle_samples / 2;
         }
 
-        // ── Generate sample ───────────────────────────────────────────────
         let waveph = (*wavephase >> 16) as u16;
 
         let mut total: i64 = 0;
 
         if seg.voiced {
-            // ── Step 1: HF peaks (windowed by wavemult) ──────────────────
-            // C applies HF contributions FIRST, then multiplies by window.
-            // This creates the glottal pulse shape.
             cbytes += 1;
-            if cbytes >= 0 && (cbytes as usize) < WAVEMULT_MAX {
-                let mut hf_total: i64 = 0;
-                for k in 0..N_HF {
-                    let h = peak_harmonic[k];
-                    if h > 0 && peak_height[k] > 0 {
-                        let theta = (waveph as u32).wrapping_mul(h) as u16;
-                        let idx = (theta >> 5) as usize;
-                        hf_total += SIN_TAB[idx] as i64 * peak_height[k];
-                    }
-                }
-                // C: total = (long)(total / hf_factor) * wavemult[cbytes]
-                // hf_total is the HF contribution; multiply by window
-                total = (hf_total / hf_factor) * WAVEMULT[cbytes as usize] as i64;
-            } else {
-                total = 0;
-            }
-
-            // ── Step 2: Main peaks (F0-F5), sign-switched above ~900 Hz ─
-            let mut theta = waveph;
-            let mh = maxh.min(MAX_HARMONIC - 1);
-            let h_switch_sign = (890_u32 / (f0_hz as u32).max(1)) as usize;
-            let h_switch_sign = h_switch_sign.min(mh);
-
-            for &harm in &htab[hswitch][1..=h_switch_sign] {
-                let idx = (theta >> 5) as usize;
-                total += SIN_TAB[idx] as i64 * harm as i64;
-                theta = theta.wrapping_add(waveph);
-            }
-            for &harm in &htab[hswitch][(h_switch_sign + 1)..=mh] {
-                let idx = (theta >> 5) as usize;
-                total -= SIN_TAB[idx] as i64 * harm as i64;
-                theta = theta.wrapping_add(waveph);
-            }
+            let hf_total = hf_peaks_total(&peak_harmonic, &peak_height, waveph, hf_factor, cbytes);
+            total = main_peaks_total(hf_total, &tables.htab[tables.hswitch], waveph, tables.maxh, f0_hz);
         }
 
         if seg.noise_frac > 0.0 {
@@ -656,6 +570,113 @@ pub fn wavegen_segment(
     }
 
     output
+}
+
+/// Peaks 6, 7 and 8, the ones above `N_HARMONIC_PEAKS`.
+const N_HF: usize = 3;
+
+/// Nearest harmonic and squared height of each HF peak of the interpolated
+/// frame at t = 0; a peak above `hmax_sr` gets no harmonic.
+fn initial_hf_peaks(seg: &SynthSegment, f0_hz: f64, hmax_sr: u32) -> ([u32; N_HF], [i64; N_HF]) {
+    let mut peak_harmonic = [0u32; N_HF];
+    let mut peak_height = [0i64; N_HF];
+    let t = 0.0f64;
+    let interp = interpolate_peaks(&frame_to_peaks(&seg.fr1), &frame_to_peaks(&seg.fr2), t);
+    for (k, fk) in (N_HARMONIC_PEAKS + 1..9).enumerate() {
+        let freq_hz16 = interp[fk].freq;
+        let pitch = (f0_hz as i64) * 4096; // wdata.pitch = Hz<<12
+        // C: peak_harmonic = (peaks.freq / (pitch*8) + 1) / 2
+        // where peaks.freq is Hz<<16 and pitch is Hz<<12
+        let h = if pitch > 0 { ((freq_hz16 / (pitch * 8) + 1) / 2).max(0) as u32 } else { 0 };
+        peak_harmonic[k] = if h <= hmax_sr { h } else { 0 };
+        // C: x = peaks.height >> 14; peak_height = (x*x*5)/2
+        let x = interp[fk].height >> 14;
+        peak_height[k] = if peak_harmonic[k] > 0 { (x * x * 5) / 2 } else { 0 };
+    }
+    (peak_harmonic, peak_height)
+}
+
+/// The two harmonic amplitude tables the segment interpolates between, with
+/// the low-harmonic increments applied every 8 samples.
+struct HarmonicTables {
+    htab: [[i32; MAX_HARMONIC]; 2],
+    harm_inc: [i32; N_LOWHARM],
+    hswitch: usize,
+    maxh: usize,
+}
+
+impl HarmonicTables {
+    fn new() -> Self {
+        HarmonicTables { htab: [[0i32; MAX_HARMONIC]; 2], harm_inc: [0i32; N_LOWHARM], hswitch: 0, maxh: 0 }
+    }
+
+    /// Every 64 samples: rebuild the table for the next block.
+    fn refresh(&mut self, i: usize, n: usize, peaks1: &[Peak; 9], peaks2: &[Peak; 9], pitch_hz16: i64, tone_adjust: &[u8; N_TONE_ADJUST]) {
+        let t = i as f64 / n as f64;
+        let interp_peaks = interpolate_peaks(peaks1, peaks2, t);
+
+        if i == 0 {
+            self.hswitch = 0;
+            let hm = peaks_to_harmspect(&interp_peaks, pitch_hz16, &mut self.htab[0], tone_adjust);
+            self.hswitch ^= 1;
+            self.maxh = hm;
+            return;
+        }
+        let maxh2 = peaks_to_harmspect(&interp_peaks, pitch_hz16, &mut self.htab[self.hswitch], tone_adjust);
+
+        let other = self.hswitch ^ 1;
+        let n_lo = N_LOWHARM.min(maxh2).min(self.maxh);
+        for h in 1..n_lo {
+            self.harm_inc[h] = (self.htab[self.hswitch][h] - self.htab[other][h]) >> 3;
+        }
+
+        self.hswitch ^= 1;
+        self.maxh = maxh2;
+    }
+
+    fn interpolate_low_harmonics(&mut self) {
+        for h in 1..N_LOWHARM.min(self.maxh) {
+            self.htab[self.hswitch][h] = self.htab[self.hswitch][h].saturating_add(self.harm_inc[h]);
+        }
+    }
+}
+
+/// C applies the HF contributions first, then multiplies by the wavemult
+/// window; that creates the glottal pulse shape.
+fn hf_peaks_total(peak_harmonic: &[u32; N_HF], peak_height: &[i64; N_HF], waveph: u16, hf_factor: i64, cbytes: i32) -> i64 {
+    if cbytes < 0 || (cbytes as usize) >= WAVEMULT_MAX {
+        return 0;
+    }
+    let mut hf_total: i64 = 0;
+    for k in 0..N_HF {
+        let h = peak_harmonic[k];
+        if h > 0 && peak_height[k] > 0 {
+            let theta = (waveph as u32).wrapping_mul(h) as u16;
+            let idx = (theta >> 5) as usize;
+            hf_total += SIN_TAB[idx] as i64 * peak_height[k];
+        }
+    }
+    (hf_total / hf_factor) * WAVEMULT[cbytes as usize] as i64
+}
+
+/// Main peaks (F0-F5), sign-switched above ~900 Hz.
+fn main_peaks_total(mut total: i64, htab: &[i32; MAX_HARMONIC], waveph: u16, maxh: usize, f0_hz: f64) -> i64 {
+    let mut theta = waveph;
+    let mh = maxh.min(MAX_HARMONIC - 1);
+    let h_switch_sign = (890_u32 / (f0_hz as u32).max(1)) as usize;
+    let h_switch_sign = h_switch_sign.min(mh);
+
+    for &harm in &htab[1..=h_switch_sign] {
+        let idx = (theta >> 5) as usize;
+        total += SIN_TAB[idx] as i64 * harm as i64;
+        theta = theta.wrapping_add(waveph);
+    }
+    for &harm in &htab[(h_switch_sign + 1)..=mh] {
+        let idx = (theta >> 5) as usize;
+        total -= SIN_TAB[idx] as i64 * harm as i64;
+        theta = theta.wrapping_add(waveph);
+    }
+    total
 }
 
 // ---------------------------------------------------------------------------

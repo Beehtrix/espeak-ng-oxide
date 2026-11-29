@@ -107,50 +107,68 @@ pub fn calc_pitches(list: &mut [Ph], tr: &LangSynth, tunes: &[Tune], clause_type
         return;
     }
     let ctx = Ctx { tr, tunes, no_tonic: clause_type == 4 };
-    let (mut group_tone, group_tone_comma) = ctx.group_tone(clause_type);
-    let mut st_start = 0;
+    let (group_tone, group_tone_comma) = ctx.group_tone(clause_type);
+    let mut scan = ClauseScan { st_start: 0, group_tone };
     let mut count_primary = 0;
-    let mut st_ix = 0;
-    while st_ix < n_st {
+    for st_ix in 0..n_st {
         if syls[st_ix].stress >= 4 {
             count_primary += 1;
         }
         if syls[st_ix].stress == 6 {
-            emphasis_step(&mut syls, st_ix, st_start);
+            emphasis_step(&mut syls, st_ix, scan.st_start);
         }
         if syls[st_ix].stress == 6 {
-            syls[st_ix].flags = SYL_EMPHASIS;
-            let mut count = if n_primary - count_primary > 1 { 1 } else { 0 };
-            let mut ix = st_ix + 1;
-            while ix < n_st {
-                if syls[ix].stress > 4 {
-                    break;
-                }
-                if syls[ix].stress == 4 {
-                    count += 1;
-                    if count > 1 {
-                        break;
-                    }
-                }
-                ix += 1;
-            }
-            ctx.calc(&mut syls, st_start, ix, group_tone);
-            if ix < n_st || clause_type == 0 {
-                group_tone = if clause_type == 1 || clause_type == 2 { tr.tunes[1] } else { tr.tunes[0] };
-            }
-            st_start = ix;
+            close_emphasis_group(&ctx, &mut syls, st_ix, n_primary - count_primary > 1, clause_type, &mut scan);
         }
-        if st_start < st_ix && syls[st_ix].flags & SYL_END_CLAUSE != 0 {
+        if scan.st_start < st_ix && syls[st_ix].flags & SYL_END_CLAUSE != 0 {
             let end = st_ix + 1;
-            ctx.calc_clause_end(&mut syls, st_start, end, group_tone_comma);
-            st_start = end;
+            ctx.calc_clause_end(&mut syls, scan.st_start, end, group_tone_comma);
+            scan.st_start = end;
         }
-        st_ix += 1;
     }
-    if st_start < st_ix {
-        ctx.calc(&mut syls, st_start, st_ix, group_tone);
+    if scan.st_start < n_st {
+        ctx.calc(&mut syls, scan.st_start, n_st, scan.group_tone);
     }
     unpack(list, &syls);
+}
+
+struct ClauseScan {
+    st_start: usize,
+    group_tone: usize,
+}
+
+fn tonic_run_end(syls: &[Syllable], st_ix: usize, mut count: u32) -> usize {
+    let mut ix = st_ix + 1;
+    while ix < syls.len() {
+        if syls[ix].stress > 4 {
+            break;
+        }
+        if syls[ix].stress == 4 {
+            count += 1;
+            if count > 1 {
+                break;
+            }
+        }
+        ix += 1;
+    }
+    ix
+}
+
+fn close_emphasis_group(
+    ctx: &Ctx,
+    syls: &mut [Syllable],
+    st_ix: usize,
+    more_primaries_follow: bool,
+    clause_type: usize,
+    scan: &mut ClauseScan,
+) {
+    syls[st_ix].flags = SYL_EMPHASIS;
+    let ix = tonic_run_end(syls, st_ix, u32::from(more_primaries_follow));
+    ctx.calc(syls, scan.st_start, ix, scan.group_tone);
+    if ix < syls.len() || clause_type == 0 {
+        scan.group_tone = if clause_type == 1 || clause_type == 2 { ctx.tr.tunes[1] } else { ctx.tr.tunes[0] };
+    }
+    scan.st_start = ix;
 }
 
 fn unpack(list: &mut [Ph], syls: &[Syllable]) {

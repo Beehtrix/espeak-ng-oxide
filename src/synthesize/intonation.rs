@@ -346,95 +346,134 @@ fn set_pitch_gradient(syls: &mut [Syllable], start_ix: usize, end_ix: usize, sta
 /// `SetHeadIntonation()` — the clause body, stepping the pitch once per primary
 /// stress and falling back to the tune's overflow table when the steps run out.
 fn set_head_intonation(syls: &mut [Syllable], tune: &Tune, mut syl_ix: usize, end_ix: usize) -> usize {
-    let pitch_range = (tune.head_end as i32 - tune.head_start as i32) * 256;
-    let pitch_range_abs = pitch_range.abs();
-    let drops = &DROPS_0;
-
-    let mut pitch = 0i32;
-    let mut increment = 0i32;
-    let mut n_steps = 0i32;
-    let mut stage = if tune.onset == 255 { 1usize } else { 0 };
-    let mut initial = true;
-    let mut overflow_ix = 0usize;
-    let mut n_unstressed = 0i32;
-    let mut unstressed_ix = 0i32;
-    let mut used_onset = false;
-    let secondary = 2u8;
-
-    let mut head_final = end_ix;
-    if tune.head_last != 255 {
-        for ix in (syl_ix..end_ix).rev() {
-            if syls[ix].stress >= 4 {
-                head_final = ix;
-                break;
-            }
-        }
-    }
+    let head_final = head_final_index(syls, tune, syl_ix, end_ix);
+    let mut head = HeadState::new(tune, end_ix);
 
     while syl_ix < end_ix && syl_ix < syls.len() {
         let stress = syls[syl_ix].stress;
-
-        if initial || stress >= 4 {
-            if initial || stress == 5 {
-                initial = false;
-                overflow_ix = 0;
-                if tune.onset == 255 {
-                    n_steps = count_increments(syls, syl_ix, head_final, 4);
-                    pitch = tune.head_start as i32 * 256;
-                } else {
-                    n_steps = count_increments(syls, syl_ix + 1, head_final, 4);
-                    pitch = tune.onset as i32 * 256;
-                    used_onset = true;
-                }
-                if n_steps > tune.head_max_steps {
-                    n_steps = tune.head_max_steps;
-                }
-                increment = if n_steps > 1 { pitch_range / (n_steps - 1) } else { 0 };
-            } else if syl_ix == head_final {
-                pitch = tune.head_last as i32 * 256;
-                stage = 2;
-            } else if used_onset {
-                stage = 1;
-                used_onset = false;
-                pitch = tune.head_start as i32 * 256;
-                n_steps += 1;
-            } else if n_steps > 0 {
-                pitch += increment;
-            } else {
-                let extend = tune.head_extend[overflow_ix.min(7)] as i32;
-                pitch = (tune.head_end as i32 * 256) + (pitch_range_abs * extend) / 64;
-                overflow_ix += 1;
-                if tune.n_head_extend == 0 || overflow_ix >= tune.n_head_extend {
-                    overflow_ix = 0;
-                }
-            }
-            n_steps -= 1;
+        if head.initial || stress >= 4 {
+            head.step_pitch(syls, tune, syl_ix, head_final, stress);
         }
-
-        if stress >= PRIMARY {
-            n_unstressed = count_unstressed(syls, syl_ix + 1, end_ix, secondary);
-            unstressed_ix = 0;
-            syls[syl_ix].stress = PRIMARY_STRESSED;
-            syls[syl_ix].env = tune.stressed_env;
-            set_pitch(&mut syls[syl_ix], pitch / 256, tune.stressed_drop);
-        } else if stress >= secondary {
-            n_unstressed = count_unstressed(syls, syl_ix + 1, end_ix, secondary);
-            unstressed_ix = 0;
-            set_pitch(&mut syls[syl_ix], pitch / 256, drops[stress as usize]);
-        } else {
-            let unstressed_inc = if n_unstressed > 1 {
-                (tune.unstr_end[stage] as i32 - tune.unstr_start[stage] as i32) / (n_unstressed - 1)
-            } else {
-                0
-            };
-            let base = pitch / 256 + tune.unstr_start[stage] as i32 + unstressed_inc * unstressed_ix;
-            set_pitch(&mut syls[syl_ix], base, drops[stress as usize]);
-            unstressed_ix += 1;
-        }
-
+        head.set_syllable_pitch(syls, tune, syl_ix, stress);
         syl_ix += 1;
     }
     syl_ix
+}
+
+const HEAD_SECONDARY: u8 = 2;
+
+fn head_final_index(syls: &[Syllable], tune: &Tune, syl_ix: usize, end_ix: usize) -> usize {
+    if tune.head_last == 255 {
+        return end_ix;
+    }
+    (syl_ix..end_ix).rev().find(|&ix| syls[ix].stress >= 4).unwrap_or(end_ix)
+}
+
+struct HeadState {
+    pitch_range: i32,
+    pitch_range_abs: i32,
+    end_ix: usize,
+    pitch: i32,
+    increment: i32,
+    n_steps: i32,
+    stage: usize,
+    initial: bool,
+    overflow_ix: usize,
+    n_unstressed: i32,
+    unstressed_ix: i32,
+    used_onset: bool,
+}
+
+impl HeadState {
+    fn new(tune: &Tune, end_ix: usize) -> Self {
+        let pitch_range = (tune.head_end as i32 - tune.head_start as i32) * 256;
+        HeadState {
+            pitch_range,
+            pitch_range_abs: pitch_range.abs(),
+            end_ix,
+            pitch: 0,
+            increment: 0,
+            n_steps: 0,
+            stage: if tune.onset == 255 { 1 } else { 0 },
+            initial: true,
+            overflow_ix: 0,
+            n_unstressed: 0,
+            unstressed_ix: 0,
+            used_onset: false,
+        }
+    }
+
+    fn step_pitch(&mut self, syls: &[Syllable], tune: &Tune, syl_ix: usize, head_final: usize, stress: u8) {
+        if self.initial || stress == 5 {
+            self.restart_head(syls, tune, syl_ix, head_final);
+        } else if syl_ix == head_final {
+            self.pitch = tune.head_last as i32 * 256;
+            self.stage = 2;
+        } else if self.used_onset {
+            self.stage = 1;
+            self.used_onset = false;
+            self.pitch = tune.head_start as i32 * 256;
+            self.n_steps += 1;
+        } else if self.n_steps > 0 {
+            self.pitch += self.increment;
+        } else {
+            self.overflow_pitch(tune);
+        }
+        self.n_steps -= 1;
+    }
+
+    fn restart_head(&mut self, syls: &[Syllable], tune: &Tune, syl_ix: usize, head_final: usize) {
+        self.initial = false;
+        self.overflow_ix = 0;
+        if tune.onset == 255 {
+            self.n_steps = count_increments(syls, syl_ix, head_final, 4);
+            self.pitch = tune.head_start as i32 * 256;
+        } else {
+            self.n_steps = count_increments(syls, syl_ix + 1, head_final, 4);
+            self.pitch = tune.onset as i32 * 256;
+            self.used_onset = true;
+        }
+        if self.n_steps > tune.head_max_steps {
+            self.n_steps = tune.head_max_steps;
+        }
+        self.increment = if self.n_steps > 1 { self.pitch_range / (self.n_steps - 1) } else { 0 };
+    }
+
+    fn overflow_pitch(&mut self, tune: &Tune) {
+        let extend = tune.head_extend[self.overflow_ix.min(7)] as i32;
+        self.pitch = (tune.head_end as i32 * 256) + (self.pitch_range_abs * extend) / 64;
+        self.overflow_ix += 1;
+        if tune.n_head_extend == 0 || self.overflow_ix >= tune.n_head_extend {
+            self.overflow_ix = 0;
+        }
+    }
+
+    fn set_syllable_pitch(&mut self, syls: &mut [Syllable], tune: &Tune, syl_ix: usize, stress: u8) {
+        let drops = &DROPS_0;
+        if stress >= PRIMARY {
+            self.restart_unstressed_run(syls, syl_ix);
+            syls[syl_ix].stress = PRIMARY_STRESSED;
+            syls[syl_ix].env = tune.stressed_env;
+            set_pitch(&mut syls[syl_ix], self.pitch / 256, tune.stressed_drop);
+        } else if stress >= HEAD_SECONDARY {
+            self.restart_unstressed_run(syls, syl_ix);
+            set_pitch(&mut syls[syl_ix], self.pitch / 256, drops[stress as usize]);
+        } else {
+            let unstressed_inc = if self.n_unstressed > 1 {
+                (tune.unstr_end[self.stage] as i32 - tune.unstr_start[self.stage] as i32) / (self.n_unstressed - 1)
+            } else {
+                0
+            };
+            let base = self.pitch / 256 + tune.unstr_start[self.stage] as i32 + unstressed_inc * self.unstressed_ix;
+            set_pitch(&mut syls[syl_ix], base, drops[stress as usize]);
+            self.unstressed_ix += 1;
+        }
+    }
+
+    fn restart_unstressed_run(&mut self, syls: &[Syllable], syl_ix: usize) {
+        self.n_unstressed = count_unstressed(syls, syl_ix + 1, self.end_ix, HEAD_SECONDARY);
+        self.unstressed_ix = 0;
+    }
 }
 
 /// `calc_pitch_segment()` — the body when using the built-in tone tables.

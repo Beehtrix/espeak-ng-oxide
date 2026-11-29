@@ -188,156 +188,11 @@ pub fn build_list(
     start_sentence: bool,
     stress_flags: u32,
 ) -> Clause {
-    let mut list = vec![Ph::new(tab(phdata, PHON_PAUSE_SHORT), 0, 0)];
-    let mut stress: Option<u8> = None;
-    let mut newword = PHLIST_START_OF_WORD | PHLIST_START_OF_CLAUSE | if start_sentence { PHLIST_START_OF_SENTENCE } else { 0 };
-    let mut pending: Vec<EmbeddedCmd> = Vec::new();
-    let mut table = phdata;
-    let mut promoted: Option<u8> = None;
-    let mut prev_vowel: Option<usize> = None;
-    let mut next_tone: Option<PhonemeTab> = None;
-    let mut inserted: Option<i32> = None;
-    let mut gaps: Vec<(usize, i32)> = Vec::new();
-    let mut insert = Insert::None;
-    let mut bare: Vec<usize> = Vec::new();
-    let mut word_source: Option<SourceIx> = None;
-    let mut carried: u8 = 0;
-    let mut split_word = false;
+    let mut builder = ListBuilder::new(codes, phdata, switched, start_sentence);
     for (idx, c) in codes.iter().enumerate() {
-        word_source = c.source.or(word_source);
-        match &c.marker {
-            Some(CodeMarker::Deleted) => {
-                if newword & PHLIST_START_OF_WORD == 0 {
-                    if let Some(last) = list.last_mut() {
-                        last.deleted_next = true;
-                    }
-                } else {
-                    // C drops the word start with the phoneme that carries it; the sentence and
-                    // clause starts wait for the next word that has one.
-                    carried |= newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
-                    newword = 0;
-                    word_source = None;
-                    split_word = true;
-                }
-                continue;
-            }
-            Some(CodeMarker::InsertedBefore) => {
-                insert = Insert::Marked;
-                continue;
-            }
-            Some(CodeMarker::Embedded(cmd)) => {
-                pending.push(*cmd);
-                continue;
-            }
-            Some(CodeMarker::PromotedTonic(original)) => {
-                promoted = Some(*original);
-                continue;
-            }
-            Some(CodeMarker::InsertedPause(units)) => {
-                inserted = Some(*units);
-                continue;
-            }
-            Some(CodeMarker::LangSwitch(lang)) => {
-                let opening = switched.contains_key(lang);
-                table = switched.get(lang).unwrap_or(phdata);
-                let mut switch = Ph::new(tab(phdata, PHON_SWITCH), 0, if opening { newword } else { 0 });
-                switch.switch_name = Some(table.active_table_name().unwrap_or(lang).to_string());
-                if opening {
-                    let next = codes[idx + 1..].iter().find(|k| k.marker.is_none()).and_then(|k| k.source);
-                    switch.source = word_source.take().or(next);
-                }
-                list.push(switch);
-                if opening {
-                    newword = 0;
-                }
-                continue;
-            }
-            Some(_) => continue,
-            None => {}
-        }
-        if c.code == PHON_END_WORD || (c.is_boundary && c.code == 0) {
-            newword |= PHLIST_START_OF_WORD | std::mem::take(&mut carried);
-            prev_vowel = None;
-            next_tone = None;
-            continue;
-        }
-        let Some(t) = table.get(c.code) else { continue };
-        if c.code == PHON_DEFAULTTONE && t.typ != PH_STRESS {
-            continue; // the voice's default tone written into a switched table
-        }
-        if t.typ == PH_STRESS && t.program != 0 {
-            // The translator writes the default tone for toneless syllables;
-            // C leaves those to CalcPitches_Tone.
-            let tone = (c.code != PHON_DEFAULTTONE).then(|| t.clone());
-            match (prev_vowel, tone) {
-                (Some(i), tone) => list[i].tone = tone,
-                (None, tone) => next_tone = tone,
-            }
-            continue;
-        }
-        if t.typ == PH_STRESS {
-            stress = match promoted.take() {
-                Some(0) => None,
-                Some(code) => table.get(code).map(|o| o.std_length),
-                None => Some(t.std_length),
-            };
-            continue;
-        }
-        if c.code == PHON_LENGTHEN {
-            if let Some(last) = list.last_mut() {
-                last.synthflags |= SFLAG_LENGTHEN;
-            }
-            continue;
-        }
-        if c.code == PHON_SYLLABIC {
-            if let Some(last) = list.last_mut() {
-                last.synthflags |= SFLAG_SYLLABLE;
-                last.stresslevel = stress.unwrap_or(1);
-                prev_vowel = Some(list.len() - 1);
-            }
-            continue;
-        }
-        let before = std::mem::replace(&mut insert, Insert::None);
-        let s = entry_stress(before, t.typ, &mut stress, || follows_vowel(&codes[idx + 1..], table));
-        let leading_pause =
-            matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK) && newword & PHLIST_START_OF_CLAUSE != 0 && word_source.is_none();
-        // C starts a word only where its `sourceix` is not 0; the sentence and clause starts
-        // wait for the next word that has one.
-        let sourceless = !leading_pause && word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
-        if sourceless {
-            carried |= newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
-        }
-        let mut p = Ph::new(t.clone(), s, if leading_pause || sourceless { 0 } else { newword });
-        if !leading_pause {
-            p.source = word_source.take().filter(|_| !sourceless);
-            p.split_word = std::mem::take(&mut split_word);
-            newword = 0;
-        }
-        if before == Insert::Neighbour {
-            bare.push(list.len());
-        }
-        if let Some(units) = inserted.take() {
-            p.inserted = true;
-            if units > 0 && t.typ == PH_PAUSE {
-                gaps.push((list.len(), units * 14));
-            }
-        }
-        if before == Insert::Neighbour {
-            insert = Insert::None;
-        } else if t.typ == PH_VOWEL {
-            p.synthflags |= SFLAG_SYLLABLE;
-            p.tone = next_tone.take();
-            prev_vowel = Some(list.len());
-        }
-        if before == Insert::Marked {
-            insert = Insert::Neighbour;
-        }
-        if !pending.is_empty() {
-            p.synthflags |= SFLAG_EMBEDDED;
-            p.embedded = std::mem::take(&mut pending);
-        }
-        list.push(p);
+        builder.add_code(idx, c);
     }
+    let ListBuilder { mut list, pending, gaps, bare, .. } = builder;
     finish_list(&mut list, phdata, post_pause);
     attach_trailing_embedded(&mut list, pending);
     gaps.into_iter().for_each(|(i, length)| list[i].length = length);
@@ -345,6 +200,222 @@ pub fn build_list(
     bare.iter().for_each(|&i| list[i].wordstress = 0);
     diminish_unstressed(&mut list, stress_flags);
     Clause { list, clause_char: None }
+}
+
+struct ListBuilder<'a> {
+    codes: &'a [PhonemeCode],
+    phdata: &'a PhonemeData,
+    switched: &'a std::collections::HashMap<String, PhonemeData>,
+    table: &'a PhonemeData,
+    list: Vec<Ph>,
+    stress: Option<u8>,
+    newword: u8,
+    pending: Vec<EmbeddedCmd>,
+    promoted: Option<u8>,
+    prev_vowel: Option<usize>,
+    next_tone: Option<PhonemeTab>,
+    inserted: Option<i32>,
+    gaps: Vec<(usize, i32)>,
+    insert: Insert,
+    bare: Vec<usize>,
+    word_source: Option<SourceIx>,
+    carried: u8,
+    split_word: bool,
+}
+
+impl<'a> ListBuilder<'a> {
+    fn new(
+        codes: &'a [PhonemeCode],
+        phdata: &'a PhonemeData,
+        switched: &'a std::collections::HashMap<String, PhonemeData>,
+        start_sentence: bool,
+    ) -> Self {
+        ListBuilder {
+            codes,
+            phdata,
+            switched,
+            table: phdata,
+            list: vec![Ph::new(tab(phdata, PHON_PAUSE_SHORT), 0, 0)],
+            stress: None,
+            newword: PHLIST_START_OF_WORD | PHLIST_START_OF_CLAUSE | if start_sentence { PHLIST_START_OF_SENTENCE } else { 0 },
+            pending: Vec::new(),
+            promoted: None,
+            prev_vowel: None,
+            next_tone: None,
+            inserted: None,
+            gaps: Vec::new(),
+            insert: Insert::None,
+            bare: Vec::new(),
+            word_source: None,
+            carried: 0,
+            split_word: false,
+        }
+    }
+
+    fn add_code(&mut self, idx: usize, c: &PhonemeCode) {
+        self.word_source = c.source.or(self.word_source);
+        if let Some(marker) = &c.marker {
+            self.apply_marker(idx, marker);
+            return;
+        }
+        if c.code == PHON_END_WORD || (c.is_boundary && c.code == 0) {
+            self.start_word();
+            return;
+        }
+        let table = self.table;
+        let Some(t) = table.get(c.code) else { return };
+        if !self.apply_control_phoneme(c, t) {
+            self.push_phoneme(idx, c, t);
+        }
+    }
+
+    fn apply_marker(&mut self, idx: usize, marker: &CodeMarker) {
+        match marker {
+            CodeMarker::Deleted => self.delete_phoneme(),
+            CodeMarker::InsertedBefore => self.insert = Insert::Marked,
+            CodeMarker::Embedded(cmd) => self.pending.push(*cmd),
+            CodeMarker::PromotedTonic(original) => self.promoted = Some(*original),
+            CodeMarker::InsertedPause(units) => self.inserted = Some(*units),
+            CodeMarker::LangSwitch(lang) => self.switch_language(idx, lang),
+            _ => {}
+        }
+    }
+
+    fn delete_phoneme(&mut self) {
+        if self.newword & PHLIST_START_OF_WORD == 0 {
+            if let Some(last) = self.list.last_mut() {
+                last.deleted_next = true;
+            }
+            return;
+        }
+        // C drops the word start with the phoneme that carries it; the sentence and
+        // clause starts wait for the next word that has one.
+        self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
+        self.newword = 0;
+        self.word_source = None;
+        self.split_word = true;
+    }
+
+    fn switch_language(&mut self, idx: usize, lang: &str) {
+        let opening = self.switched.contains_key(lang);
+        self.table = self.switched.get(lang).unwrap_or(self.phdata);
+        let mut switch = Ph::new(tab(self.phdata, PHON_SWITCH), 0, if opening { self.newword } else { 0 });
+        switch.switch_name = Some(self.table.active_table_name().unwrap_or(lang).to_string());
+        if opening {
+            let next = self.codes[idx + 1..].iter().find(|k| k.marker.is_none()).and_then(|k| k.source);
+            switch.source = self.word_source.take().or(next);
+        }
+        self.list.push(switch);
+        if opening {
+            self.newword = 0;
+        }
+    }
+
+    fn start_word(&mut self) {
+        self.newword |= PHLIST_START_OF_WORD | std::mem::take(&mut self.carried);
+        self.prev_vowel = None;
+        self.next_tone = None;
+    }
+
+    fn apply_control_phoneme(&mut self, c: &PhonemeCode, t: &PhonemeTab) -> bool {
+        if c.code == PHON_DEFAULTTONE && t.typ != PH_STRESS {
+            return true; // the voice's default tone written into a switched table
+        }
+        if t.typ == PH_STRESS {
+            self.apply_stress_phoneme(c, t);
+            return true;
+        }
+        match c.code {
+            PHON_LENGTHEN => self.lengthen_last(),
+            PHON_SYLLABIC => self.syllabify_last(),
+            _ => return false,
+        }
+        true
+    }
+
+    fn apply_stress_phoneme(&mut self, c: &PhonemeCode, t: &PhonemeTab) {
+        if t.program != 0 {
+            // The translator writes the default tone for toneless syllables;
+            // C leaves those to CalcPitches_Tone.
+            let tone = (c.code != PHON_DEFAULTTONE).then(|| t.clone());
+            match self.prev_vowel {
+                Some(i) => self.list[i].tone = tone,
+                None => self.next_tone = tone,
+            }
+            return;
+        }
+        self.stress = match self.promoted.take() {
+            Some(0) => None,
+            Some(code) => self.table.get(code).map(|o| o.std_length),
+            None => Some(t.std_length),
+        };
+    }
+
+    fn lengthen_last(&mut self) {
+        if let Some(last) = self.list.last_mut() {
+            last.synthflags |= SFLAG_LENGTHEN;
+        }
+    }
+
+    fn syllabify_last(&mut self) {
+        if let Some(last) = self.list.last_mut() {
+            last.synthflags |= SFLAG_SYLLABLE;
+            last.stresslevel = self.stress.unwrap_or(1);
+            self.prev_vowel = Some(self.list.len() - 1);
+        }
+    }
+
+    fn push_phoneme(&mut self, idx: usize, c: &PhonemeCode, t: &PhonemeTab) {
+        let before = std::mem::replace(&mut self.insert, Insert::None);
+        let (codes, table) = (self.codes, self.table);
+        let s = entry_stress(before, t.typ, &mut self.stress, || follows_vowel(&codes[idx + 1..], table));
+        let leading_pause =
+            matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK) && self.newword & PHLIST_START_OF_CLAUSE != 0 && self.word_source.is_none();
+        // C starts a word only where its `sourceix` is not 0; the sentence and clause starts
+        // wait for the next word that has one.
+        let sourceless = !leading_pause && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
+        if sourceless {
+            self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
+        }
+        let mut p = Ph::new(t.clone(), s, if leading_pause || sourceless { 0 } else { self.newword });
+        if !leading_pause {
+            p.source = self.word_source.take().filter(|_| !sourceless);
+            p.split_word = std::mem::take(&mut self.split_word);
+            self.newword = 0;
+        }
+        if before == Insert::Neighbour {
+            self.bare.push(self.list.len());
+        }
+        self.take_inserted_pause(&mut p, t.typ);
+        self.track_insert_state(&mut p, before, t.typ);
+        if !self.pending.is_empty() {
+            p.synthflags |= SFLAG_EMBEDDED;
+            p.embedded = std::mem::take(&mut self.pending);
+        }
+        self.list.push(p);
+    }
+
+    fn take_inserted_pause(&mut self, p: &mut Ph, typ: u8) {
+        if let Some(units) = self.inserted.take() {
+            p.inserted = true;
+            if units > 0 && typ == PH_PAUSE {
+                self.gaps.push((self.list.len(), units * 14));
+            }
+        }
+    }
+
+    fn track_insert_state(&mut self, p: &mut Ph, before: Insert, typ: u8) {
+        if before == Insert::Neighbour {
+            self.insert = Insert::None;
+        } else if typ == PH_VOWEL {
+            p.synthflags |= SFLAG_SYLLABLE;
+            p.tone = self.next_tone.take();
+            self.prev_vowel = Some(self.list.len());
+        }
+        if before == Insert::Marked {
+            self.insert = Insert::Neighbour;
+        }
+    }
 }
 
 /// Where the phoneme being added stands to a phoneme a program inserted
