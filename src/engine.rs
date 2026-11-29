@@ -784,7 +784,7 @@ impl EspeakNg {
         use crate::synthesize::cgen::MarkerKind;
         let mut table = self.soundicons.clone();
         let base = self.soundicon_base_dir();
-        let pieces = crate::soundicon::split_pieces(text, &mut table, &base);
+        let pieces = crate::soundicon::split_pieces(text, &mut table, &base, self.markup);
         let pause = rate as usize / 100;
 
         let mut out: PcmBuffer = Vec::new();

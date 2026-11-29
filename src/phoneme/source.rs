@@ -214,7 +214,7 @@ endphoneme
         assert_eq!(tables[1].name, "en");
         assert_eq!(tables[1].includes, 1);
 
-        let bytes = compile_phontab(&tables);
+        let bytes = compile_phontab(&tables).expect("compile phontab");
         let reparsed = crate::phoneme::load::parse_phontab(&bytes).expect("reparse phontab");
         assert_eq!(reparsed.len(), 2);
         assert_eq!(reparsed[0].name, "base");

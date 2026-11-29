@@ -593,7 +593,8 @@ fn run_compile_phonemes(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
         ));
     }
 
-    let bytes = compile_phontab(&tables);
+    let bytes = compile_phontab(&tables)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
     let out = data_dir.join("phontab");
     std::fs::write(&out, &bytes)?;
     let n_ph: usize = tables.iter().map(|t| t.phonemes.len()).sum();

@@ -508,10 +508,13 @@ pub fn match_rule(
                         common_phonemes = Some(rules_abs_offset + r_pos);
                     }
                     RULE_CONDITION => {
-                        let cond_num = rules[r_pos];
+                        let Some(&cond_num) = rules.get(r_pos) else {
+                            failed = 1;
+                            continue;
+                        };
                         r_pos += 1;
                         if cond_num >= 32 {
-                            if dict_condition & (1 << (cond_num - 32)) != 0 { failed = 1; }
+                            if dict_condition & 1u32.wrapping_shl(u32::from(cond_num - 32)) != 0 { failed = 1; }
                         } else {
                             if dict_condition & (1 << cond_num) == 0 { failed = 1; }
                         }
@@ -1052,10 +1055,14 @@ thread_local! {
 /// Runs `f` as C runs a `<say-as>` that spells characters (`option_sayas & 0x10`): a letter
 /// with no rule is not handed to another language by script.
 pub fn while_spelling_characters<T>(f: impl FnOnce() -> T) -> T {
-    let prev = SPELLING_CHARACTERS.with(|s| s.replace(true));
-    let out = f();
-    SPELLING_CHARACTERS.with(|s| s.set(prev));
-    out
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SPELLING_CHARACTERS.with(|s| s.set(self.0));
+        }
+    }
+    let _restore = Restore(SPELLING_CHARACTERS.with(|s| s.replace(true)));
+    f()
 }
 
 fn record_uncovered_bracket(word_buf: &[u8], word_start: usize) {
@@ -1081,12 +1088,18 @@ pub fn clear_uncovered_brackets() {
 
 /// Runs `f` without recording uncovered brackets (probe translations).
 pub fn without_bracket_recording<T>(f: impl FnOnce() -> T) -> T {
-    let prev = RECORDING.with(|r| r.replace(false));
-    let suspended = TRACE.with(|t| t.borrow_mut().take());
-    let out = f();
-    TRACE.with(|t| *t.borrow_mut() = suspended);
-    RECORDING.with(|r| r.set(prev));
-    out
+    struct Restore(bool, Option<Vec<TraceEvent>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            TRACE.with(|t| *t.borrow_mut() = self.1.take());
+            RECORDING.with(|r| r.set(self.0));
+        }
+    }
+    let _restore = Restore(
+        RECORDING.with(|r| r.replace(false)),
+        TRACE.with(|t| t.borrow_mut().take()),
+    );
+    f()
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1416,7 +1429,7 @@ pub fn translate_rules_ext(
                 // and returns just the marker so the caller can re-translate;
                 // appending it instead left the marker stranded inside the word
                 // (`de Copyright` → `k'o:py:r_^_t`).
-                if dict.data[ph_start] == crate::phoneme::PHON_SWITCH {
+                if dict.data.get(ph_start) == Some(&crate::phoneme::PHON_SWITCH) {
                     out_phonemes.clear();
                     out_phonemes.extend_from_slice(&dict.data[ph_start..ph_end]);
                     out_end_phonemes.clear();

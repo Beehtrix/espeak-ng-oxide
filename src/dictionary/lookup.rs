@@ -203,7 +203,7 @@ pub fn lookup_dict2_follow(
                 // Conditional rule
                 if flag >= 132 {
                     // fail if this condition IS set
-                    if ctx.dict_condition & (1 << (flag - 132)) != 0 {
+                    if ctx.dict_condition & 1u32.wrapping_shl(u32::from(flag - 132)) != 0 {
                         condition_failed = true;
                     }
                 } else {
@@ -232,7 +232,8 @@ pub fn lookup_dict2_follow(
                     flags1.set(super::FLAG_STRESS_END);
                 }
             } else if flag >= 32 {
-                flags2.set(1u32 << (flag - 32));
+                // C's `1L << 32` for flag 64 is truncated away in the 32-bit flag word.
+                flags2.set(1u32.checked_shl(u32::from(flag - 32)).unwrap_or(0));
             } else {
                 flags1.set(1u32 << flag);
             }

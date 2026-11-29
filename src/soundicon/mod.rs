@@ -189,9 +189,9 @@ pub enum Piece {
 /// Split `text` into speakable runs and sound-icon events.
 ///
 /// Any character with a registered punctuation icon becomes a [`Piece::Icon`] (the character
-/// itself is consumed).  SSML `<audio>` is not split here: the clause reader loads the clip
-/// and the generator plays it (`EMBED_I`).
-pub fn split_pieces(text: &str, table: &mut SoundIconTable, base_dir: &Path) -> Vec<Piece> {
+/// itself is consumed).  With `markup`, SSML tags (`<audio src="…"/>` included) stay whole:
+/// the clause reader loads the clip and the generator plays it (`EMBED_I`).
+pub fn split_pieces(text: &str, table: &mut SoundIconTable, base_dir: &Path, markup: bool) -> Vec<Piece> {
     let chars: Vec<char> = text.chars().collect();
     let mut pieces: Vec<Piece> = Vec::new();
     let mut cur = String::new();
@@ -206,6 +206,13 @@ pub fn split_pieces(text: &str, table: &mut SoundIconTable, base_dir: &Path) -> 
     }
 
     while i < chars.len() {
+        if markup && chars[i] == '<' && chars.get(i + 1).is_some_and(|&c| c == '/' || c == '!' || c == '?' || c.is_alphabetic()) {
+            // C's ReadClause swallows a whole SSML tag up to `>` before any punctuation lookup.
+            let end = chars[i..].iter().position(|&c| c == '>').map_or(chars.len(), |p| i + p + 1);
+            cur.extend(&chars[i..end]);
+            i = end;
+            continue;
+        }
         if let Some(idx) = table.lookup_punct(chars[i], base_dir) {
             flush!();
             pieces.push(Piece::Icon(idx));
@@ -243,14 +250,14 @@ pub fn decode_wav_mono16(bytes: &[u8], target_rate: u32) -> Result<Vec<i16>> {
         let bs = pos + 8;
         let be = (bs + size).min(bytes.len());
         match id {
-            b"fmt " if size >= 16 => {
+            b"fmt " if size >= 16 && be - bs >= 16 => {
                 let mut af = u16::from_le_bytes(bytes[bs..bs + 2].try_into().unwrap());
                 let ch = u16::from_le_bytes(bytes[bs + 2..bs + 4].try_into().unwrap());
                 let rate = u32::from_le_bytes(bytes[bs + 4..bs + 8].try_into().unwrap());
                 let bits = u16::from_le_bytes(bytes[bs + 14..bs + 16].try_into().unwrap());
                 // WAVE_FORMAT_EXTENSIBLE: real format tag is the first 2 bytes of
                 // the SubFormat GUID at offset 24 of the fmt body.
-                if af == 0xFFFE && size >= 26 {
+                if af == 0xFFFE && size >= 26 && be - bs >= 26 {
                     af = u16::from_le_bytes(bytes[bs + 24..bs + 26].try_into().unwrap());
                 }
                 fmt = Some((af, ch, rate, bits));
@@ -424,7 +431,7 @@ mod tests {
         let mut table = SoundIconTable::new(22_050);
         let idx = table.register_punct('#', &path, &dir).unwrap();
 
-        let pieces = split_pieces("a#b", &mut table, &dir);
+        let pieces = split_pieces("a#b", &mut table, &dir, false);
         assert_eq!(
             pieces,
             vec![Piece::Text("a".into()), Piece::Icon(idx), Piece::Text("b".into())]

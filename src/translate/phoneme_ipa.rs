@@ -26,12 +26,16 @@ use crate::synthesize::bytecode::{self, interpret_phoneme, Neighbours};
 use super::ipa_table::{encode_utf8, ipa1_char};
 use super::{CodeMarker, PhonemeCode};
 
-/// Private-use character that stands for the empty word between two spaces
-/// until the output is finished.
-const EMPTY_WORD_MARK: char = '\u{e000}';
-/// Stands for the space C writes before a clause's first spoken word when a
-/// silent pause phoneme came first; it must survive the line trimming.
-const LEADING_SPACE_MARK: char = '\u{e001}';
+/// Private-use characters that stand for layout until the output is finished:
+/// the first for the empty word between two spaces, the second for the space C
+/// writes before a clause's first spoken word when a silent pause phoneme came
+/// first (it must survive the line trimming).  Neither may equal a character
+/// the caller asked to have written.
+fn layout_marks(sep: Option<char>, tie: Option<char>) -> (char, char) {
+    let mut free = ('\u{e000}'..='\u{f8ff}').filter(|&c| Some(c) != sep && Some(c) != tie);
+    let first = free.next().unwrap_or('\u{e000}');
+    (first, free.next().unwrap_or('\u{e001}'))
+}
 
 /// C `WritePhMnemonic(..., use_ipa = 1)` for one phoneme of the list.
 ///
@@ -161,6 +165,7 @@ pub fn codes_to_ipa_opts(
     tie: Option<char>,
     sep: Option<char>,
 ) -> String {
+    let (empty_word_mark, leading_space_mark) = layout_marks(sep, tie);
     // Indices of the codes that are actual sounds, for neighbour lookups.
     let is_sound =
         |c: &PhonemeCode| {
@@ -284,12 +289,12 @@ pub fn codes_to_ipa_opts(
                 // A word that is only pauses still takes its space in C, so
                 // mark it to survive the collapsing of doubled spaces below.
                 if pause_only_word && out.ends_with(' ') {
-                    out.push(EMPTY_WORD_MARK);
+                    out.push(empty_word_mark);
                 }
                 pause_only_word = false;
                 let line_empty = out.is_empty() || out.ends_with('\n');
                 if line_empty && leading_pause && sep.is_none() {
-                    out.push(LEADING_SPACE_MARK);
+                    out.push(leading_space_mark);
                 } else {
                     out.push(' ');
                 }
@@ -397,12 +402,12 @@ pub fn codes_to_ipa_opts(
         }
     }
     let _ = straight_quote_open;
-    out.retain(|c| c != EMPTY_WORD_MARK);
+    out.retain(|c| c != empty_word_mark);
     let kept: Vec<String> = out
         .split('\n')
         .map(|line| {
             let line = line.trim();
-            match line.strip_prefix(LEADING_SPACE_MARK) {
+            match line.strip_prefix(leading_space_mark) {
                 Some(rest) => format!(" {}", rest.trim_start()),
                 None => line.to_string(),
             }

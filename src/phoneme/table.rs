@@ -117,13 +117,21 @@ impl PhonemeTab {
 /// Layout: `[n_tables, 0, 0, 0]`, then for each table a 4-byte header
 /// `[n_phonemes, includes, 0, 0]`, a 32-byte null-padded name, and the
 /// `n_phonemes` × 16-byte entries.
-pub fn compile_phontab(tables: &[PhonemeTabList]) -> Vec<u8> {
+pub fn compile_phontab(tables: &[PhonemeTabList]) -> crate::Result<Vec<u8>> {
+    // C's compiler refuses a full table: at most `N_PHONEME_TAB - 1` phonemes.
+    let max = super::N_PHONEME_TAB - 1;
+    let count = |n: usize, what: &str| {
+        u8::try_from(n)
+            .ok()
+            .filter(|_| n <= max)
+            .ok_or_else(|| crate::Error::InvalidData(format!("phontab: {n} {what} exceeds {max}")))
+    };
     let mut out = Vec::new();
-    out.push(tables.len() as u8);
+    out.push(count(tables.len(), "tables")?);
     out.extend_from_slice(&[0, 0, 0]); // header padding
 
     for t in tables {
-        out.push(t.phonemes.len() as u8);
+        out.push(count(t.phonemes.len(), &format!("phonemes in table '{}'", t.name))?);
         out.push(t.includes);
         out.extend_from_slice(&[0, 0]); // table-header padding
 
@@ -137,7 +145,7 @@ pub fn compile_phontab(tables: &[PhonemeTabList]) -> Vec<u8> {
             out.extend_from_slice(&ph.to_bytes());
         }
     }
-    out
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------

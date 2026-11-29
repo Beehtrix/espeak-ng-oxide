@@ -113,17 +113,22 @@ impl PhonemeData {
     /// Mirrors `SelectPhonemeTable(number)` from `synthdata.c`.
     /// Idempotent: calling with the same index twice is a no-op.
     pub fn select_table(&mut self, number: usize) -> Result<()> {
-        if self.current_table == number as i32 {
-            return Ok(());
-        }
         if number >= self.tables.len() {
             return Err(Error::InvalidData(
                 format!("phoneme table index {number} out of range (have {})", self.tables.len())
             ));
         }
+        if usize::try_from(self.current_table) == Ok(number) {
+            return Ok(());
+        }
+        let current = i32::try_from(number)
+            .map_err(|_| Error::InvalidData(format!("phoneme table index {number} too large")))?;
+        let chain = self.inheritance_chain(number)?;
         *self.active = [None; N_PHONEME_TAB];
-        self.setup_table_recursive(number);
-        self.current_table = number as i32;
+        for idx in chain.into_iter().rev() {
+            self.overlay_table(idx);
+        }
+        self.current_table = current;
         Ok(())
     }
 
@@ -156,16 +161,37 @@ impl PhonemeData {
             .ok_or_else(|| Error::InvalidData(format!("phoneme table '{name}' not found")))
     }
 
-    // Recursive: first install any base table, then overlay this table.
-    fn setup_table_recursive(&mut self, idx: usize) {
-        let includes = self.tables[idx].includes;
-        if includes > 0 {
-            self.setup_table_recursive((includes - 1) as usize);
+    /// Table `number` followed by its bases, nearest first.  Rejects an
+    /// out-of-range `includes` reference and any inheritance cycle.
+    fn inheritance_chain(&self, number: usize) -> Result<Vec<usize>> {
+        let mut chain = vec![number];
+        let mut idx = number;
+        loop {
+            let includes = self.tables[idx].includes;
+            if includes == 0 {
+                return Ok(chain);
+            }
+            let base = usize::from(includes) - 1;
+            if base >= self.tables.len() {
+                return Err(Error::InvalidData(format!(
+                    "phoneme table {idx} includes table {includes}, out of range (have {})",
+                    self.tables.len()
+                )));
+            }
+            if chain.contains(&base) {
+                return Err(Error::InvalidData(format!(
+                    "phoneme table {idx} includes table {includes}, which forms an inheritance cycle"
+                )));
+            }
+            chain.push(base);
+            idx = base;
         }
-        // Install all phonemes from this table, indexed by code.
-        let n = self.tables[idx].phonemes.len();
-        for entry_idx in 0..n {
-            let code = self.tables[idx].phonemes[entry_idx].code as usize;
+    }
+
+    /// Install all phonemes of table `idx`, indexed by code.
+    fn overlay_table(&mut self, idx: usize) {
+        for (entry_idx, ph) in self.tables[idx].phonemes.iter().enumerate() {
+            let code = usize::from(ph.code);
             if code < N_PHONEME_TAB {
                 self.active[code] = Some((idx, entry_idx));
             }
@@ -182,7 +208,9 @@ impl PhonemeData {
     pub fn phoneme_code(&self, mnem: u32) -> u8 {
         for slot in self.active.iter().flatten() {
             let (table_idx, entry_idx) = *slot;
-            let ph = &self.tables[table_idx].phonemes[entry_idx];
+            let Some(ph) = self.tables.get(table_idx).and_then(|t| t.phonemes.get(entry_idx)) else {
+                continue;
+            };
             if ph.mnemonic == mnem {
                 return ph.code;
             }
@@ -211,7 +239,7 @@ impl PhonemeData {
             return None;
         }
         let (table_idx, entry_idx) = self.active[code]?;
-        Some(&self.tables[table_idx].phonemes[entry_idx])
+        self.tables.get(table_idx)?.phonemes.get(entry_idx)
     }
 
     // -----------------------------------------------------------------------
@@ -226,7 +254,7 @@ impl PhonemeData {
 
     /// Raw slice of `phondata` at a byte offset.
     pub fn phondata_at(&self, offset: usize) -> &[u8] {
-        &self.phondata[offset..]
+        self.phondata.get(offset..).unwrap_or_default()
     }
 
     /// Look up the IPA string for a phoneme by reading its i_IPA_NAME bytecode.
@@ -583,7 +611,7 @@ mod tests {
                 includes: 1,
             },
         ];
-        let bytes = compile_phontab(&tables);
+        let bytes = compile_phontab(&tables).expect("compile phontab");
         let parsed = parse_phontab(&bytes).expect("parse compiled phontab");
 
         assert_eq!(parsed.len(), 2);

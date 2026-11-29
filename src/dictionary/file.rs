@@ -121,12 +121,18 @@ pub struct Dictionary {
     /// | Script | Offset | Languages |
     /// |--------|--------|-----------|
     /// | Latin (default) | 0 | most |
-    /// | Cyrillic | 0x420 | ru, bg, tt, uk, be, mk, mn, kk, ky, ba, cv, tg, os, cu |
+    /// | Cyrillic | 0x420 | ru, bg, tt, uk, be, mk, mn, kk |
     /// | Greek | 0x380 | el, grc |
-    /// | Armenian | 0x530 | hy, hyw |
+    /// | Armenian | 0x530 | hy |
     /// | Georgian | 0x10A0 | ka |
-    /// | Indic (ISCII layout) | block start | Devanagari hi/mr/ne/sa/kok 0x900, Bengali bn/as 0x980, Gurmukhi pa 0xA00, Gujarati gu 0xA80, Oriya or 0xB00, Tamil ta 0xB80, Telugu te 0xC00, Kannada kn 0xC80, Malayalam ml 0xD00 |
-    /// | Arabic | 0x600 | ar, fa |
+    /// | Indic (ISCII layout) | block start | Devanagari hi/mr/ne 0x900, Bengali bn/as/bpy 0x980, Gurmukhi pa 0xA00, Gujarati gu 0xA80, Oriya or 0xB00, Tamil ta 0xB80, Telugu te 0xC00, Kannada kn 0xC80, Malayalam ml 0xD00 |
+    /// | Sinhala | 0xD80 | si |
+    /// | Arabic | 0x600 | ar, fa, ur, sd |
+    /// | Hangul jamo | 0x1100 | ko |
+    /// | Ethiopic | 0x1200 | am |
+    ///
+    /// The per-language values are those of `letter_bits_offset_for`; every
+    /// other language, including `ky`, `hyw` and `kok`, has offset 0.
     pub letter_bits_offset: u32,
 
     /// `tr->letter_bits_offset` of the voice using this dictionary, which can
@@ -504,8 +510,12 @@ fn build_groups(data: &[u8], rules_offset: usize) -> Result<Groups, Error> {
             while pos < rules.len() && rules[pos] != 0 {
                 pos += 1;
             }
+            if pos >= rules.len() {
+                return Err(Error::InvalidData(
+                    format!("bad rules data: unterminated group name at offset {}", rules_offset + name_start)));
+            }
             let name_len = pos - name_start;
-            let c  = rules[name_start];       // first byte of group name
+            let c  = rules[name_start];     // first byte of group name
             let c2 = if name_len >= 2 { rules[name_start + 1] } else { 0 };
             pos += 1; // skip the \0
 
