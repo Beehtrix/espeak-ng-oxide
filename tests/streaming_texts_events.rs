@@ -24,7 +24,7 @@ fn collect(engine: &EspeakNg, texts: &[&str]) -> (Vec<bool>, Vec<SynthEvent>) {
     (finals, events)
 }
 
-fn kinds<'a>(events: &'a [SynthEvent], pick: fn(&EventKind) -> Option<&str>) -> Vec<&'a str> {
+fn kinds(events: &[SynthEvent], pick: fn(&EventKind) -> Option<&str>) -> Vec<&str> {
     events.iter().filter_map(|e| pick(&e.kind)).collect()
 }
 
@@ -49,7 +49,9 @@ fn one_by_one_texts_end_with_a_single_terminated_event_on_the_final_chunk() {
     let (finals, events) = collect(&e, &["One.", "Two."]);
     let terminated = events.iter().filter(|ev| matches!(ev.kind, EventKind::MsgTerminated)).count();
     assert_eq!(terminated, 1);
-    assert!(matches!(events.last().map(|ev| &ev.kind), Some(EventKind::MsgTerminated)));
+    let last = events.last().expect("events");
+    assert!(matches!(last.kind, EventKind::MsgTerminated));
+    assert_eq!((last.sample, last.audio_position_ms), (0, 0));
     assert_eq!(finals.iter().filter(|&&f| f).count(), 1);
 }
 

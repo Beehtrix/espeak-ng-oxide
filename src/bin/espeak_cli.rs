@@ -1077,7 +1077,7 @@ fn write_split_wavs(
 /// Whether `path` can be opened for writing; an existing file keeps its contents and a
 /// file the probe created is removed again.
 fn part_is_writable(path: &Path) -> bool {
-    let existed = path.exists();
+    let existed = std::fs::symlink_metadata(path).is_ok();
     let writable = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(path).is_ok();
     if writable && !existed {
         let _ = std::fs::remove_file(path);
@@ -1605,3 +1605,39 @@ or text is spoken from stdin, read separately one line by line at a time.
 --load     Load voice from a file in current directory by name.
 -h, --help Show this help.
 ";
+
+#[cfg(test)]
+mod tests {
+    use super::part_is_writable;
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("espeak-cli-probe-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    #[test]
+    fn probe_keeps_an_existing_part_and_removes_one_it_created() {
+        let dir = scratch("plain");
+        let kept = dir.join("kept_01.wav");
+        std::fs::write(&kept, b"previous").expect("seed");
+        assert!(part_is_writable(&kept));
+        assert_eq!(std::fs::read(&kept).expect("read"), b"previous");
+        let fresh = dir.join("fresh_01.wav");
+        assert!(part_is_writable(&fresh));
+        assert!(!fresh.exists());
+        assert!(!part_is_writable(&dir.join("missing").join("o_01.wav")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn probe_keeps_a_dangling_link() {
+        let dir = scratch("link");
+        let link = dir.join("out_01.wav");
+        std::os::unix::fs::symlink(dir.join("target.wav"), &link).expect("link");
+        assert!(part_is_writable(&link));
+        assert!(std::fs::symlink_metadata(&link).expect("link kept").file_type().is_symlink());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

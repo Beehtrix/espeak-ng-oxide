@@ -1356,7 +1356,11 @@ impl EspeakNg {
             let last_text = ix + 1 == texts.len();
             self.synth_streaming_with_events(text.as_ref(), |chunk, fin, events| {
                 let keep = |e: &&SynthEvent| last_text || !matches!(e.kind, EventKind::MsgTerminated);
-                pending.extend(events.iter().filter(keep).map(|e| shift_event(e, played, rate)));
+                let place = |e: &SynthEvent| match e.kind {
+                    EventKind::MsgTerminated => e.clone(),
+                    _ => shift_event(e, played, rate),
+                };
+                pending.extend(events.iter().filter(keep).map(place));
                 played += chunk.len() as u64;
                 let done = fin && last_text;
                 let delivered = if done { std::mem::take(&mut pending) } else { Vec::new() };
