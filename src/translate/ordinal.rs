@@ -220,6 +220,24 @@ fn is_stress_code(code: u8) -> bool {
     (2..=8).contains(&code)
 }
 
+struct Num2Key {
+    value: u32,
+    thousandplex: u32,
+    control: u32,
+    ord_type: char,
+    is_ordinal: bool,
+    has_digit_lookup: bool,
+}
+
+#[derive(Default)]
+struct Num2Parts {
+    ordinal: Vec<u8>,
+    tens: Vec<u8>,
+    digits: Vec<u8>,
+    found: bool,
+    found_ordinal: bool,
+}
+
 impl OrdinalNumbers<'_> {
     fn lk(&self, key: &str) -> Vec<u8> {
         trim_lookup(&lookup_num_phonemes(self.dict, key)).to_vec()
@@ -254,142 +272,169 @@ impl OrdinalNumbers<'_> {
     /// Tens and units joined by the ordinal rules; returns the phonemes and
     /// whether a conjunction was used.  C `LookupNum2`.
     pub(super) fn num2(&self, value: u32, thousandplex: u32, control: u32) -> (Vec<u8>, bool) {
-        let tens = value / 10;
-        let mut units = value % 10;
-        let ord_type = if control & 0x20 != 0 { 'q' } else { 'o' };
-        let is_ordinal = control & 1 != 0;
-        let (mut ph_ordinal, mut ph_tens, mut ph_digits) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut found, mut found_ordinal) = (false, false);
-
         if control & 2 != 0 && self.digit_lookup_len == 2 {
             let mut out = self.digit_lookup.clone();
             self.limit_stress(&mut out);
             return (out, false);
         }
-        let digit_lookup = !self.digit_lookup.is_empty();
+        let key = Num2Key {
+            value,
+            thousandplex,
+            control,
+            ord_type: if control & 0x20 != 0 { 'q' } else { 'o' },
+            is_ordinal: control & 1 != 0,
+            has_digit_lookup: !self.digit_lookup.is_empty(),
+        };
+        let mut parts = Num2Parts::default();
 
-        if digit_lookup {
-            // The last digits already have a pronunciation: speak tens and units.
-        } else if control & 8 != 0 {
-            found = self.lk_into(&format!("_{value}fx"), &mut ph_digits)
-                || self.lk_into(&format!("_{value}f"), &mut ph_digits);
-        } else if is_ordinal {
-            ph_ordinal = self.ph_ordinal2.clone();
-            if control & 4 != 0
-                && self.lk_into(&format!("_{value}{ord_type}x"), &mut ph_digits)
-            {
-                found = true;
-                if !self.ph_ordinal2x.is_empty() {
-                    ph_ordinal = self.ph_ordinal2x.clone();
-                }
-            }
-            if !found {
-                found = self.lk_into(&format!("_{value}{ord_type}"), &mut ph_digits);
-            }
-            found_ordinal = found;
-        }
-
-        if !found && !digit_lookup {
-            if control & 2 == 0 {
-                let variant = if self.has2(NUM2_ORDINAL_AND_THOUSANDS) && thousandplex <= 1 {
-                    'o'
-                } else {
-                    'a'
-                };
-                found = self.lk_into(&format!("_{value}{variant}"), &mut ph_digits);
-            }
-            if !found && !(is_ordinal && self.has2(NUM2_NO_TEEN_ORDINALS)) {
-                found = self.lk_into(&format!("_{value}"), &mut ph_digits);
-            }
-        }
-
+        self.lookup_whole_value(&key, &mut parts);
         if value < 10 && control & 0x10 != 0 {
-            ph_tens = self.lk("_0");
-        } else if !found {
-            if is_ordinal && self.lk_into(&format!("_{tens}X{ord_type}"), &mut ph_tens) {
-                found_ordinal = true;
-                if units != 0 && self.has2(NUM2_MULTIPLE_ORDINAL) {
-                    ph_tens.extend_from_slice(&self.ph_ordinal2);
-                }
-            }
-            if !found_ordinal {
-                let key = if control & 0x200 != 0 { format!("_{tens}Xf") } else { format!("_{tens}X") };
-                ph_tens = self.lk(&key);
-            }
-            if ph_tens.is_empty() && self.has(NUM_VIGESIMAL) {
-                units = value % 20;
-                ph_tens = self.lk(&format!("_{}X", tens & 0xfe));
-            }
-            ph_digits.clear();
-            if units > 0 && control & 2 != 0 && digit_lookup {
-                ph_digits = self.digit_lookup.clone();
-                found_ordinal = true;
-                ph_ordinal.clear();
-            } else if units > 0 {
-                let mut hit = false;
-                if control & 8 != 0 {
-                    hit = self.lk_into(&format!("_{units}f"), &mut ph_digits);
-                }
-                if is_ordinal && !self.has(NUM_SWAP_TENS)
-                    && self.lk_into(&format!("_{units}{ord_type}"), &mut ph_digits)
-                {
-                    hit = true;
-                    found_ordinal = true;
-                }
-                if !hit && (control & 2 == 0 || self.has(NUM_SWAP_TENS)) {
-                    let variant = if self.has2(NUM2_ORDINAL_AND_THOUSANDS) && thousandplex <= 1 {
-                        'o'
-                    } else {
-                        'a'
-                    };
-                    hit = self.lk_into(&format!("_{units}{variant}"), &mut ph_digits);
-                }
-                if !hit {
-                    self.lk_into(&format!("_{units}"), &mut ph_digits);
-                }
+            parts.tens = self.lk("_0");
+        } else if !parts.found {
+            self.lookup_tens_and_units(&key, &mut parts);
+        }
+        self.default_ordinal_suffix(&key, &mut parts);
+
+        let (mut out, used_and) = self.join_parts(&key, parts);
+        self.limit_stress(&mut out);
+        (out, used_and)
+    }
+
+    fn and_variant(&self, thousandplex: u32) -> char {
+        if self.has2(NUM2_ORDINAL_AND_THOUSANDS) && thousandplex <= 1 {
+            'o'
+        } else {
+            'a'
+        }
+    }
+
+    fn lookup_whole_value(&self, k: &Num2Key, p: &mut Num2Parts) {
+        if k.has_digit_lookup {
+            return;
+        }
+        if k.control & 8 != 0 {
+            p.found = self.lk_into(&format!("_{}fx", k.value), &mut p.digits)
+                || self.lk_into(&format!("_{}f", k.value), &mut p.digits);
+        } else if k.is_ordinal {
+            self.lookup_whole_ordinal(k, p);
+        }
+        if !p.found {
+            self.lookup_whole_cardinal(k, p);
+        }
+    }
+
+    fn lookup_whole_ordinal(&self, k: &Num2Key, p: &mut Num2Parts) {
+        p.ordinal = self.ph_ordinal2.clone();
+        if k.control & 4 != 0
+            && self.lk_into(&format!("_{}{}x", k.value, k.ord_type), &mut p.digits)
+        {
+            p.found = true;
+            if !self.ph_ordinal2x.is_empty() {
+                p.ordinal = self.ph_ordinal2x.clone();
             }
         }
+        if !p.found {
+            p.found = self.lk_into(&format!("_{}{}", k.value, k.ord_type), &mut p.digits);
+        }
+        p.found_ordinal = p.found;
+    }
 
-        if is_ordinal && !found_ordinal && ph_ordinal.is_empty() {
-            if value >= 20 && (value.is_multiple_of(10) || self.has(NUM_SWAP_TENS)) {
-                ph_ordinal = self.lk("_ord20");
-            }
-            if ph_ordinal.is_empty() {
-                ph_ordinal = self.lk("_ord");
+    fn lookup_whole_cardinal(&self, k: &Num2Key, p: &mut Num2Parts) {
+        if k.control & 2 == 0 {
+            let variant = self.and_variant(k.thousandplex);
+            p.found = self.lk_into(&format!("_{}{variant}", k.value), &mut p.digits);
+        }
+        if !p.found && !(k.is_ordinal && self.has2(NUM2_NO_TEEN_ORDINALS)) {
+            p.found = self.lk_into(&format!("_{}", k.value), &mut p.digits);
+        }
+    }
+
+    fn lookup_tens_and_units(&self, k: &Num2Key, p: &mut Num2Parts) {
+        let tens = k.value / 10;
+        let mut units = k.value % 10;
+        if k.is_ordinal && self.lk_into(&format!("_{tens}X{}", k.ord_type), &mut p.tens) {
+            p.found_ordinal = true;
+            if units != 0 && self.has2(NUM2_MULTIPLE_ORDINAL) {
+                p.tens.extend_from_slice(&self.ph_ordinal2);
             }
         }
+        if !p.found_ordinal {
+            let key = if k.control & 0x200 != 0 { format!("_{tens}Xf") } else { format!("_{tens}X") };
+            p.tens = self.lk(&key);
+        }
+        if p.tens.is_empty() && self.has(NUM_VIGESIMAL) {
+            units = k.value % 20;
+            p.tens = self.lk(&format!("_{}X", tens & 0xfe));
+        }
+        p.digits.clear();
+        if units > 0 {
+            self.lookup_units(k, p, units);
+        }
+    }
 
-        let mut used_and = false;
-        let mut out;
-        if self.has(NUM_SWAP_TENS | NUM_AND_UNITS) && !ph_tens.is_empty() && !ph_digits.is_empty() {
+    fn lookup_units(&self, k: &Num2Key, p: &mut Num2Parts, units: u32) {
+        if k.control & 2 != 0 && k.has_digit_lookup {
+            p.digits = self.digit_lookup.clone();
+            p.found_ordinal = true;
+            p.ordinal.clear();
+            return;
+        }
+        let mut hit = k.control & 8 != 0 && self.lk_into(&format!("_{units}f"), &mut p.digits);
+        if k.is_ordinal
+            && !self.has(NUM_SWAP_TENS)
+            && self.lk_into(&format!("_{units}{}", k.ord_type), &mut p.digits)
+        {
+            hit = true;
+            p.found_ordinal = true;
+        }
+        if !hit && (k.control & 2 == 0 || self.has(NUM_SWAP_TENS)) {
+            let variant = self.and_variant(k.thousandplex);
+            hit = self.lk_into(&format!("_{units}{variant}"), &mut p.digits);
+        }
+        if !hit {
+            self.lk_into(&format!("_{units}"), &mut p.digits);
+        }
+    }
+
+    fn default_ordinal_suffix(&self, k: &Num2Key, p: &mut Num2Parts) {
+        if !(k.is_ordinal && !p.found_ordinal && p.ordinal.is_empty()) {
+            return;
+        }
+        if k.value >= 20 && (k.value.is_multiple_of(10) || self.has(NUM_SWAP_TENS)) {
+            p.ordinal = self.lk("_ord20");
+        }
+        if p.ordinal.is_empty() {
+            p.ordinal = self.lk("_ord");
+        }
+    }
+
+    fn join_parts(&self, k: &Num2Key, mut p: Num2Parts) -> (Vec<u8>, bool) {
+        if self.has(NUM_SWAP_TENS | NUM_AND_UNITS) && !p.tens.is_empty() && !p.digits.is_empty() {
             let mut ph_and = self.lk("_0and");
-            if is_ordinal && self.has2(NUM2_ORDINAL_NO_AND) {
+            if k.is_ordinal && self.has2(NUM2_ORDINAL_NO_AND) {
                 ph_and.clear();
             }
             let (first, second) = if self.has(NUM_SWAP_TENS) {
-                (&ph_digits, &ph_tens)
+                (&p.digits, &p.tens)
             } else {
-                (&ph_tens, &ph_digits)
+                (&p.tens, &p.digits)
             };
-            out = [first.as_slice(), &ph_and, second, &ph_ordinal].concat();
-            used_and = true;
-        } else {
-            if self.has(NUM_SINGLE_VOWEL) && !ph_digits.is_empty() {
-                let next = if is_stress_code(ph_digits[0]) { ph_digits.get(1) } else { ph_digits.first() };
-                let next_is_vowel = next.is_some_and(|&c| self.is_vowel(c));
-                if next_is_vowel && ph_tens.last().is_some_and(|&c| self.is_vowel(c)) {
-                    ph_tens.pop();
-                }
-            }
-            out = [ph_tens.as_slice(), &ph_digits].concat();
-            let drop_vowel = self.has2(NUM2_ORDINAL_DROP_VOWEL) && !ph_ordinal.is_empty();
-            if drop_vowel && out.last().is_some_and(|&c| self.is_vowel(c)) {
-                out.pop();
-            }
-            out.extend_from_slice(&ph_ordinal);
+            return ([first.as_slice(), &ph_and, second, &p.ordinal].concat(), true);
         }
-        self.limit_stress(&mut out);
-        (out, used_and)
+        if self.has(NUM_SINGLE_VOWEL) && !p.digits.is_empty() {
+            let next = if is_stress_code(p.digits[0]) { p.digits.get(1) } else { p.digits.first() };
+            let next_is_vowel = next.is_some_and(|&c| self.is_vowel(c));
+            if next_is_vowel && p.tens.last().is_some_and(|&c| self.is_vowel(c)) {
+                p.tens.pop();
+            }
+        }
+        let mut out = [p.tens.as_slice(), &p.digits].concat();
+        let drop_vowel = self.has2(NUM2_ORDINAL_DROP_VOWEL) && !p.ordinal.is_empty();
+        if drop_vowel && out.last().is_some_and(|&c| self.is_vowel(c)) {
+            out.pop();
+        }
+        out.extend_from_slice(&p.ordinal);
+        (out, false)
     }
 
     /// A number below 1000 as the last word of an ordinal.  The result keeps
@@ -401,52 +446,108 @@ impl OrdinalNumbers<'_> {
         let hundreds = value / 100;
         let tensunits = value % 100;
         let say_zero_hundred = self.has(NUM_ZERO_HUNDRED) && previous_thousands;
-        let mut suppress_null = suppress_null;
-        let (mut buf1, mut ph_thousand_and) = (Vec::new(), Vec::new());
+        let has_hundreds = hundreds > 0 || say_zero_hundred;
+        let suppress_null = suppress_null || has_hundreds;
+        let mut buf1 = if has_hundreds {
+            self.hundreds_phonemes(hundreds, tensunits, previous_thousands, say_zero_hundred)
+        } else {
+            Vec::new()
+        };
+        let mut ph_hundred_and = self.hundred_and(value, hundreds, tensunits, previous_thousands);
 
-        if hundreds > 0 || say_zero_hundred {
-            let mut ph_100 = Vec::new();
-            let mut found = self.ordinal && tensunits == 0 && self.lk_into("_0Co", &mut ph_100);
-            if !found {
-                found = tensunits == 0 && self.lk_into("_0C0", &mut ph_100);
-                if !found {
-                    ph_100 = self.lk("_0C");
-                }
+        let buf2 = if tensunits != 0 || !suppress_null {
+            let (ph, used_and) = self.num2(
+                tensunits,
+                0,
+                self.tens_units_control(value, hundreds, previous_thousands) | (control & 0x100),
+            );
+            if used_and && self.has(NUM_SINGLE_AND) {
+                ph_hundred_and.clear();
             }
-            let mut ph_digits = Vec::new();
-            if self.has(NUM_AND_HUNDRED) && previous_thousands {
-                ph_thousand_and = self.lk("_0and");
+            ph
+        } else if !self.ph_ordinal2.is_empty() {
+            if buf1.last() == Some(&PHON_PAUSE_SHORT) {
+                buf1.pop();
             }
-            suppress_null = true;
-            found = false;
-            if self.ordinal && (tensunits == 0 || self.has2(NUM2_MULTIPLE_ORDINAL)) {
-                found = self.lk_into(&format!("_{hundreds}Co"), &mut ph_digits);
-                if self.has2(NUM2_MULTIPLE_ORDINAL) && tensunits > 0 {
-                    ph_digits.extend_from_slice(&self.ph_ordinal2);
-                }
+            self.ph_ordinal2.clone()
+        } else {
+            Vec::new()
+        };
+
+        [buf1.as_slice(), &ph_hundred_and, &[PHON_END_WORD], &buf2].concat()
+    }
+
+    fn hundreds_phonemes(
+        &self,
+        hundreds: u32,
+        tensunits: u32,
+        previous_thousands: bool,
+        say_zero_hundred: bool,
+    ) -> Vec<u8> {
+        let mut ph_100 = self.hundred_word(tensunits);
+        let ph_thousand_and = if self.has(NUM_AND_HUNDRED) && previous_thousands {
+            self.lk("_0and")
+        } else {
+            Vec::new()
+        };
+        let mut ph_digits = Vec::new();
+        let mut found = self.ordinal_hundreds_digits(hundreds, tensunits, &mut ph_digits);
+        if hundreds == 0 && say_zero_hundred {
+            ph_digits = self.lk("_0");
+        } else {
+            let only_after_thousands =
+                hundreds == 1 && self.has2(NUM2_OMIT_1_HUNDRED_ONLY) && !previous_thousands;
+            if !only_after_thousands {
+                found = self.cardinal_hundreds_digits(hundreds, tensunits, found, &mut ph_digits);
             }
-            if hundreds == 0 && say_zero_hundred {
-                ph_digits = self.lk("_0");
-            } else {
-                let only_after_thousands =
-                    hundreds == 1 && self.has2(NUM2_OMIT_1_HUNDRED_ONLY) && !previous_thousands;
-                if !only_after_thousands {
-                    if !found && tensunits == 0 {
-                        found = self.lk_into(&format!("_{hundreds}C0"), &mut ph_digits);
-                    }
-                    if !found {
-                        found = self.lk_into(&format!("_{hundreds}C"), &mut ph_digits);
-                    }
-                }
-                if found {
-                    ph_100.clear();
-                } else if !(hundreds == 1 && self.has(NUM_OMIT_1_HUNDRED)) {
-                    ph_digits = self.num2(hundreds, 0, 0).0;
-                }
+            if found {
+                ph_100.clear();
+            } else if !(hundreds == 1 && self.has(NUM_OMIT_1_HUNDRED)) {
+                ph_digits = self.num2(hundreds, 0, 0).0;
             }
-            buf1 = [ph_thousand_and.as_slice(), &ph_digits, &ph_100].concat();
         }
+        [ph_thousand_and.as_slice(), &ph_digits, &ph_100].concat()
+    }
 
+    fn hundred_word(&self, tensunits: u32) -> Vec<u8> {
+        let mut ph_100 = Vec::new();
+        if self.ordinal && tensunits == 0 && self.lk_into("_0Co", &mut ph_100) {
+            return ph_100;
+        }
+        if tensunits == 0 && self.lk_into("_0C0", &mut ph_100) {
+            return ph_100;
+        }
+        self.lk("_0C")
+    }
+
+    fn ordinal_hundreds_digits(&self, hundreds: u32, tensunits: u32, digits: &mut Vec<u8>) -> bool {
+        if !(self.ordinal && (tensunits == 0 || self.has2(NUM2_MULTIPLE_ORDINAL))) {
+            return false;
+        }
+        let found = self.lk_into(&format!("_{hundreds}Co"), digits);
+        if self.has2(NUM2_MULTIPLE_ORDINAL) && tensunits > 0 {
+            digits.extend_from_slice(&self.ph_ordinal2);
+        }
+        found
+    }
+
+    fn cardinal_hundreds_digits(
+        &self,
+        hundreds: u32,
+        tensunits: u32,
+        mut found: bool,
+        digits: &mut Vec<u8>,
+    ) -> bool {
+        if !found && tensunits == 0 {
+            found = self.lk_into(&format!("_{hundreds}C0"), digits);
+        }
+        if !found {
+            found = self.lk_into(&format!("_{hundreds}C"), digits);
+        }
+        found
+    }
+
+    fn hundred_and(&self, value: u32, hundreds: u32, tensunits: u32, previous_thousands: bool) -> Vec<u8> {
         let mut ph_hundred_and = Vec::new();
         if tensunits > 0 && !(self.ordinal && self.has2(NUM2_MULTIPLE_ORDINAL)) {
             let wants_and = self.has(NUM_HUNDRED_AND)
@@ -458,28 +559,17 @@ impl OrdinalNumbers<'_> {
                 ph_hundred_and = self.lk("_0and");
             }
         }
+        ph_hundred_and
+    }
 
-        let mut buf2 = Vec::new();
-        if tensunits != 0 || !suppress_null {
-            let mut x = if self.ordinal { 3 } else { 2 };
-            if value < 100 && !previous_thousands {
-                x |= 4;
-            }
-            if self.has2(NUM2_ZERO_TENS) && (previous_thousands || hundreds > 0) {
-                x |= 0x10;
-            }
-            let (ph, used_and) = self.num2(tensunits, 0, x | (control & 0x100));
-            buf2 = ph;
-            if used_and && self.has(NUM_SINGLE_AND) {
-                ph_hundred_and.clear();
-            }
-        } else if !self.ph_ordinal2.is_empty() {
-            if buf1.last() == Some(&PHON_PAUSE_SHORT) {
-                buf1.pop();
-            }
-            buf2 = self.ph_ordinal2.clone();
+    fn tens_units_control(&self, value: u32, hundreds: u32, previous_thousands: bool) -> u32 {
+        let mut x = if self.ordinal { 3 } else { 2 };
+        if value < 100 && !previous_thousands {
+            x |= 4;
         }
-
-        [buf1.as_slice(), &ph_hundred_and, &[PHON_END_WORD], &buf2].concat()
+        if self.has2(NUM2_ZERO_TENS) && (previous_thousands || hundreds > 0) {
+            x |= 0x10;
+        }
+        x
     }
 }

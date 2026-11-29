@@ -313,356 +313,536 @@ impl Cut<'_> {
     }
 
     fn run(&mut self) {
-        let o = self.o;
-        let mut sbuf: Vec<u32> = vec![0, 0x20, 0x20];
-        let (mut source_index, mut source_index_word) = (0usize, 0usize);
-        let (mut prev_in, mut prev_out, mut prev_in_save) = (0x20u32, 0x20u32, 0u32);
-        let mut char_inserted = 0u32;
-        let (mut letter_count, mut alpha_count) = (0usize, 0usize);
-        let mut all_upper = true;
-        let mut other_flags = false;
-        let (mut space_inserted, mut single_quoted, mut decimal_sep_count) = (false, false, false);
-        let (mut phoneme_mode, mut syllable_marked, mut finished) = (false, false, false);
-        let (mut word_nospace, mut next_nospace) = (false, false);
-        let mut has_tone = false;
         let (sourceix, length) = self.word_length(0);
-        let mut cur = Open { start: sbuf.len(), sourceix, length, first: None };
-        let tone_numbers = o.tone_numbers;
-        let mut cc = 0u32;
-        while !finished && sbuf.len() < N_TR_SOURCE - 1 {
-            let prev_out2 = prev_out;
-            prev_out = *sbuf.last().unwrap_or(&0x20);
-            if tone_numbers && is_digit09(prev_out) && alpha(prev_out2) {
-                prev_out = u32::from('a');
-            }
-            if prev_in_save != 0 {
-                prev_in = prev_in_save;
-                prev_in_save = 0;
-            } else if source_index > 0 {
-                prev_in = self.char_before(source_index);
-            }
-            let prev_source_index = source_index;
-            let mut c;
-            let inserted = char_inserted != 0;
-            if inserted {
-                c = char_inserted;
-                char_inserted = 0;
-            } else {
-                let (ch, n) = self.char_at(source_index);
-                source_index += n;
-                cc = ch;
-                c = ch;
-            }
-            let (mut next_in, next_in_nbytes);
-            if c == 0 {
-                finished = true;
-                c = 0x20;
-                next_in = 0x20;
-                next_in_nbytes = 0;
-            } else {
-                let (n, nb) = self.char_at(source_index);
-                next_in = n;
-                next_in_nbytes = nb;
-            }
-            if c == 1 {
-                let srcix = source_index - 1;
-                if prev_in != 0x20 {
-                    c = 0x20;
-                    prev_in_save = c;
-                    source_index -= 1;
-                } else {
-                    if let Some(end) = self.embedded_command(source_index) {
-                        self.embedded_count += 1;
-                        source_index = end;
-                    }
-                    prev_in_save = prev_in;
-                    (srcix..source_index).for_each(|j| self.source[j] = b' ');
-                    source_index = srcix;
-                    continue;
-                }
-            }
-            if self.sayas == SAYAS_KEY && c != 0x20 {
-                if prev_in == 0x20 && next_in == 0x20 {
-                    self.sayas = SAYAS_SINGLE_CHARS;
-                }
-                c = lowered(c);
-            }
-            if phoneme_mode {
-                all_upper = false;
-                other_flags = true;
-                if c == u32::from(']') && next_in == u32::from(']') {
-                    phoneme_mode = false;
-                    source_index += 1;
-                    c = 0x20;
-                }
-            } else if (self.sayas & 0xf0) == SAYAS_DIGITS {
-                if is_digit09(c) {
-                    self.sayas_digits += 1;
-                    if self.sayas_digits > (self.sayas & 0xf) as usize {
-                        c = 0x20;
-                        space_inserted = true;
-                        self.sayas_digits = 0;
-                    }
-                } else {
-                    self.sayas_digits = 0;
-                    if is_digit09(prev_out) {
-                        c = 0x20;
-                        space_inserted = true;
-                    }
-                }
-            } else if self.sayas & 0x10 == 0 {
-                if matches!(c, 0x92 | 0xb4 | 0x2019 | 0x2032) {
-                    c = u32::from('\'');
-                }
-                if (c == 0x2018 || c == u32::from('?')) && alpha(prev_out) && alpha(next_in) {
-                    c = u32::from('\'');
-                }
-                if c == CHAR_EMPHASIS || c == CHAR_COMMA_BREAK {
-                    c = 0x20;
-                }
-                let (tc, insert) = self.translate_char(prev_in, c, next_in, source_index);
-                c = tc;
-                if insert != 0 {
-                    char_inserted = insert;
-                }
-                if c == 8 {
-                    continue;
-                }
-                if c == 0xfe0e || c == 0xfe0f {
-                    continue;
-                }
-                if char_inserted != 0 {
-                    next_in = char_inserted;
-                }
-                let within = |x: u32| x == u32::from('\'') || x == 0x2019 || char::from_u32(x).is_some_and(|x| o.word_punct.contains(&x));
-                if !alpha(c) && !is_space(c) && !within(c) && alpha(prev_out) {
-                    let tone_digit = tone_numbers && is_digit09(c) && !is_digit09(next_in);
-                    let zwj = c == 0x200d && emoji(prev_out) && emoji(next_in);
-                    let tag = (0xe0020..=0xe007f).contains(&c) && emoji(prev_out);
-                    if !(tone_digit || zwj || tag) {
-                        c = 0x20;
-                        space_inserted = true;
-                    }
-                    has_tone |= tone_digit;
-                }
-                if is_digit09(prev_out) {
-                    if !is_digit09(c) && c != u32::from('.') && c != u32::from(',') && c != 0x20 {
-                        c = 0x20;
-                        space_inserted = true;
-                    }
-                } else if prev_in == u32::from(',') {
-                    if c == u32::from(',') {
-                        c = 0x20;
-                    }
-                } else {
-                    decimal_sep_count = false;
-                }
-                if c == u32::from('[') && next_in == 2 {
-                    phoneme_mode = true;
-                    source_index += 1;
-                    continue;
-                }
-                if alpha(c) {
-                    alpha_count += 1;
-                    let ri = |x: u32| (0x1f1e6..=0x1f1ff).contains(&x);
-                    let (mut emoji_join, mut emoji_break) = (false, false);
-                    if prev_out == 0x200d && emoji(c) {
-                        emoji_join = emoji(sbuf.get(cur.start).copied().unwrap_or(0));
-                    } else if emoji(c) && emoji(prev_out) {
-                        if (0x1f3fb..=0x1f3ff).contains(&c) {
-                        } else if ri(c) && ri(prev_out) {
-                            let n_ri = sbuf[cur.start.min(sbuf.len())..].iter().rev().take_while(|&&x| ri(x)).count();
-                            emoji_break = n_ri % 2 == 0;
-                        } else {
-                            emoji_break = true;
-                        }
-                    }
-                    let foreign = |x: u32| {
-                        letters::alphabet_from_char(x).is_some_and(|a| a.offset != o.letter_bits_offset)
-                    };
-                    let split_ideograph = tone_numbers && (c > 0x3040 || prev_out > 0x3040);
-                    if emoji_join {
-                    } else if emoji_break
-                        || !alpha(prev_out)
-                        || split_ideograph
-                        || emoji(c) != emoji(prev_out)
-                        || foreign(c) != foreign(prev_out)
-                    {
-                        if !within(prev_out) {
-                            letter_count = 0;
-                        }
-                        if prev_out != 0x20 && !within(prev_out) {
-                            c = 0x20;
-                            space_inserted = true;
-                            if !bracket(prev_out) {
-                                next_nospace = true;
-                            }
-                        } else if prev_out == 0x20 && sbuf.len() >= 2 && is_digit09(sbuf[sbuf.len() - 2]) && !is_digit09(prev_in) {
-                            sbuf.push(0x20);
-                            cur.start += 1;
-                        }
-                    }
-                    if c != 0x20 {
-                        letter_count += 1;
-                        let off = o.letter_bits_offset;
-                        if off > 0
-                            && ((c < 0x250 && prev_out >= off) || (c >= off && letter_count > 1 && prev_out < 0x250))
-                            && alpha(prev_out)
-                        {
-                            c = 0x20;
-                            space_inserted = true;
-                        }
-                    }
-                    if upper(c) {
-                        c = lowered(c);
-                        if o.caps_in_word {
-                            if !syllable_marked {
-                                char_inserted = c;
-                                c = 0x2c8;
-                                syllable_marked = true;
-                            }
-                        } else if lower(prev_in) {
-                            let word = sbuf[cur.start.min(sbuf.len())..].iter().filter_map(|&x| char::from_u32(x));
-                            let keeps = o.irish_prefix_capitals
-                                && char::from_u32(c).is_some_and(|capital| super::irish_prefix_keeps_capital(word, capital));
-                            if prev_out != 0x20 && o.caps_word_split && !keeps {
-                                c = 0x20;
-                                space_inserted = true;
-                                prev_in_save = c;
-                            }
-                        } else if c != 0x20 && upper(prev_in) && lower(next_in) {
-                            let (next2, _) = self.char_at(source_index + next_in_nbytes);
-                            let dutch = o.dutch_ij && letter_count == 2 && c == u32::from('j') && prev_in == u32::from('I');
-                            if !dutch && prev_out != 0x20 && alpha(next2) {
-                                c = 0x20;
-                                space_inserted = true;
-                                prev_in_save = c;
-                                next_nospace = true;
-                            }
-                        }
-                    } else if (all_upper || other_flags) && letter_count > 2 {
-                        if o.lang == "en" && c == u32::from('s') && next_in == 0x20 {
-                            c = 0x20;
-                            other_flags = true;
-                            if sbuf.last() == Some(&u32::from('\'')) {
-                                *sbuf.last_mut().unwrap_or(&mut 0) = 0x20;
-                            }
-                        } else {
-                            all_upper = false;
-                            other_flags = false;
-                        }
-                    } else {
-                        all_upper = false;
-                        other_flags = false;
-                    }
-                } else if c == u32::from('-') {
-                    if !is_space(prev_in) && alpha(next_in) {
-                        c = 0x20;
-                        space_inserted |= prev_out != 0x20;
-                    } else if prev_in == 0x20 && next_in == 0x20 {
-                        c = 0x20;
-                    } else if next_in == u32::from('-') {
-                        source_index += 1;
-                        c = 0x20;
-                    } else if prev_out == 0x20 && alpha(prev_out2) && !alpha(prev_in) {
-                        sbuf.push(0x20);
-                        cur.start += 1;
-                    }
-                } else if c == u32::from('.') {
-                    if prev_out == u32::from('.') {
-                        c = 0x20;
-                        space_inserted = true;
-                    } else if !self.words.is_empty()
-                        && !self.nospace.last().copied().unwrap_or(false)
-                        && alpha(prev_in)
-                        && (is_space(next_in) || next_in == u32::from('-'))
-                    {
-                        c = 0x20;
-                    }
-                } else if c == u32::from('\'') {
-                    let in_word = ((prev_in == u32::from('.') && next_in == u32::from('s'))
-                        || char::from_u32(prev_in).is_some_and(char::is_alphanumeric))
-                        && alpha(next_in);
-                    let kept = (o.apostrophe & 1 != 0 && alpha(next_in)) || (o.apostrophe & 2 != 0 && alpha(prev_in));
-                    if in_word || kept {
-                        single_quoted = false;
-                    } else if char::from_u32(prev_in).is_some_and(|p| o.char_plus_apostrophe.contains(&p)) && prev_out2 == 0x20 {
-                        single_quoted = false;
-                        if next_in == 0x20 {
-                            source_index += 1;
-                        }
-                    } else if prev_out == u32::from('s') && !single_quoted {
-                        c = 0x20;
-                    } else {
-                        single_quoted = is_space(prev_out);
-                        c = 0x20;
-                    }
-                } else if c == u32::from('_') {
-                    c = 0x20;
-                } else if is_digit09(c) {
-                    if tone_numbers && alpha(prev_out) && !is_digit(next_in) {
-                    } else if prev_out != 0x20 && !is_digit09(prev_out) {
-                        let sep = u32::from(o.decimal_sep);
-                        if prev_out != sep || (decimal_sep_count && o.decimal_sep == ',') {
-                            c = 0x20;
-                            space_inserted = true;
-                        } else {
-                            decimal_sep_count = true;
-                        }
-                    } else if prev_out == 0x20 && alpha(prev_out2) && !alpha(prev_in) {
-                        sbuf.push(0x20);
-                        cur.start += 1;
-                    }
-                }
-            }
-            if is_space(c) {
-                if prev_out == 0x20 {
-                    continue;
-                }
-                if space_inserted {
-                    let mut j = 0;
-                    let mut k = source_index as isize - 1;
-                    while k >= source_index_word as isize && self.at(k as usize) != 0 {
-                        j += usize::from(self.at(k as usize) > 0);
-                        k -= 1;
-                    }
-                    cur.length = j;
-                }
-                source_index_word = source_index;
-                sbuf.push(0x20);
-                if self.words.len() < N_CLAUSE_WORDS - 1 && sbuf.len() > cur.start {
-                    self.embedded_count = 0;
-                    self.words.push(CutWord {
-                        sourceix: cur.sourceix,
-                        length: cur.length,
-                        first: cur.first.unwrap_or(0),
-                        tone: std::mem::take(&mut has_tone),
-                    });
-                    self.nospace.push(word_nospace);
-                    let (sourceix, length) = self.word_length(source_index);
-                    cur = Open { start: sbuf.len(), sourceix, length, first: None };
-                    word_nospace = next_nospace;
-                    next_nospace = false;
-                    all_upper = true;
-                    other_flags = false;
-                    alpha_count = 0;
-                    syllable_marked = false;
-                }
-                if space_inserted {
-                    source_index = prev_source_index;
-                    char_inserted = 0;
-                    space_inserted = false;
-                }
-            } else if sbuf.len() < N_TR_SOURCE - 4 {
-                sbuf.push(c);
-                if cur.first.is_none() {
-                    cur.first = Some(if inserted { 0 } else { self.at(source_index) });
-                }
-            }
+        let mut scan = Scan::new(sourceix, length);
+        while !scan.finished && scan.sbuf.len() < N_TR_SOURCE - 1 {
+            self.step(&mut scan);
         }
-        let _ = (alpha_count, cc);
         if self.words.is_empty() && self.embedded_count > 0 {
             self.words.push(CutWord { sourceix: 0, length: 0, first: 0, tone: false });
         }
+    }
+
+    fn step(&mut self, s: &mut Scan) {
+        let Some(mut st) = self.read_step(s) else { return };
+        if self.classify(s, &mut st) == Flow::Skip {
+            return;
+        }
+        if is_space(st.c) {
+            self.end_word(s, &st);
+        } else if s.sbuf.len() < N_TR_SOURCE - 4 {
+            s.sbuf.push(st.c);
+            if s.cur.first.is_none() {
+                s.cur.first = Some(if st.inserted { 0 } else { self.at(s.source_index) });
+            }
+        }
+    }
+
+    fn read_step(&mut self, s: &mut Scan) -> Option<Step> {
+        let prev_out2 = s.prev_out;
+        s.prev_out = *s.sbuf.last().unwrap_or(&0x20);
+        if self.o.tone_numbers && is_digit09(s.prev_out) && alpha(prev_out2) {
+            s.prev_out = u32::from('a');
+        }
+        if s.prev_in_save != 0 {
+            s.prev_in = s.prev_in_save;
+            s.prev_in_save = 0;
+        } else if s.source_index > 0 {
+            s.prev_in = self.char_before(s.source_index);
+        }
+        let prev_source_index = s.source_index;
+        let inserted = s.char_inserted != 0;
+        let mut c = if inserted {
+            std::mem::take(&mut s.char_inserted)
+        } else {
+            let (ch, n) = self.char_at(s.source_index);
+            s.source_index += n;
+            ch
+        };
+        let (next_in, next_in_nbytes) = if c == 0 {
+            s.finished = true;
+            c = 0x20;
+            (0x20, 0)
+        } else {
+            self.char_at(s.source_index)
+        };
+        let mut st = Step { c, next_in, next_in_nbytes, prev_out2, inserted, prev_source_index };
+        if st.c == 1 && self.control_char(s, &mut st) == Flow::Skip {
+            return None;
+        }
+        Some(st)
+    }
+
+    fn control_char(&mut self, s: &mut Scan, st: &mut Step) -> Flow {
+        let srcix = s.source_index - 1;
+        if s.prev_in != 0x20 {
+            st.c = 0x20;
+            s.prev_in_save = st.c;
+            s.source_index -= 1;
+            return Flow::Keep;
+        }
+        if let Some(end) = self.embedded_command(s.source_index) {
+            self.embedded_count += 1;
+            s.source_index = end;
+        }
+        s.prev_in_save = s.prev_in;
+        (srcix..s.source_index).for_each(|j| self.source[j] = b' ');
+        s.source_index = srcix;
+        Flow::Skip
+    }
+
+    fn classify(&mut self, s: &mut Scan, st: &mut Step) -> Flow {
+        if self.sayas == SAYAS_KEY && st.c != 0x20 {
+            if s.prev_in == 0x20 && st.next_in == 0x20 {
+                self.sayas = SAYAS_SINGLE_CHARS;
+            }
+            st.c = lowered(st.c);
+        }
+        if s.phoneme_mode {
+            phoneme_mode_char(s, st);
+        } else if (self.sayas & 0xf0) == SAYAS_DIGITS {
+            self.say_as_digit_char(s, st);
+        } else if self.sayas & 0x10 == 0 {
+            return self.plain_char(s, st);
+        }
+        Flow::Keep
+    }
+
+    fn say_as_digit_char(&mut self, s: &mut Scan, st: &mut Step) {
+        if is_digit09(st.c) {
+            self.sayas_digits += 1;
+            if self.sayas_digits > (self.sayas & 0xf) as usize {
+                s.break_word(st);
+                self.sayas_digits = 0;
+            }
+        } else {
+            self.sayas_digits = 0;
+            if is_digit09(s.prev_out) {
+                s.break_word(st);
+            }
+        }
+    }
+
+    fn plain_char(&mut self, s: &mut Scan, st: &mut Step) -> Flow {
+        normalize_quote(s.prev_out, st);
+        let (tc, insert) = self.translate_char(s.prev_in, st.c, st.next_in, s.source_index);
+        st.c = tc;
+        if insert != 0 {
+            s.char_inserted = insert;
+        }
+        if matches!(st.c, 8 | 0xfe0e | 0xfe0f) {
+            return Flow::Skip;
+        }
+        if s.char_inserted != 0 {
+            st.next_in = s.char_inserted;
+        }
+        self.split_after_non_alpha(s, st);
+        split_after_digit_or_comma(s, st);
+        if is_char(st.c, '[') && st.next_in == 2 {
+            s.phoneme_mode = true;
+            s.source_index += 1;
+            return Flow::Skip;
+        }
+        self.classify_by_char(s, st);
+        Flow::Keep
+    }
+
+    fn split_after_non_alpha(&self, s: &mut Scan, st: &mut Step) {
+        let o = self.o;
+        let c = st.c;
+        if alpha(c) || is_space(c) || within_word(o, c) || !alpha(s.prev_out) {
+            return;
+        }
+        let tone_digit = o.tone_numbers && is_digit09(c) && !is_digit09(st.next_in);
+        let zwj = c == 0x200d && emoji(s.prev_out) && emoji(st.next_in);
+        let tag = (0xe0020..=0xe007f).contains(&c) && emoji(s.prev_out);
+        if !(tone_digit || zwj || tag) {
+            s.break_word(st);
+        }
+        s.has_tone |= tone_digit;
+    }
+
+    fn classify_by_char(&mut self, s: &mut Scan, st: &mut Step) {
+        let c = st.c;
+        if alpha(c) {
+            self.alpha_char(s, st);
+        } else if is_char(c, '-') {
+            hyphen_char(s, st);
+        } else if is_char(c, '.') {
+            self.dot_char(s, st);
+        } else if is_char(c, '\'') {
+            self.apostrophe_char(s, st);
+        } else if is_char(c, '_') {
+            st.c = 0x20;
+        } else if is_digit09(c) {
+            self.digit_char(s, st);
+        }
+    }
+
+    fn alpha_char(&mut self, s: &mut Scan, st: &mut Step) {
+        let o = self.o;
+        let (emoji_join, emoji_break) = emoji_joins(s, st.c);
+        let foreign = |x: u32| {
+            letters::alphabet_from_char(x).is_some_and(|a| a.offset != o.letter_bits_offset)
+        };
+        let split_ideograph = o.tone_numbers && (st.c > 0x3040 || s.prev_out > 0x3040);
+        let starts_word = emoji_break
+            || !alpha(s.prev_out)
+            || split_ideograph
+            || emoji(st.c) != emoji(s.prev_out)
+            || foreign(st.c) != foreign(s.prev_out);
+        if !emoji_join && starts_word {
+            self.break_before_alpha(s, st);
+        }
+        if st.c != 0x20 {
+            self.count_letter(s, st);
+        }
+        if upper(st.c) {
+            self.upper_char(s, st);
+        } else if (s.all_upper || s.other_flags) && s.letter_count > 2 {
+            self.lower_after_caps(s, st);
+        } else {
+            s.all_upper = false;
+            s.other_flags = false;
+        }
+    }
+
+    fn break_before_alpha(&self, s: &mut Scan, st: &mut Step) {
+        if !within_word(self.o, s.prev_out) {
+            s.letter_count = 0;
+        }
+        if s.prev_out != 0x20 && !within_word(self.o, s.prev_out) {
+            s.break_word(st);
+            if !bracket(s.prev_out) {
+                s.next_nospace = true;
+            }
+        } else if s.prev_out == 0x20
+            && s.sbuf.len() >= 2
+            && is_digit09(s.sbuf[s.sbuf.len() - 2])
+            && !is_digit09(s.prev_in)
+        {
+            s.insert_space_before_word();
+        }
+    }
+
+    fn count_letter(&self, s: &mut Scan, st: &mut Step) {
+        s.letter_count += 1;
+        let off = self.o.letter_bits_offset;
+        if off > 0
+            && ((st.c < 0x250 && s.prev_out >= off) || (st.c >= off && s.letter_count > 1 && s.prev_out < 0x250))
+            && alpha(s.prev_out)
+        {
+            s.break_word(st);
+        }
+    }
+
+    fn upper_char(&mut self, s: &mut Scan, st: &mut Step) {
+        st.c = lowered(st.c);
+        if self.o.caps_in_word {
+            if !s.syllable_marked {
+                s.char_inserted = st.c;
+                st.c = 0x2c8;
+                s.syllable_marked = true;
+            }
+        } else if lower(s.prev_in) {
+            self.split_capital_after_lower(s, st);
+        } else if st.c != 0x20 && upper(s.prev_in) && lower(st.next_in) {
+            self.split_capital_before_lower(s, st);
+        }
+    }
+
+    fn split_capital_after_lower(&self, s: &mut Scan, st: &mut Step) {
+        let o = self.o;
+        let word = s.sbuf[s.cur.start.min(s.sbuf.len())..].iter().filter_map(|&x| char::from_u32(x));
+        let keeps = o.irish_prefix_capitals
+            && char::from_u32(st.c).is_some_and(|capital| super::irish_prefix_keeps_capital(word, capital));
+        if s.prev_out != 0x20 && o.caps_word_split && !keeps {
+            st.c = 0x20;
+            s.space_inserted = true;
+            s.prev_in_save = st.c;
+        }
+    }
+
+    fn split_capital_before_lower(&self, s: &mut Scan, st: &mut Step) {
+        let (next2, _) = self.char_at(s.source_index + st.next_in_nbytes);
+        let dutch = self.o.dutch_ij
+            && s.letter_count == 2
+            && is_char(st.c, 'j')
+            && s.prev_in == u32::from('I');
+        if !dutch && s.prev_out != 0x20 && alpha(next2) {
+            st.c = 0x20;
+            s.space_inserted = true;
+            s.prev_in_save = st.c;
+            s.next_nospace = true;
+        }
+    }
+
+    fn lower_after_caps(&self, s: &mut Scan, st: &mut Step) {
+        if self.o.lang == "en" && is_char(st.c, 's') && st.next_in == 0x20 {
+            st.c = 0x20;
+            s.other_flags = true;
+            if let Some(last) = s.sbuf.last_mut().filter(|l| is_char(**l, '\'')) {
+                *last = 0x20;
+            }
+        } else {
+            s.all_upper = false;
+            s.other_flags = false;
+        }
+    }
+
+    fn dot_char(&self, s: &mut Scan, st: &mut Step) {
+        if is_char(s.prev_out, '.') {
+            s.break_word(st);
+        } else if !self.words.is_empty()
+            && !self.nospace.last().copied().unwrap_or(false)
+            && alpha(s.prev_in)
+            && (is_space(st.next_in) || is_char(st.next_in, '-'))
+        {
+            st.c = 0x20;
+        }
+    }
+
+    fn apostrophe_char(&self, s: &mut Scan, st: &mut Step) {
+        let o = self.o;
+        let (prev_in, next_in) = (s.prev_in, st.next_in);
+        let in_word = ((is_char(prev_in, '.') && is_char(next_in, 's'))
+            || char::from_u32(prev_in).is_some_and(char::is_alphanumeric))
+            && alpha(next_in);
+        let kept = (o.apostrophe & 1 != 0 && alpha(next_in)) || (o.apostrophe & 2 != 0 && alpha(prev_in));
+        if in_word || kept {
+            s.single_quoted = false;
+        } else if char::from_u32(prev_in).is_some_and(|p| o.char_plus_apostrophe.contains(&p))
+            && st.prev_out2 == 0x20
+        {
+            s.single_quoted = false;
+            if next_in == 0x20 {
+                s.source_index += 1;
+            }
+        } else if is_char(s.prev_out, 's') && !s.single_quoted {
+            st.c = 0x20;
+        } else {
+            s.single_quoted = is_space(s.prev_out);
+            st.c = 0x20;
+        }
+    }
+
+    fn digit_char(&self, s: &mut Scan, st: &mut Step) {
+        let o = self.o;
+        if o.tone_numbers && alpha(s.prev_out) && !is_digit(st.next_in) {
+            return;
+        }
+        if s.prev_out != 0x20 && !is_digit09(s.prev_out) {
+            if s.prev_out != u32::from(o.decimal_sep) || (s.decimal_sep_count && o.decimal_sep == ',') {
+                s.break_word(st);
+            } else {
+                s.decimal_sep_count = true;
+            }
+        } else if s.prev_out == 0x20 && alpha(st.prev_out2) && !alpha(s.prev_in) {
+            s.insert_space_before_word();
+        }
+    }
+
+    fn end_word(&mut self, s: &mut Scan, st: &Step) {
+        if s.prev_out == 0x20 {
+            return;
+        }
+        if s.space_inserted {
+            s.cur.length = self.inserted_word_length(s);
+        }
+        s.source_index_word = s.source_index;
+        s.sbuf.push(0x20);
+        if self.words.len() < N_CLAUSE_WORDS - 1 && s.sbuf.len() > s.cur.start {
+            self.push_word(s);
+        }
+        if s.space_inserted {
+            s.source_index = st.prev_source_index;
+            s.char_inserted = 0;
+            s.space_inserted = false;
+        }
+    }
+
+    fn inserted_word_length(&self, s: &Scan) -> usize {
+        let mut length = 0;
+        let mut k = s.source_index as isize - 1;
+        while k >= s.source_index_word as isize && self.at(k as usize) != 0 {
+            length += usize::from(self.at(k as usize) > 0);
+            k -= 1;
+        }
+        length
+    }
+
+    fn push_word(&mut self, s: &mut Scan) {
+        self.embedded_count = 0;
+        self.words.push(CutWord {
+            sourceix: s.cur.sourceix,
+            length: s.cur.length,
+            first: s.cur.first.unwrap_or(0),
+            tone: std::mem::take(&mut s.has_tone),
+        });
+        self.nospace.push(s.word_nospace);
+        let (sourceix, length) = self.word_length(s.source_index);
+        s.cur = Open { start: s.sbuf.len(), sourceix, length, first: None };
+        s.word_nospace = s.next_nospace;
+        s.next_nospace = false;
+        s.all_upper = true;
+        s.other_flags = false;
+        s.syllable_marked = false;
+    }
+}
+
+struct Scan {
+    sbuf: Vec<u32>,
+    source_index: usize,
+    source_index_word: usize,
+    prev_in: u32,
+    prev_out: u32,
+    prev_in_save: u32,
+    char_inserted: u32,
+    letter_count: usize,
+    all_upper: bool,
+    other_flags: bool,
+    space_inserted: bool,
+    single_quoted: bool,
+    decimal_sep_count: bool,
+    phoneme_mode: bool,
+    syllable_marked: bool,
+    finished: bool,
+    word_nospace: bool,
+    next_nospace: bool,
+    has_tone: bool,
+    cur: Open,
+}
+
+impl Scan {
+    fn new(sourceix: i32, length: usize) -> Self {
+        let sbuf: Vec<u32> = vec![0, 0x20, 0x20];
+        let cur = Open { start: sbuf.len(), sourceix, length, first: None };
+        Scan {
+            sbuf,
+            source_index: 0,
+            source_index_word: 0,
+            prev_in: 0x20,
+            prev_out: 0x20,
+            prev_in_save: 0,
+            char_inserted: 0,
+            letter_count: 0,
+            all_upper: true,
+            other_flags: false,
+            space_inserted: false,
+            single_quoted: false,
+            decimal_sep_count: false,
+            phoneme_mode: false,
+            syllable_marked: false,
+            finished: false,
+            word_nospace: false,
+            next_nospace: false,
+            has_tone: false,
+            cur,
+        }
+    }
+
+    fn break_word(&mut self, st: &mut Step) {
+        st.c = 0x20;
+        self.space_inserted = true;
+    }
+
+    fn insert_space_before_word(&mut self) {
+        self.sbuf.push(0x20);
+        self.cur.start += 1;
+    }
+}
+
+struct Step {
+    c: u32,
+    next_in: u32,
+    next_in_nbytes: usize,
+    prev_out2: u32,
+    inserted: bool,
+    prev_source_index: usize,
+}
+
+#[derive(PartialEq, Eq)]
+enum Flow {
+    Keep,
+    Skip,
+}
+
+fn is_char(c: u32, ch: char) -> bool {
+    c == u32::from(ch)
+}
+
+fn within_word(o: &CutOptions, x: u32) -> bool {
+    x == u32::from('\'') || x == 0x2019 || char::from_u32(x).is_some_and(|x| o.word_punct.contains(&x))
+}
+
+fn is_regional_indicator(x: u32) -> bool {
+    (0x1f1e6..=0x1f1ff).contains(&x)
+}
+
+fn phoneme_mode_char(s: &mut Scan, st: &mut Step) {
+    s.all_upper = false;
+    s.other_flags = true;
+    if is_char(st.c, ']') && is_char(st.next_in, ']') {
+        s.phoneme_mode = false;
+        s.source_index += 1;
+        st.c = 0x20;
+    }
+}
+
+fn normalize_quote(prev_out: u32, st: &mut Step) {
+    if matches!(st.c, 0x92 | 0xb4 | 0x2019 | 0x2032) {
+        st.c = u32::from('\'');
+    }
+    if (st.c == 0x2018 || is_char(st.c, '?')) && alpha(prev_out) && alpha(st.next_in) {
+        st.c = u32::from('\'');
+    }
+    if st.c == CHAR_EMPHASIS || st.c == CHAR_COMMA_BREAK {
+        st.c = 0x20;
+    }
+}
+
+fn split_after_digit_or_comma(s: &mut Scan, st: &mut Step) {
+    if is_digit09(s.prev_out) {
+        if !is_digit09(st.c) && !is_char(st.c, '.') && !is_char(st.c, ',') && st.c != 0x20 {
+            s.break_word(st);
+        }
+    } else if is_char(s.prev_in, ',') {
+        if is_char(st.c, ',') {
+            st.c = 0x20;
+        }
+    } else {
+        s.decimal_sep_count = false;
+    }
+}
+
+fn emoji_joins(s: &Scan, c: u32) -> (bool, bool) {
+    if s.prev_out == 0x200d && emoji(c) {
+        return (emoji(s.sbuf.get(s.cur.start).copied().unwrap_or(0)), false);
+    }
+    if !(emoji(c) && emoji(s.prev_out)) || (0x1f3fb..=0x1f3ff).contains(&c) {
+        return (false, false);
+    }
+    if is_regional_indicator(c) && is_regional_indicator(s.prev_out) {
+        let n_ri = s.sbuf[s.cur.start.min(s.sbuf.len())..]
+            .iter()
+            .rev()
+            .take_while(|&&x| is_regional_indicator(x))
+            .count();
+        return (false, n_ri % 2 == 0);
+    }
+    (false, true)
+}
+
+fn hyphen_char(s: &mut Scan, st: &mut Step) {
+    if !is_space(s.prev_in) && alpha(st.next_in) {
+        st.c = 0x20;
+        s.space_inserted |= s.prev_out != 0x20;
+    } else if s.prev_in == 0x20 && st.next_in == 0x20 {
+        st.c = 0x20;
+    } else if is_char(st.next_in, '-') {
+        s.source_index += 1;
+        st.c = 0x20;
+    } else if s.prev_out == 0x20 && alpha(st.prev_out2) && !alpha(s.prev_in) {
+        s.insert_space_before_word();
     }
 }

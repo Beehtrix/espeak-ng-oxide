@@ -36,58 +36,55 @@ pub fn encode_phonemes(
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(N_WORD_PHONEMES);
     let mut bad: Option<String> = None;
-    let mut i = 0;
-
-    // Skip leading ASCII whitespace (matching C's `isspace`)
-    while i < bytes.len() && bytes[i] < 0x80 && bytes[i].is_ascii_whitespace() {
-        i += 1;
-    }
+    let mut i = bytes.iter().take_while(|b| b.is_ascii_whitespace()).count();
 
     while i < bytes.len() {
         let c = bytes[i];
         if c == 0 || c.is_ascii_whitespace() { break; }
 
-        if c == b'|' {
-            // Separator between mnemonics.  Double || = literal |.
-            if i + 1 < bytes.len() && bytes[i + 1] == b'|' {
-                // fall through and try to match "||" as a mnemonic
-            } else {
-                i += 1;
-                continue;
-            }
+        if is_mnemonic_separator(bytes, i) {
+            i += 1;
+            continue;
         }
 
-        // Find the phoneme whose mnemonic gives the longest match at position i.
         let (max_ph, max_len) = best_match_from_table(&tab, bytes, i);
 
         if max_ph == 0 {
-            // Unrecognised phoneme
-            let bstart = i;
-            let bend = next_char_boundary(bytes, i);
-            bad = Some(String::from_utf8_lossy(&bytes[bstart..bend]).into_owned());
-            out.push(0); // C writes a 0 byte
+            bad = Some(unrecognised_mnemonic(bytes, i));
+            out.push(0);
             i += 1;
-        } else {
-            let advance = if max_len <= 0 { 1 } else { max_len as usize };
-            i += advance;
-            out.push(max_ph);
-
-            // phonSWITCH is followed by the language name in the output.
-            if is_switch_phoneme_code(phdata, max_ph) {
-                while i < bytes.len() && bytes[i].is_ascii_alphabetic() {
-                    out.push(bytes[i].to_ascii_lowercase());
-                    i += 1;
-                }
-                out.push(0);
-                if i < bytes.len() {
-                    out.push(b'|'); // more phonemes follow
-                }
-            }
+            continue;
+        }
+        i += max_len.max(1) as usize;
+        out.push(max_ph);
+        if is_switch_phoneme_code(phdata, max_ph) {
+            i = push_switch_language(bytes, i, &mut out);
         }
     }
 
-    out.push(0); // null-terminate
+    out.push(0);
     (out, bad)
+}
+
+/// A single `|` separates mnemonics; a doubled `||` is the literal mnemonic.
+fn is_mnemonic_separator(bytes: &[u8], i: usize) -> bool {
+    bytes[i] == b'|' && bytes.get(i + 1) != Some(&b'|')
+}
+
+fn unrecognised_mnemonic(bytes: &[u8], i: usize) -> String {
+    String::from_utf8_lossy(&bytes[i..next_char_boundary(bytes, i)]).into_owned()
+}
+
+/// Appends the language name after a switch phoneme and returns the index after it.
+fn push_switch_language(bytes: &[u8], from: usize, out: &mut Vec<u8>) -> usize {
+    let name_len = bytes[from..].iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    let end = from + name_len;
+    out.extend(bytes[from..end].iter().map(u8::to_ascii_lowercase));
+    out.push(0);
+    if end < bytes.len() {
+        out.push(b'|');
+    }
+    end
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -101,7 +98,6 @@ pub fn encode_phonemes(
 /// Stress phonemes (type == phSTRESS, std_length ≤ 4, program == 0) are
 /// rendered using the `stress_chars` table rather than their mnemonic.
 pub fn decode_phonemes(encoded: &[u8], phdata: &PhonemeData) -> String {
-    const STRESS_CHARS: &[u8] = b"==,,'*  ";
     let mut out = String::from("* ");
 
     let mut i = 0;
@@ -109,37 +105,42 @@ pub fn decode_phonemes(encoded: &[u8], phdata: &PhonemeData) -> String {
         let phcode = encoded[i];
         i += 1;
         if phcode == 0 { break; }
-        if phcode == 255 { continue; } // unrecognised marker
+        if phcode == 255 { continue; }
 
-        let tab = match phdata.get(phcode) {
-            Some(t) => t,
-            None => continue,
-        };
+        let Some(tab) = phdata.get(phcode) else { continue };
 
         if tab.typ == PH_STRESS && tab.std_length <= 4 && tab.program == 0 {
-            let sl = tab.std_length as usize;
-            if sl > 1 && sl < STRESS_CHARS.len() {
-                let sc = STRESS_CHARS[sl] as char;
-                if sc != ' ' { out.push(sc); }
-            }
-        } else {
-            let mnem = tab.mnemonic;
-            for shift in 0..4u32 {
-                let c = ((mnem >> (shift * 8)) & 0xff) as u8;
-                if c == 0 { break; }
-                out.push(c as char);
-            }
-
-            if is_switch_phoneme_code(phdata, phcode) {
-                while i < encoded.len() && (encoded[i] as char).is_ascii_alphabetic() {
-                    out.push(encoded[i] as char);
-                    i += 1;
-                }
-            }
+            out.extend(stress_mark(tab.std_length as usize));
+            continue;
+        }
+        push_mnemonic(&mut out, tab.mnemonic);
+        if is_switch_phoneme_code(phdata, phcode) {
+            let name_len = encoded[i..].iter().take_while(|b| b.is_ascii_alphabetic()).count();
+            out.extend(encoded[i..i + name_len].iter().map(|&b| b as char));
+            i += name_len;
         }
     }
 
     out
+}
+
+fn stress_mark(std_length: usize) -> Option<char> {
+    const STRESS_CHARS: &[u8] = b"==,,'*  ";
+    STRESS_CHARS
+        .get(std_length)
+        .filter(|_| std_length > 1)
+        .map(|&sc| sc as char)
+        .filter(|&sc| sc != ' ')
+}
+
+fn push_mnemonic(out: &mut String, mnemonic: u32) {
+    out.extend(
+        mnemonic
+            .to_le_bytes()
+            .iter()
+            .take_while(|&&c| c != 0)
+            .map(|&c| c as char),
+    );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

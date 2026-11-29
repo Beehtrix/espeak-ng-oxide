@@ -936,79 +936,87 @@ fn parse_variant(text: &str) -> Option<VariantParams> {
         }
         let mut it = line.split_whitespace();
         let Some(key) = it.next() else { continue };
-        // Remaining tokens parsed as signed integers, in order.
-        let ints = |rest: std::str::SplitWhitespace| -> Vec<i32> {
-            rest.filter_map(|x| x.parse::<i32>().ok()).collect()
-        };
-        match key {
-            "language" => {
-                if it.next() == Some("variant") {
-                    is_variant = true;
-                }
-            }
-            "name" => v.name = it.collect::<Vec<_>>().join(" "),
-            "gender" => {
-                v.gender = match it.next().map(|g| g.to_ascii_lowercase()).as_deref() {
-                    Some("male") => 'M',
-                    Some("female") => 'F',
-                    _ => '-',
-                };
-                if let Some(a) = it.next().and_then(|a| a.parse::<u8>().ok()) {
-                    v.age = a;
-                }
-            }
-            "pitch" => {
-                let n = ints(it);
-                if n.len() >= 2 {
-                    v.pitch = Some((n[0], n[1]));
-                }
-            }
-            "flutter" => v.flutter = it.next().and_then(|x| x.parse().ok()),
-            "voicing" => v.voicing = it.next().and_then(|x| x.parse().ok()),
-            "consonants" => v.consonants = it.next().and_then(|x| x.parse().ok()),
-            "roughness" => v.roughness = it.next().and_then(|x| x.parse().ok()),
-            "echo" => {
-                let n = ints(it);
-                if n.len() >= 2 {
-                    v.echo = Some((n[0], n[1]));
-                }
-            }
-            "formant" => {
-                let n = ints(it);
-                if n.len() >= 3 {
-                    v.formants.push(VariantFormant {
-                        index: n[0] as u8,
-                        freq: n[1],
-                        height: n[2],
-                        width: n.get(3).copied().unwrap_or(100),
-                    });
-                }
-            }
-            "tone" => {
-                // `ReadTonePoints`: up to six freq/height pairs, `-1` ending
-                // the list so the last height extends to the top of the range.
-                let n = ints(it);
-                let mut pts = [-1i32; 12];
-                for (i, &x) in n.iter().take(12).enumerate() {
-                    pts[i] = x;
-                }
-                if n.len() < 12 {
-                    pts[n.len().min(11)] = -1;
-                }
-                v.tone = Some(pts);
-            }
-            "stressamp" | "stressAmp" => v.stress_amp = ints(it),
-            "stressadd" | "stressAdd" => v.stress_add = ints(it),
-            "breath" => v.breath = ints(it),
-            "breathw" => v.breathw = ints(it),
-            "speed" => v.speed = read_ints(it, 1).first().copied().or(v.speed),
-            "clarity" => v.clarity = read_ints(it, 1).first().copied().or(v.clarity),
-            "klatt" => v.klatt = Some(klatt_values(it)),
-            _ => {}
-        }
+        is_variant |= apply_variant_line(&mut v, key, it);
     }
 
     (is_variant || !v.name.is_empty()).then_some(v)
+}
+
+/// Applies one variant-file line; returns whether it is the `language variant` header.
+fn apply_variant_line<'a>(
+    v: &mut VariantParams,
+    key: &str,
+    mut it: impl Iterator<Item = &'a str>,
+) -> bool {
+    match key {
+        "language" => return it.next() == Some("variant"),
+        "name" => v.name = it.collect::<Vec<_>>().join(" "),
+        "gender" => apply_variant_gender(v, it),
+        "pitch" => v.pitch = int_pair(it).or(v.pitch),
+        "flutter" => v.flutter = it.next().and_then(|x| x.parse().ok()),
+        "voicing" => v.voicing = it.next().and_then(|x| x.parse().ok()),
+        "consonants" => v.consonants = it.next().and_then(|x| x.parse().ok()),
+        "roughness" => v.roughness = it.next().and_then(|x| x.parse().ok()),
+        "echo" => v.echo = int_pair(it).or(v.echo),
+        "formant" => v.formants.extend(variant_formant(it)),
+        "tone" => v.tone = Some(variant_tone_points(it)),
+        "stressamp" | "stressAmp" => v.stress_amp = signed_ints(it),
+        "stressadd" | "stressAdd" => v.stress_add = signed_ints(it),
+        "breath" => v.breath = signed_ints(it),
+        "breathw" => v.breathw = signed_ints(it),
+        "speed" => v.speed = read_ints(it, 1).first().copied().or(v.speed),
+        "clarity" => v.clarity = read_ints(it, 1).first().copied().or(v.clarity),
+        "klatt" => v.klatt = Some(klatt_values(it)),
+        _ => {}
+    }
+    false
+}
+
+fn signed_ints<'a>(rest: impl Iterator<Item = &'a str>) -> Vec<i32> {
+    rest.filter_map(|x| x.parse::<i32>().ok()).collect()
+}
+
+/// The first two integers of a line, or `None` when it has fewer.
+fn int_pair<'a>(rest: impl Iterator<Item = &'a str>) -> Option<(i32, i32)> {
+    match signed_ints(rest)[..] {
+        [a, b, ..] => Some((a, b)),
+        _ => None,
+    }
+}
+
+fn apply_variant_gender<'a>(v: &mut VariantParams, mut it: impl Iterator<Item = &'a str>) {
+    v.gender = match it.next().map(|g| g.to_ascii_lowercase()).as_deref() {
+        Some("male") => 'M',
+        Some("female") => 'F',
+        _ => '-',
+    };
+    if let Some(a) = it.next().and_then(|a| a.parse::<u8>().ok()) {
+        v.age = a;
+    }
+}
+
+fn variant_formant<'a>(rest: impl Iterator<Item = &'a str>) -> Option<VariantFormant> {
+    let n = signed_ints(rest);
+    (n.len() >= 3).then(|| VariantFormant {
+        index: n[0] as u8,
+        freq: n[1],
+        height: n[2],
+        width: n.get(3).copied().unwrap_or(100),
+    })
+}
+
+/// `ReadTonePoints`: up to six freq/height pairs, `-1` ending the list so the
+/// last height extends to the top of the range.
+fn variant_tone_points<'a>(rest: impl Iterator<Item = &'a str>) -> [i32; 12] {
+    let n = signed_ints(rest);
+    let mut pts = [-1i32; 12];
+    for (slot, &x) in pts.iter_mut().zip(&n) {
+        *slot = x;
+    }
+    if n.len() < 12 {
+        pts[n.len().min(11)] = -1;
+    }
+    pts
 }
 
 #[cfg(test)]

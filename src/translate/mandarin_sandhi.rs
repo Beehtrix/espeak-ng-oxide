@@ -92,48 +92,73 @@ fn neutral_level(prevw: &str) -> Option<&'static str> {
     }
 }
 
-fn apply_sandhi(out: &mut [PhonemeCode], slots: &[Slot], voice: &PhonemeData) -> HashSet<usize> {
-    let code_of = |m: &str| voice.lookup_phoneme(m);
-    let set = |out: &mut [PhonemeCode], at: usize, mnemonic: &str| {
-        let code = code_of(mnemonic);
-        if code != 0 {
-            out[at] = tone_code(code);
+fn set_tone(out: &mut [PhonemeCode], at: usize, mnemonic: &str, voice: &PhonemeData) {
+    let code = voice.lookup_phoneme(mnemonic);
+    if code != 0 {
+        out[at] = tone_code(code);
+    }
+}
+
+#[derive(Default)]
+struct SandhiState {
+    prev_at: Option<usize>,
+    prev: String,
+    prevw: String,
+    promoted: bool,
+}
+
+impl SandhiState {
+    fn enter(&mut self, slot: &Slot) {
+        if slot.pause {
+            self.prevw.clear();
         }
-    };
-    let (mut prev_at, mut prev, mut prevw) = (None::<usize>, String::new(), String::new());
-    let mut promoted = false;
+        if slot.new_word {
+            self.prev.clear();
+        }
+    }
+
+    fn slot_tone(&mut self, slot: &Slot, out: &mut [PhonemeCode], voice: &PhonemeData) -> String {
+        if !slot.name.is_empty() {
+            self.promoted = false;
+            return slot.name.clone();
+        }
+        let name = if slot.pause || self.promoted { "55" } else { "11" };
+        self.promoted = name == "55";
+        set_tone(out, slot.tone, name, voice);
+        name.to_string()
+    }
+
+    fn fix_previous(&self, tone: &str, out: &mut [PhonemeCode], voice: &PhonemeData) {
+        let Some(p) = self.prev_at else { return };
+        if self.prevw == "214" {
+            set_tone(out, p, if tone == "214" { "35" } else { "21" }, voice);
+        }
+        if self.prev == "51" && tone == "51" {
+            set_tone(out, p, "53", voice);
+        }
+    }
+
+    fn advance(&mut self, at: usize, tone: String) {
+        self.prev_at = Some(at);
+        self.prev = tone.clone();
+        self.prevw = tone;
+    }
+}
+
+fn apply_sandhi(out: &mut [PhonemeCode], slots: &[Slot], voice: &PhonemeData) -> HashSet<usize> {
+    let mut state = SandhiState::default();
     let mut unstressed = HashSet::new();
     for s in slots {
-        if s.pause {
-            prevw.clear();
-        }
-        if s.new_word {
-            prev.clear();
-        }
-        let tone = if s.name.is_empty() {
-            let name = if s.pause || promoted { "55" } else { "11" };
-            promoted = name == "55";
-            set(out, s.tone, name);
-            name.to_string()
-        } else {
-            promoted = false;
-            s.name.clone()
-        };
-        if let Some(p) = prev_at {
-            if prevw == "214" {
-                set(out, p, if tone == "214" { "35" } else { "21" });
-            }
-            if prev == "51" && tone == "51" {
-                set(out, p, "53");
-            }
-        }
+        state.enter(s);
+        let tone = state.slot_tone(s, out, voice);
+        state.fix_previous(&tone, out, voice);
         if tone == "11" {
             unstressed.insert(s.vowel);
-            if let Some(level) = neutral_level(&prevw) {
-                set(out, s.tone, level);
+            if let Some(level) = neutral_level(&state.prevw) {
+                set_tone(out, s.tone, level, voice);
             }
         }
-        (prev_at, prev, prevw) = (Some(s.tone), tone.clone(), tone);
+        state.advance(s.tone, tone);
     }
     unstressed
 }
