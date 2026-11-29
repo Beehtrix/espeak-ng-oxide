@@ -855,10 +855,9 @@ impl EspeakNg {
     where
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
-        let mut events = self.pending_rate_event(rate);
+        let head = self.pending_rate_event(rate);
         let (mut chunks, raw) = self.synth_markup_chunks(text)?;
-        events.extend(raw.iter().map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)));
-        events.push(terminated_event());
+        let events = final_events(head, raw.iter().map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)));
         let last = chunks.pop().unwrap_or_default();
         for chunk in &chunks {
             if callback(chunk, false, &[]) {
@@ -890,6 +889,7 @@ impl EspeakNg {
         let load = |path: &str| table.borrow_mut().load_file(path, &base).ok().map(|ix| ix as i32);
         let uri_hook = self.uri_callback.as_deref().map(|f| f as &crate::translate::readclause::ssml_tag::UriCallback);
         let mut clauses = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         let mut voices: std::collections::HashMap<String, VoiceParams> = std::collections::HashMap::new();
         for text in texts {
             let doc = translator.translate_ssml_with_hooks(text.as_ref(), settings.clone(), &load, uri_hook)?;
@@ -899,14 +899,18 @@ impl EspeakNg {
                     .filter_map(|c| c.voice_after.as_deref())
                     .filter_map(|id| self.voice_params_for_id(id).map(|p| (id.to_string(), p))),
             );
-            clauses.extend(doc.clause_codes());
+            let mut codes = doc.clause_codes();
+            renumber_marks(&mut codes, |v| doc.mark_name(v).unwrap_or_default().to_string(), &mut names);
+            clauses.extend(codes);
         }
         let icons: Vec<Vec<i16>> = (0..table.borrow().len()).map(|ix| table.borrow().samples(ix).to_vec()).collect();
-        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume));
+        let head = self.pending_rate_event(rate);
+        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
         let (mut chunks, raw) = synth.synthesize_clauses_chunked(&clauses, &phdata, &voices, &icons)?;
-        let mut events = self.pending_rate_event(rate);
-        events.extend(raw.iter().map(|e| marker_event(e, None, 1.0, rate)));
-        events.push(terminated_event());
+        let events = final_events(head, raw.iter().map(|e| {
+            let name = usize::try_from(e.marker.value).ok().and_then(|ix| names.get(ix)).map(String::as_str);
+            marker_event(e, name, 1.0, rate)
+        }));
         let last = chunks.pop().unwrap_or_default();
         if !chunks.iter().any(|chunk| callback(chunk, false, &[])) {
             callback(&last, true, &events);
@@ -922,13 +926,12 @@ impl EspeakNg {
     /// The `SampleRate`, `Word`, `Sentence` and `MsgTerminated` events of markup, with the
     /// word, sentence and mark events as C's `Generate` reports them.
     fn synth_markup_with_events(&self, text: &str, rate: u32) -> Result<(PcmBuffer, u32, Vec<SynthEvent>)> {
-        let mut events = self.pending_rate_event(rate);
+        let head = self.pending_rate_event(rate);
         let (pcm, raw) = self.synth_markup_raw(text)?;
         let raw_len = pcm.len();
         let samples = self.apply_post_fx(pcm);
         let scale = if raw_len == 0 { 1.0 } else { samples.len() as f64 / raw_len as f64 };
-        events.extend(raw.iter().map(|(e, name)| marker_event(e, name.as_deref(), scale, rate)));
-        events.push(terminated_event());
+        let events = final_events(head, raw.iter().map(|(e, name)| marker_event(e, name.as_deref(), scale, rate)));
         Ok((samples, rate, events))
     }
 
@@ -965,10 +968,9 @@ impl EspeakNg {
     /// As [`synth`](Self::synth).
     pub fn synth_markup_clauses(&self, text: &str, trace: Option<PhonemeTrace>) -> Result<MarkupSynthesis> {
         let rate = self.sample_rate();
-        let mut events = self.pending_rate_event(rate);
+        let head = self.pending_rate_event(rate);
         let parts = self.render_markup(text, trace, None)?;
-        events.extend(parts.named.iter().map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)));
-        events.push(terminated_event());
+        let events = final_events(head, parts.named.iter().map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)));
         Ok(MarkupSynthesis { chunks: parts.chunks, events, phoneme_lines: parts.lines, uri_clauses: parts.uri_clauses })
     }
 
@@ -1198,7 +1200,7 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
         let clauses = translator.translate_plain_clauses(text)?;
-        let mut events = self.pending_rate_event(rate);
+        let head = self.pending_rate_event(rate);
         let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
 
         let mut stopped = false;
@@ -1214,8 +1216,7 @@ impl EspeakNg {
             return Ok(rate);
         }
 
-        events.extend(raw.iter().map(|e| marker_event(e, None, 1.0, rate)));
-        events.push(terminated_event());
+        let events = final_events(head, raw.iter().map(|e| marker_event(e, None, 1.0, rate)));
         callback(&tail, true, &events);
         Ok(rate)
     }
@@ -1320,7 +1321,8 @@ impl EspeakNg {
         for text in texts {
             clauses.extend(translator.translate_plain_clauses(text.as_ref())?);
         }
-        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume));
+        let head = self.pending_rate_event(rate);
+        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
         let mut stopped = false;
         let (tail, raw) = {
             let mut sink = |chunk: &[i16], _final: bool| -> bool {
@@ -1330,9 +1332,7 @@ impl EspeakNg {
             synth.synthesize_clauses_streaming_with_events(&clauses, &phdata, &mut sink)?
         };
         if !stopped {
-            let mut events = self.pending_rate_event(rate);
-            events.extend(raw.iter().map(|e| marker_event(e, None, 1.0, rate)));
-            events.push(terminated_event());
+            let events = final_events(head, raw.iter().map(|e| marker_event(e, None, 1.0, rate)));
             callback(&tail, true, &events);
         }
         Ok(rate)
@@ -1351,12 +1351,20 @@ impl EspeakNg {
         }
         let mut stopped = false;
         let mut played: u64 = 0;
+        let mut pending: Vec<SynthEvent> = Vec::new();
         for (ix, text) in texts.iter().enumerate() {
             let last_text = ix + 1 == texts.len();
             self.synth_streaming_with_events(text.as_ref(), |chunk, fin, events| {
-                let shifted: Vec<SynthEvent> = events.iter().map(|e| shift_event(e, played, rate)).collect();
+                let keep = |e: &&SynthEvent| last_text || !matches!(e.kind, EventKind::MsgTerminated);
+                let place = |e: &SynthEvent| match e.kind {
+                    EventKind::MsgTerminated => e.clone(),
+                    _ => shift_event(e, played, rate),
+                };
+                pending.extend(events.iter().filter(keep).map(place));
                 played += chunk.len() as u64;
-                stopped = callback(chunk, fin && last_text, &shifted);
+                let done = fin && last_text;
+                let delivered = if done { std::mem::take(&mut pending) } else { Vec::new() };
+                stopped = callback(chunk, done, &delivered);
                 stopped
             })?;
             if stopped {
@@ -1740,6 +1748,35 @@ fn marker_event(e: &crate::synthesize::cgen::RawEvent, name: Option<&str>, scale
 
 fn sample_rate_event(rate: u32) -> SynthEvent {
     event_at(EventKind::SampleRate(rate), 0, 0, rate)
+}
+
+/// The events of a message's final chunk: the pending `head`, the `markers`, then the one
+/// `MsgTerminated`.
+fn final_events(mut head: Vec<SynthEvent>, markers: impl IntoIterator<Item = SynthEvent>) -> Vec<SynthEvent> {
+    head.extend(markers);
+    head.push(terminated_event());
+    head
+}
+
+/// Give each `<mark>` and `<audio>` of `clauses` a value that indexes `names` across every
+/// document of one stream; a document's own values are offsets into its own name data.
+fn renumber_marks(
+    clauses: &mut [crate::synthesize::cgen::phlist::ClauseCodes],
+    name_of: impl Fn(i32) -> String,
+    names: &mut Vec<String>,
+) {
+    use crate::translate::CodeMarker;
+    clauses
+        .iter_mut()
+        .flat_map(|clause| clause.codes.iter_mut())
+        .filter_map(|code| match &mut code.marker {
+            Some(CodeMarker::Embedded(cmd)) if matches!(cmd.letter, 'M' | 'U') => Some(cmd),
+            _ => None,
+        })
+        .for_each(|cmd| {
+            names.push(name_of(cmd.value));
+            cmd.value = (names.len() - 1) as i32;
+        });
 }
 
 /// C's `espeakEVENT_MSG_TERMINATED` in retrieval mode: every position zero.
