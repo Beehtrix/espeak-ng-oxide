@@ -24,12 +24,12 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
       - name: Build release
-        run: cargo build --release
+        run: cargo build --locked --release
       - name: Library tests
-        run: cargo test --lib
+        run: cargo test --locked --lib
       - name: Fix-branch tests
         run: >
-          cargo test --release
+          cargo test --locked --release
           --test cli_invalid_utf8
           --test cli_data_path
           --test cli_voice_path
@@ -398,9 +398,9 @@ jobs:
       - name: C ABI tests
         run: |
           sudo apt-get install -y pkg-config
-          cargo test --release -p espeak-ng-capi
+          cargo test --locked --release -p espeak-ng-capi
       - name: Switch closing tag tests
-        run: cargo test --release --test switch_closing_tag -- --ignored
+        run: cargo test --locked --release --test switch_closing_tag -- --ignored
         env:
           ESPEAK_NG_DATA: ${{ github.workspace }}/espeak-ng-data
       - name: Golden ratchet
