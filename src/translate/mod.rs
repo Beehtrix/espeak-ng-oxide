@@ -4685,7 +4685,7 @@ fn push_feminine_numerator(
     if fem.is_empty() {
         return false;
     }
-    // Part of the same numeral, as every other tens+units pair is.
+    // No word break between the feminine unit and its tens; whole hundreds end their word first.
     if tens >= 100 && tens.is_multiple_of(100) {
         pronunciation.start_word();
         pronunciation.append_lookup_suffix(&fem);
@@ -9353,8 +9353,8 @@ impl TimeScan<'_> {
         e + 1
     }
 
-    /// A ':' that isn't a valid time (a ratio like "3:2") is a word of its own as well,
-    /// and never breaks the clause.
+    /// A ':' between two numbers that isn't a valid time (a ratio like "3:2") becomes a
+    /// `DigitColon` word spaced from its neighbours, with no clause break.
     fn colon_word_at(&mut self, i: usize) -> Option<usize> {
         let tokens = self.tokens;
         let end = colon_run_end(tokens, i).filter(|_| matches!(tokens[i], Token::Punctuation(':')))?;
@@ -11997,10 +11997,8 @@ impl Translator {
         Ok(out)
     }
 
-    /// Capital-letter indication before a capitalised word (C `option_capitals`):
-    ///   `-k 1` → the `phonCAPITAL` *sound* (short pause + capital phoneme),
-    ///   `-k 2` → the spoken "capital" announcement (dict `_cap`).
-    /// Empty when disabled.
+    /// The codes `-k 1` (`phonCAPITAL` sound) and `-k 2` (the `_cap` word) put before a
+    /// capitalised word; empty for every other setting.  `announce_capital` places them.
     fn capital_codes(&self, loaded: &LoadedData) -> Vec<u8> {
         match self.options.capitals {
             1 => vec![crate::phoneme::PHON_PAUSE_SHORT, crate::phoneme::PHON_CAPITAL],
@@ -12152,9 +12150,8 @@ impl Translator {
     }
 
     /// The post-passes resolve codes against *this* clause's phoneme table, so
-    /// they must skip anything inside a `phonSWITCH` region — those codes
-    /// belong to the switched language's table, and rewriting them with this
-    /// one turned Arabic `H` into `d`.
+    /// they skip anything inside a `phonSWITCH` region: those codes belong to the
+    /// switched language's table.
     fn finish_voice_runs(&self, loaded: &LoadedData, codes: Vec<PhonemeCode>, from_dict: &[bool]) -> Vec<PhonemeCode> {
         let mut out: Vec<PhonemeCode> = Vec::with_capacity(codes.len());
         let mut own: Vec<PhonemeCode> = Vec::new();
@@ -12196,7 +12193,6 @@ impl Translator {
         collapse_repeated_lengthen(own, own_flags);
         apply_voice_replacements(own, phdata, &loaded.replacements);
         own_flags.resize(own.len(), false);
-        // Before the phoneme programs run, as in C's `MakePhonemeList`.
         double_lengthened_consonants(own, own_flags, phdata);
         resolve_virtual_phonemes_in_codes(own, phdata, own_flags, stress_opts.reduce);
         drop_default_tone_of_lost_vowel(own, own_flags, phdata);
@@ -12322,12 +12318,11 @@ struct PreparedClause {
 
 struct BuiltCodes {
     codes: Vec<PhonemeCode>,
-    /// Parallel to `codes`: did this phoneme come from an explicit
-    /// translation (a dictionary entry or a number key) rather than the
-    /// letter-to-sound rules?  Turkish/Bashkir/Tatar suppress vowel reduction
-    /// then (`isTranslationGiven`).
+    /// Parallel to `codes`: did this phoneme come from an explicit translation
+    /// (a dictionary entry or a number key) rather than the letter-to-sound rules?
+    /// Feeds `translation_given`.
     from_dict: Vec<bool>,
-    /// Parallel to `codes` when tracking: the token each code came from.
+    /// Parallel to `codes` when tracking: the index of the token each code came from.
     owners: Vec<usize>,
     /// How many pause codes the word-level `pre_pause` put in front of each token's own
     /// phonemes: they carry no word start (`plist2` points past them).
@@ -12461,7 +12456,7 @@ fn is_word_token(t: &Token) -> bool {
 }
 
 /// Dotted initials are one token here but several words in C
-/// (`a . b . c .`), so the word before `and` is not the first one.
+/// (`a . b . c .`), so `two_words_before` counts them as two.
 fn c_word_count(t: &Token) -> usize {
     match t {
         Token::Word(w) if is_dotted_letters(w.trim_end_matches('.')) => 2,
@@ -12495,7 +12490,7 @@ fn plain_code(code: u8) -> PhonemeCode {
     PhonemeCode { code, ..Default::default() }
 }
 
-/// The one character of a one-character text.
+/// The character of a one-character text, `None` for any other length.
 fn lone_char(text: &str) -> Option<char> {
     let mut it = text.chars();
     it.next().filter(|_| it.next().is_none())
@@ -12532,23 +12527,22 @@ struct CodeBuilder<'a> {
     from_dict: Vec<bool>,
     pre_pauses: std::collections::HashMap<usize, usize>,
     /// `phonSWITCH` entries carry `[phonSWITCH, <lang bytes…>]` rather than
-    /// real phonemes.  Re-translate the word with the target language and
-    /// wrap its codes in switch markers, so `-x` prints `(en)h@l'oU(ru)`
-    /// instead of leaking the raw marker — the same thing `text_to_ipa`
-    /// already does.  Translators are cached per target within the clause.
+    /// real phonemes.  The word is re-translated with the target language and its
+    /// codes wrapped in switch markers (`(en)h@l'oU(ru)`).  Translators are cached
+    /// per target for the one clause this builder covers.
     switch_cache: std::collections::HashMap<String, Translator>,
     char_name_cache: std::collections::HashMap<(String, char), Option<Vec<u8>>>,
     open_switch: Option<String>,
     /// Tokens up to this index belong to the switched word before them (the `://` of `http`).
     taken_by_switched_word: usize,
     stream_tail: Option<letters::StreamTail>,
-    /// Parallel to `codes` when tracking: the token each code came from.
+    /// Token index per code, under construction (see `BuiltCodes::owners`).
     /// Filled one iteration behind — every early return in `step` would
     /// otherwise need its own bookkeeping.
     owners: Vec<usize>,
     owner_now: usize,
-    /// C's `prepause_timeout`: after a `$pause` word, the next two words
-    /// may not pause again.  Reset at each clause.
+    /// C's `prepause_timeout`: counts down once per word, and a `FLAG_PREPAUSE`
+    /// pause arms it so the two words after it cannot pause again.  Reset at each clause.
     prepause_timeout: u8,
     /// C's `option_emphasis`, set by the `F` embedded command.
     option_emphasis: i32,
@@ -12637,10 +12631,8 @@ impl<'a> CodeBuilder<'a> {
         }
         self.close_switch_before(token_ix);
         self.emit(token_ix);
-        // Positions added during this iteration inherit the entry's flag.
-        // C's `SFLAG_DICTIONARY`: the *pronunciation* came from the list,
-        // not merely some flags — a flags-only `$` entry still leaves the
-        // rules to pronounce the word.
+        // C's `SFLAG_DICTIONARY`: set only when the list supplied the pronunciation,
+        // not for a flags-only `$` entry.
         self.from_dict.resize(self.codes.len(), entry.found_in_list);
     }
 
@@ -12687,21 +12679,14 @@ impl<'a> CodeBuilder<'a> {
 
     fn switched_codes(&mut self, token_ix: usize, target: &str, word: &str) -> Switched {
         let tokens = &self.clause.tokens;
-        // A `_<char>` key is a character *name* to look up, not
-        // text to translate (`_@` tokenises as two symbols).
-        // A one-letter word is spelled, not read: C marks it
-        // `FLAG_TRANSLATOR2` and says the letter's name.
-        // A Latin letter handed to English (C's default-Latin switch)
-        // or a lone digit handed over by `_0lang` is named, so it gets
-        // no word break of a number; a word of another script goes to its language's
-        // own reading, rules or list.
+        // A `_<char>` key is a character name to look up, not text to translate.
+        // A one-letter Latin word (C's default-Latin switch) or a lone digit
+        // (`_0lang`) is named like a spelled letter; other scripts take the language's reading.
         let char_name = word.strip_prefix('_').and_then(lone_char).or_else(|| {
             lone_char(word)
                 .filter(|c| c.is_ascii_digit() || (c.is_alphabetic() && (*c as u32) <= 0x241))
                 .and_then(|c| c.to_lowercase().next())
         });
-        // `translate_to_codes_inner` with switching disabled: a
-        // switched word may not switch again.
         let cased_word = match &tokens[token_ix] {
             Token::Word(w) if w.to_lowercase() == word => w.as_str(),
             _ => word,
@@ -12729,6 +12714,7 @@ impl<'a> CodeBuilder<'a> {
                     .clone()
                     .map(|ph| named_codes(tr, &ph))
             }),
+            // Switching is off here: a switched word may not switch again.
             None => self
                 .switch_cache
                 .get(target)
@@ -12823,12 +12809,8 @@ impl<'a> CodeBuilder<'a> {
             // the synthesizer can change rate/pitch/amplitude *from here*
             // instead of for the whole utterance.
             Token::Embedded(cmd) => self.emit_embedded(*cmd),
-            // Inline phonemes (`[[…]]`) carry pre-parsed phoneme codes and
-            // spoken symbols (`&`→"and", `%`→"percent") carry name phonemes
-            // in their entry (kind `Word`); emit them like any other word so
-            // the `-x` / synthesis path renders them (parity with the
-            // `text_to_ipa` / `--ipa` path).  Non-spoken punctuation has an
-            // empty entry, so emitting it is a harmless no-op.
+            // Inline phonemes and spoken symbols (`&`, `%`) carry their phonemes in the
+            // entry, so they emit like any word; unspoken punctuation has an empty entry.
             Token::Word(_)
             | Token::Number(_)
             | Token::Spelled { .. }
@@ -12881,23 +12863,16 @@ impl<'a> CodeBuilder<'a> {
         }
     }
 
-    /// A bracket or quote is not spoken but does pause:
-    /// `langopts.param[LOPT_BRACKET_PAUSE]` is 4, and C's
-    /// pre-pause loop spends that as two `phonPAUSE`
-    /// (`en "a ( b"` → `a#_:_: b'i:`).  The announced-bracket
-    /// variant (`--punct`) is 2, i.e. one pause.  C builds the
-    /// pause as the *next* word's pre-pause, so a bracket with
-    /// no word after it in the clause — `(hello)` — pauses
-    /// only on the opening one.
+    /// A bracket or quote is not spoken but does pause (`en "a ( b"` → `a#_:_: b'i:`),
+    /// by `LOPT_BRACKET_PAUSE`, or `LOPT_BRACKET_PAUSE_ANNOUNCED` for the announced form.
+    /// C builds the pause as the *next* word's pre-pause, so a bracket with no word
+    /// after it in the clause — `(hello)` — pauses only on the opening one.
     fn pauses_at_bracket(&self, token_ix: usize, c: char) -> bool {
         let clause = self.clause;
         let tokens = &clause.tokens;
         let word_follows = self.spoken_after[token_ix];
-        // An apostrophe's pause is C's `pre_pause_add`, which
-        // `words[0].pre_pause = 0` discards at the start of a
-        // clause ("don't add extra pause at beginning of
-        // clause") — so `'hello` has no pause while the curly
-        // `‘hello`, a real bracket, keeps its own.
+        // C's `words[0].pre_pause = 0` discards an apostrophe's `pre_pause_add` at clause
+        // start, so `'hello` has no pause while the curly `‘hello`, a real bracket, keeps its own.
         let clause_initial_quote = c == '\''
             && (!self.spoken_before_clause[token_ix] || plural_possessive_quote(tokens, token_ix));
         let spoken_before = self.spoken_before_clause[token_ix];
@@ -12912,14 +12887,9 @@ impl<'a> CodeBuilder<'a> {
     fn bracket_pause(&mut self, token_ix: usize, c: char) {
         let clause = self.clause;
         let tokens = &clause.tokens;
-        // The pause joins the run of phonemes that is already
-        // open, so take back the word boundary the separator
-        // before the bracket pushed and put it back after.
-        // Markers (a closing language switch) can sit after
-        // that boundary, so look past them, and a switched
-        // word contributes one of its own on top of the
-        // separator's — take every trailing boundary and put
-        // a single one back after the pause.
+        // The pause joins the open run of phonemes: take back every trailing boundary
+        // (markers and a switched word's own boundary can follow the separator's) and
+        // put a single one back after the pause.
         let mut closed = false;
         while let Some(i) = self
             .codes
@@ -12934,7 +12904,6 @@ impl<'a> CodeBuilder<'a> {
             closed = true;
         }
         let (plain, announced) = self.tr.options.bracket_pause;
-        // The pre-pause loop in C spends 2 per `phonPAUSE`.
         let tight_after_bracket = token_ix
             .checked_sub(1)
             .is_some_and(|k| matches!(&tokens[k], Token::Punctuation(p) if is_bracket(*p)));
@@ -12972,11 +12941,8 @@ impl<'a> CodeBuilder<'a> {
         self.from_dict.resize(self.codes.len(), false);
     }
 
-    /// C flags the start of every word in the phoneme list.  A
-    /// spoken symbol standing tight between two words —
-    /// "cat.Dog" → "cat dot dog", "3.14" → "drei punkt vierzehn"
-    /// — has no `Space` token on either side, so without this the
-    /// three words ran together (`k'atd'0td'0g`).
+    /// Marks the start of a word in the phoneme list, as C does for every word, including
+    /// a spoken symbol with no `Space` token on either side ("cat.Dog" → "cat dot dog").
     fn separate_word(&mut self, token_ix: usize) {
         let clause = self.clause;
         let (tokens, entry) = (&clause.tokens, &clause.entries[token_ix]);
@@ -12986,12 +12952,9 @@ impl<'a> CodeBuilder<'a> {
             token_ix.checked_sub(1).map(|k| &tokens[k]),
             Some(Token::WordJoin)
         );
-        // Does the open run end in phonemes this word should be
-        // separated from?  A run of nothing but pauses doesn't count:
-        // that is a bracket's pre-pause, which belongs to the word
-        // after it as it does in C's phoneme list (`(hello)` is
-        // `_:_:h@l'oU`, one token).  A word whose own reading merely
-        // *ends* in a pause still does (`=` is `_:'i:kw@Lz_:`).
+        // A run of nothing but pauses is a bracket's pre-pause, which belongs to the word
+        // after it (`(hello)` is `_:_:h@l'oU`); a word whose own reading merely *ends* in
+        // a pause still needs the break (`=` is `_:'i:kw@Lz_:`).
         let runs_on = self
             .codes
             .iter()
@@ -13015,12 +12978,9 @@ impl<'a> CodeBuilder<'a> {
     }
 
     /// `-k`: capital indication before a capitalised word.
-    ///   1 → the `phonCAPITAL` sound, which belongs to the
-    ///       *word* (C puts it at the head of its phoneme list,
-    ///       hence `_#X1h@l'oU` with no gap), repeated for an
-    ///       all-caps multi-letter word (C: FLAG_ALL_UPPER +
-    ///       IsAlpha(word[1]));
-    ///   2 → the spoken announcement, a word of its own;
+    ///   1 → the `phonCAPITAL` sound, part of the word (no gap: `_#X1h@l'oU`),
+    ///       repeated for an all-caps multi-letter word (`FLAG_ALL_UPPER`);
+    ///   2 → the spoken announcement, separated from the word;
     ///   ≥3 → raise the pitch for this word by that many Hz
     ///       (3 means C's default 20), restored afterwards.
     ///
@@ -13231,11 +13191,8 @@ impl<'a> CodeBuilder<'a> {
             pause_opens_clause || (opened_by_bracket && only_pauses_since_clause_start(&self.codes));
         let leading_breaks = plain.iter().take_while(|&&b| b == crate::phoneme::PHON_END_WORD).count();
         for &b in &plain[if after_clause_start_pauses { leading_breaks } else { 0 }..] {
-            // `phonX1` is a marker, not a sound: C reads it as
-            // "double the next word's initial consonant"
-            // (`FLAG_DOUBLING`) and does *not* put it in the phoneme
-            // list.  Emitting it printed a stray `_X1` (Finnish
-            // `k'aikIlle_X1`) and spoke it.
+            // `PHON_X1` marks `FLAG_DOUBLING` of the next word's initial consonant;
+            // C keeps it out of the phoneme list.
             if b != 0 && b != crate::phoneme::PHON_X1 {
                 self.codes.push(plain_code(b));
             }
@@ -14643,10 +14600,6 @@ fn apply_list_editing_instructions(
         let prev = n.checked_sub(1).map(|k| codes[real[k]].code).unwrap_or(0);
         let next = real.get(n + 1).map(|&k| codes[k].code).unwrap_or(0);
         let next2 = real.get(n + 2).map(|&k| codes[k].code).unwrap_or(0);
-        // A boundary *or* an `END_WORD` between this phoneme and the next means
-        // the next one starts a word, so `nextPhW` must not see through it.
-        // (Composed numbers join their parts with `END_WORD` alone, and without
-        // this "1km" assimilated across the join: `w'0N k'Il@m,i:t3`.)
         let next_wordstart = real.get(n + 1).is_some_and(|&k| {
             codes[i + 1..k]
                 .iter()
@@ -14892,9 +14845,7 @@ fn resolve_virtual_phonemes_in_codes(
 /// Index of every code that is a real sound (not a boundary).
 /// The length mark is *not* one: C turns a `phonLENGTHEN` into an
 /// `SFLAG_LENGTHEN` flag on the phoneme before it and never puts it in the
-/// list, so a program's `nextPh`/`next2Ph` looks straight past it.  Keeping
-/// it visible made Turkish `teşekkür` read `teSEk:'YR` — the `e` before
-/// `k:` saw "two non-vowels" where C sees the vowel after it.
+/// list, so a program's `nextPh`/`next2Ph` looks straight past it.
 fn real_sound_positions(codes: &[PhonemeCode], phdata: &PhonemeData) -> Vec<usize> {
     codes
         .iter()
@@ -14912,16 +14863,14 @@ fn real_sound_positions(codes: &[PhonemeCode], phdata: &PhonemeData) -> Vec<usiz
 
 /// A clause boundary is a *pause phoneme* in C's list, so a neighbour on
 /// the other side of one is not visible as a sound: `es "a , b"` is the
-/// stop `b'e`, not the post-vocalic fricative `B'e` the port read by
-/// looking past the comma.
+/// stop `b'e`, not the post-vocalic fricative `B'e`.
 fn clause_break(codes: &[PhonemeCode], a: usize, b: usize) -> bool {
     codes[a + 1..b].iter().any(|c| c.is_boundary && c.code == 0)
 }
 
 /// A boundary *or* an `END_WORD` between two codes means the later one
-/// starts a word, so `nextPhW` must not see through it.
-/// (Composed numbers join their parts with `END_WORD` alone, and without
-/// this "1km" assimilated across the join: `w'0N k'Il@m,i:t3`.)
+/// starts a word, so `nextPhW` must not see through it.  Composed numbers join
+/// their parts with `END_WORD` alone.
 fn crosses_word(codes: &[PhonemeCode], a: usize, b: usize) -> bool {
     codes[a + 1..b]
         .iter()
