@@ -405,7 +405,7 @@ espeak-ng-data-dict-yue = { version = "0.2.0", path = "data-crates/espeak-ng-dat
 # Dev / benchmark dependencies
 # ---------------------------------------------------------------------------
 [dev-dependencies]
-criterion = { version = "0.5", features = ["html_reports"] }
+criterion = { version = "0.8", features = ["html_reports"] }
 
 # ---------------------------------------------------------------------------
 # Benchmarks
