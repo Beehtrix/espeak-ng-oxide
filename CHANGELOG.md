@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: `phoneme::table::compile_phontab` returns `Result<Vec<u8>>`.**
+  More than 255 tables, or more than 255 phonemes in one table, is
+  `InvalidData`, because the file stores each count in one byte.
+- **Breaking: `soundicon::split_pieces` no longer loads SSML `<audio>`.** The
+  parameters are unchanged. With `markup`, every tag and any fallback content
+  stay in the text, and the clause reader loads the clip and the generator plays
+  it. A caller that expects `Piece::Icon` for `<audio>` receives `Piece::Text`.
 - **Breaking: `SynthEvent` and `EventKind` carry the fields of C's
   `espeak_EVENT`.** The values follow espeak-ng's own event transcripts:
   - `SynthEvent.text_position` is `u32` and counts characters from 1 (it was a
