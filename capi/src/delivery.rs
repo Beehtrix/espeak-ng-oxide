@@ -10,7 +10,10 @@ use espeak_ng::engine::EventKind;
 
 use crate::blocks::{Block, Ev};
 use crate::state::CANCEL;
-use crate::types::*;
+use crate::types::{
+    CFile, EspeakEvent, EventId, PhonemeCallback, SynthCallback, EVENT_END, EVENT_LIST_TERMINATED, EVENT_MARK,
+    EVENT_MSG_TERMINATED, EVENT_PHONEME, EVENT_PLAY, EVENT_SAMPLERATE, EVENT_SENTENCE, EVENT_WORD,
+};
 
 pub struct Target {
     pub callback: SynthCallback,

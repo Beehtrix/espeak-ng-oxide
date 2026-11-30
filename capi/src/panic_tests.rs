@@ -8,9 +8,12 @@
 use std::ffi::{c_int, c_uint, c_void, CString};
 use std::sync::Mutex;
 
-use crate::api::*;
+use crate::api::{
+    espeak_Initialize, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName, espeak_Synth,
+    espeak_Terminate,
+};
 use crate::state::fault;
-use crate::types::*;
+use crate::types::{EspeakEvent, AUDIO_OUTPUT_SYNCHRONOUS, CHARS_UTF8, EE_INTERNAL_ERROR, EE_OK};
 
 /// The library state is process-global, so the tests take turns.
 static TURN: Mutex<()> = Mutex::new(());

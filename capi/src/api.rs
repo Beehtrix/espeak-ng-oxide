@@ -11,10 +11,15 @@ use std::sync::OnceLock;
 use crate::ops::{self, Job};
 use crate::delivery::{deliver, Flow, Target, Trace};
 use crate::phonemes;
-use crate::ptr::*;
+use crate::ptr::{c_string, raw_bytes, read_ptr, text_arg, voice_criteria, wide_list, write_out, write_ptr};
 use crate::settings::Settings;
 use crate::state::{self, with_state, PhonemeRun, State, CANCEL};
-use crate::types::*;
+use crate::types::{
+    CFile, EspeakVoice, PhonemeCallback, SynthCallback, UriCallback, WChar, AUDIO_OUTPUT_RETRIEVAL,
+    AUDIO_OUTPUT_SYNCHRONOUS, EE_INTERNAL_ERROR, EE_NOT_FOUND, EE_OK, ENOUTPUT_MODE_SPEAK_AUDIO,
+    ENOUTPUT_MODE_SYNCHRONOUS, ENS_AUDIO_ERROR, ENS_NOT_INITIALIZED, ENS_NOT_SUPPORTED, ENS_OK,
+    ENS_UNKNOWN_TEXT_ENCODING, ENS_VOICE_NOT_FOUND, N_SPEECH_PARAM, PARAM_DEFAULTS, POS_CHARACTER_VALUE, SSML,
+};
 use crate::voicetab::VoiceTable;
 
 fn guard<T>(default: T, f: impl FnOnce() -> T) -> T {
