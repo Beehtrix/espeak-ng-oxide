@@ -80,10 +80,10 @@ class Sampling(unittest.TestCase):
     def test_small_corpus_is_taken_whole(self):
         self.assertEqual(w.sample_rows(["a", "b"], 5), ["a", "b"])
 
-    def test_sample_is_evenly_spaced_and_deterministic(self):
+    def test_sample_is_picked_by_evenly_spaced_position(self):
         lines = [str(i) for i in range(100)]
         self.assertEqual(w.sample_rows(lines, 4), ["0", "25", "50", "75"])
-        self.assertEqual(w.sample_rows(lines, 4), w.sample_rows(lines, 4))
+        self.assertEqual(w.sample_rows(lines[:10], 4), ["0", "2", "5", "7"])
 
     def test_every_corpus_has_a_baseline_with_the_sampled_rows(self):
         for lang in w.langs():
