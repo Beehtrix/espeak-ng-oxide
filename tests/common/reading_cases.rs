@@ -4,12 +4,14 @@ use std::path::Path;
 
 use espeak_ng::{EspeakNg, EventKind};
 
-#[path = "c_cli.rs"]
-pub mod c_cli;
+#[path = "c_text.rs"]
+pub mod c_text;
 #[path = "fnv.rs"]
 mod fnv;
+#[path = "wav.rs"]
+mod wav;
 
-use c_cli::{pcm, text};
+use c_text::text;
 use fnv::fnv1a;
 
 /// (voice, input, `-x`, `--ipa`)
@@ -28,7 +30,7 @@ pub fn assert_text(cases: &[TextCase]) {
 
 pub fn assert_wav(cases: &[WavCase]) {
     for &(voice, input, len, hash) in cases {
-        let got = pcm(&["-v", voice], input);
+        let got = wav::wav_samples(&["-v", voice], &["--", input]);
         assert_eq!((got.len(), fnv1a(&got)), (len, hash), "{voice} wav {input:?}");
     }
 }

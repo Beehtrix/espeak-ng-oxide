@@ -4,12 +4,14 @@ use std::path::Path;
 
 use espeak_ng::{EspeakNg, EventKind};
 
-#[path = "c_cli.rs"]
-mod c_cli;
+#[path = "c_text.rs"]
+mod c_text;
 #[path = "fnv.rs"]
 mod fnv;
+#[path = "wav.rs"]
+mod wav;
 
-use c_cli::{pcm, text};
+use c_text::text;
 use fnv::fnv1a;
 
 /// The C result of each field; `None` leaves the field unchecked.
@@ -27,7 +29,7 @@ pub struct Expected<'a> {
 pub fn differing_fields(args: &[&str], voice: &str, input: &str, want: &Expected<'_>) -> Vec<&'static str> {
     let quiet = |flag| text(&[args, &["-q", flag]].concat(), input);
     let audio = || {
-        let bytes = pcm(args, input);
+        let bytes = wav::wav_samples(args, &["--", input]);
         (bytes.len(), fnv1a(&bytes))
     };
     let checks = [

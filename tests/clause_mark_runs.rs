@@ -9,7 +9,7 @@
 #[path = "common/reading_cases.rs"]
 mod reading_cases;
 
-use reading_cases::{assert_events, assert_text, assert_wav, c_cli, EventCase, TextCase, WavCase};
+use reading_cases::{assert_events, assert_text, assert_wav, c_text, EventCase, TextCase, WavCase};
 
 const TEXT_CASES: &[TextCase] = &[
     ("en", "! ! ! ! !", "_:'Ekskl@m,eIS@n_: _:'Ekskl@m,eIS@n_: _:'Ekskl@m,eIS@n_: _:'Ekskl@m,eIS@n_: _:'Ekskl@m,eIS@n_:", "ˈɛkskləmˌeɪʃən ˈɛkskləmˌeɪʃən ˈɛkskləmˌeɪʃən ˈɛkskləmˌeɪʃən ˈɛkskləmˌeɪʃən"),
@@ -98,7 +98,7 @@ const EVENT_CASES: &[EventCase] = &[
 /// C announces `_` through `--punct` before `TranslateClause` turns it into a blank.
 #[test]
 fn announced_underscore_matches_c() {
-    let run = |voice: &str, punct: &str, input: &str| c_cli::text(&["-v", voice, "-q", "-x", punct], input);
+    let run = |voice: &str, punct: &str, input: &str| c_text::text(&["-v", voice, "-q", "-x", punct], input);
     assert_eq!(run("en", "--punct=_", "a _ b"), "a# 'Vnd3sk,o@ b'i:");
     assert_eq!(run("ru", "--punct", "я _ _ б"), "'ja pV#ttS;'8rk;ivV#n;ijI pV#ttS;'8rk;ivV#n;ijI b'E");
 }
