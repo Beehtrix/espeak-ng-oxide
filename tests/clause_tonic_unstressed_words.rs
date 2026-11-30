@@ -1,20 +1,11 @@
 // A clause made only of unstressed words puts its tonic on the last word.
 // Expected mnemonics are from C espeak-ng master.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/bundled.rs"]
+mod bundled;
 
 fn mnemonics(lang: &str, text: &str) -> Option<String> {
-    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
-    if !Path::new(data).join("en_dict").exists() {
-        return None;
-    }
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(["-q", "-x", "-v", lang, "--", text])
-        .env("ESPEAK_DATA_PATH", data)
-        .output()
-        .ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|"))
+    bundled::mnemonics("en", lang, text, "|")
 }
 
 #[test]

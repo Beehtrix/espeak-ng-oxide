@@ -2,20 +2,11 @@
 // final `n` that carries a tone digit (`xun4`, `quan2`): a post-context digit
 // matches when no digit follows. Expected mnemonics are from C espeak-ng master.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/bundled.rs"]
+mod bundled;
 
 fn mnemonics(lang: &str, text: &str) -> Option<String> {
-    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
-    if !Path::new(data).join("cmn_dict").exists() {
-        return None;
-    }
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(["-q", "-x", "-v", lang, "--", text])
-        .env("ESPEAK_DATA_PATH", data)
-        .output()
-        .ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().replace('\n', "/"))
+    bundled::mnemonics("cmn", lang, text, "/")
 }
 
 #[test]
