@@ -176,148 +176,26 @@ pub fn lookup_dict2_follow(
         let no_phonemes = (word_info & 0x80) != 0;
 
         // advance past the word bytes
-        let mut p = pos + 2 + actual_len;
+        let p = pos + 2 + actual_len;
 
         // phoneme string (null-terminated), absent if no_phonemes
-        let phonemes: Vec<u8>;
-        if no_phonemes {
-            phonemes = Vec::new();
-        } else {
-            let ph_start = p;
-            while p < entry_end && data[p] != 0 { p += 1; }
-            phonemes = data[ph_start..p].to_vec();
-            if p < entry_end { p += 1; } // skip null
-        }
+        let (phonemes, flags_start) = read_phonemes(data, p, entry_end, no_phonemes);
+        let decoded = decode_flag_bytes(data, flags_start, entry_end, ctx, follow);
 
-        // ── Decode flag bytes ───────────────────────────────────────────────
-        let mut flags1 = DictFlags1::default();
-        let mut flags2 = DictFlags2::default();
-        let mut skipwords: usize = 0;
-        let mut condition_failed = false;
-
-        while p < entry_end {
-            let flag = data[p];
-            p += 1;
-
-            if flag >= 100 {
-                // Conditional rule
-                if flag >= 132 {
-                    // fail if this condition IS set
-                    if ctx.dict_condition & 1u32.wrapping_shl(u32::from(flag - 132)) != 0 {
-                        condition_failed = true;
-                    }
-                } else {
-                    // allow only if this condition IS set
-                    if ctx.dict_condition & (1 << (flag - 100)) == 0 {
-                        condition_failed = true;
-                    }
-                }
-            } else if flag > 80 {
-                // Multi-word match: flag = 81..90 means skip (flag-80) words.
-                // The remaining bytes in this entry are the following words' text.
-                skipwords = (flag - 80) as usize;
-                let covered = (1u64 << (skipwords + 1)) - 1;
-                if u64::from(ctx.emphasized_words) & covered != 0 {
-                    condition_failed = true;
-                }
-                if !follow.starts_with(&data[p..entry_end]) {
-                    condition_failed = true;
-                }
-                p = entry_end;
-            } else if flag > 64 {
-                // Stressed syllable: put in bits 0-3 of flags1
-                flags1.0 = (flags1.0 & !0xf) | (flag & 0xf) as u32;
-                // If bits 2-3 are both set → FLAG_STRESS_END
-                if (flag & 0xc) == 0xc {
-                    flags1.set(super::FLAG_STRESS_END);
-                }
-            } else if flag >= 32 {
-                // C's `1L << 32` for flag 64 is truncated away in the 32-bit flag word.
-                flags2.set(1u32.checked_shl(u32::from(flag - 32)).unwrap_or(0));
-            } else {
-                flags1.set(1u32 << flag);
-            }
-        }
-
-        if condition_failed {
-            pos = entry_end;
-            continue;
-        }
-
-        // ── Apply entry-level guards (mirrors the if/continue block in C) ──
-        let end_flags = ctx.end_flags;
-        let has_suffix = (end_flags & super::FLAG_SUFX) != 0;
-
-        if !has_suffix && flags2.stem_only() {
-            // FLAG_STEM: must have a suffix
-            pos = entry_end;
-            continue;
-        }
-        if (end_flags & super::SUFX_P != 0) && (flags2.only_form() || flags2.only_s_form()) {
-            // $only or $onlys: don't match if prefix removed
-            pos = entry_end;
-            continue;
-        }
-        if has_suffix {
-            if flags2.only_form() {
-                pos = entry_end;
-                continue;
-            }
-            if flags2.only_s_form() && (end_flags & super::FLAG_SUFX_S == 0) {
-                pos = entry_end;
-                continue;
-            }
-        }
-        if flags2.is_capital() && (ctx.word_flags & super::FLAG_FIRST_UPPER == 0) {
-            pos = entry_end;
-            continue;
-        }
-        if flags2.is_allcaps() && (ctx.word_flags & super::FLAG_ALL_UPPER == 0) {
-            pos = entry_end;
-            continue;
-        }
-        if flags1.contains(super::FLAG_NEEDS_DOT) && (ctx.word_flags & super::FLAG_HAS_DOT == 0) {
-            pos = entry_end;
-            continue;
-        }
-        if flags2.contains(DictFlags2::ATEND) && !ctx.at_clause_end && !ctx.lookup_symbol {
-            pos = entry_end;
-            continue;
-        }
-        if flags2.contains(DictFlags2::ATSTART) && !ctx.is_first_word {
-            pos = entry_end;
-            continue;
-        }
-        if flags2.contains(DictFlags2::SENTENCE)
-            && (ctx.clause_terminator & CLAUSE_TYPE_SENTENCE == 0)
+        if decoded.condition_failed
+            || entry_rejected(&decoded.flags1, &decoded.flags2, ctx)
         {
             pos = entry_end;
             continue;
         }
-        if flags2.is_verb()
-            && !ctx.expect_verb && !(ctx.expect_verb_s && (end_flags & super::FLAG_SUFX_S != 0)) {
-                pos = entry_end;
-                continue;
-            }
-        if flags2.is_past() && !ctx.expect_past {
-            pos = entry_end;
-            continue;
-        }
-        if flags2.is_noun() && (!ctx.expect_noun || (end_flags & super::SUFX_V != 0)) {
-            pos = entry_end;
-            continue;
-        }
-        // FLAG_ALT2_TRANS check is language-specific (lang=hu); skip for now.
 
-        // ── Build flags1 return value ───────────────────────────────────────
+        let mut flags1 = decoded.flags1;
         flags1.set(super::FLAG_FOUND_ATTRIBUTES);
 
         if !phonemes.is_empty() {
             flags1.set(super::FLAG_FOUND);
         }
 
-        // textmode flag inversion (if langopts.textmode, the meaning of FLAG_TEXTMODE
-        // in the entry is reversed).
         if ctx.textmode_lang {
             flags1.0 ^= super::FLAG_TEXTMODE;
         }
@@ -325,12 +203,139 @@ pub fn lookup_dict2_follow(
         return Some(LookupResult {
             phonemes,
             flags1,
-            flags2,
-            skipwords,
+            flags2: decoded.flags2,
+            skipwords: decoded.skipwords,
         });
     }
 
     None
+}
+
+fn read_phonemes(data: &[u8], start: usize, entry_end: usize, no_phonemes: bool) -> (Vec<u8>, usize) {
+    if no_phonemes {
+        return (Vec::new(), start);
+    }
+    let mut p = start;
+    while p < entry_end && data[p] != 0 { p += 1; }
+    let phonemes = data[start..p].to_vec();
+    if p < entry_end { p += 1; }
+    (phonemes, p)
+}
+
+struct DecodedFlags {
+    flags1: DictFlags1,
+    flags2: DictFlags2,
+    skipwords: usize,
+    condition_failed: bool,
+}
+
+fn decode_flag_bytes(
+    data: &[u8],
+    start: usize,
+    entry_end: usize,
+    ctx: &LookupCtx,
+    follow: &[u8],
+) -> DecodedFlags {
+    let mut decoded = DecodedFlags {
+        flags1: DictFlags1::default(),
+        flags2: DictFlags2::default(),
+        skipwords: 0,
+        condition_failed: false,
+    };
+    let mut p = start;
+    while p < entry_end {
+        let flag = data[p];
+        p += 1;
+        if flag > 80 && flag < 100 {
+            p = apply_multi_word_flag(&mut decoded, flag, &data[p..entry_end], ctx, follow, entry_end);
+        } else {
+            apply_flag(&mut decoded, flag, ctx);
+        }
+    }
+    decoded
+}
+
+fn apply_multi_word_flag(
+    decoded: &mut DecodedFlags,
+    flag: u8,
+    following_words: &[u8],
+    ctx: &LookupCtx,
+    follow: &[u8],
+    entry_end: usize,
+) -> usize {
+    decoded.skipwords = (flag - 80) as usize;
+    let covered = (1u64 << (decoded.skipwords + 1)) - 1;
+    if u64::from(ctx.emphasized_words) & covered != 0 {
+        decoded.condition_failed = true;
+    }
+    if !follow.starts_with(following_words) {
+        decoded.condition_failed = true;
+    }
+    entry_end
+}
+
+fn apply_flag(decoded: &mut DecodedFlags, flag: u8, ctx: &LookupCtx) {
+    if flag >= 132 {
+        if ctx.dict_condition & 1u32.wrapping_shl(u32::from(flag - 132)) != 0 {
+            decoded.condition_failed = true;
+        }
+    } else if flag >= 100 {
+        if ctx.dict_condition & (1 << (flag - 100)) == 0 {
+            decoded.condition_failed = true;
+        }
+    } else if flag > 64 {
+        decoded.flags1.0 = (decoded.flags1.0 & !0xf) | (flag & 0xf) as u32;
+        if (flag & 0xc) == 0xc {
+            decoded.flags1.set(super::FLAG_STRESS_END);
+        }
+    } else if flag >= 32 {
+        // C's `1L << 32` for flag 64 is truncated away in the 32-bit flag word.
+        decoded.flags2.set(1u32.checked_shl(u32::from(flag - 32)).unwrap_or(0));
+    } else {
+        decoded.flags1.set(1u32 << flag);
+    }
+}
+
+fn entry_rejected(flags1: &DictFlags1, flags2: &DictFlags2, ctx: &LookupCtx) -> bool {
+    rejected_by_affix(flags2, ctx.end_flags)
+        || rejected_by_word_shape(flags1, flags2, ctx)
+        || rejected_by_position(flags2, ctx)
+        || rejected_by_grammar(flags2, ctx)
+}
+
+fn rejected_by_affix(flags2: &DictFlags2, end_flags: u32) -> bool {
+    let has_suffix = (end_flags & super::FLAG_SUFX) != 0;
+    if !has_suffix && flags2.stem_only() {
+        return true;
+    }
+    if (end_flags & super::SUFX_P != 0) && (flags2.only_form() || flags2.only_s_form()) {
+        return true;
+    }
+    has_suffix
+        && (flags2.only_form()
+            || (flags2.only_s_form() && (end_flags & super::FLAG_SUFX_S == 0)))
+}
+
+fn rejected_by_word_shape(flags1: &DictFlags1, flags2: &DictFlags2, ctx: &LookupCtx) -> bool {
+    (flags2.is_capital() && (ctx.word_flags & super::FLAG_FIRST_UPPER == 0))
+        || (flags2.is_allcaps() && (ctx.word_flags & super::FLAG_ALL_UPPER == 0))
+        || (flags1.contains(super::FLAG_NEEDS_DOT) && (ctx.word_flags & super::FLAG_HAS_DOT == 0))
+}
+
+fn rejected_by_position(flags2: &DictFlags2, ctx: &LookupCtx) -> bool {
+    (flags2.contains(DictFlags2::ATEND) && !ctx.at_clause_end && !ctx.lookup_symbol)
+        || (flags2.contains(DictFlags2::ATSTART) && !ctx.is_first_word)
+        || (flags2.contains(DictFlags2::SENTENCE)
+            && (ctx.clause_terminator & CLAUSE_TYPE_SENTENCE == 0))
+}
+
+fn rejected_by_grammar(flags2: &DictFlags2, ctx: &LookupCtx) -> bool {
+    let end_flags = ctx.end_flags;
+    (flags2.is_verb()
+        && !ctx.expect_verb
+        && !(ctx.expect_verb_s && (end_flags & super::FLAG_SUFX_S != 0)))
+        || (flags2.is_past() && !ctx.expect_past)
+        || (flags2.is_noun() && (!ctx.expect_noun || (end_flags & super::SUFX_V != 0)))
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
