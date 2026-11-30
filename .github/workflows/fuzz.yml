@@ -53,6 +53,7 @@ jobs:
           esac
           case "$seconds" in
             '' | *[!0-9]*) echo "seconds must be a number: $seconds" >&2; exit 1 ;;
+            *) ;;
           esac
           if [ "$seconds" -lt 1 ] || [ "$seconds" -gt 1500 ]; then
             echo "seconds must be 1-1500: $seconds" >&2
