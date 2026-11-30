@@ -514,7 +514,9 @@ pub fn match_rule(
                         };
                         r_pos += 1;
                         if cond_num >= 32 {
-                            if dict_condition & 1u32.wrapping_shl(u32::from(cond_num - 32)) != 0 { failed = 1; }
+                            // C tests a 64-bit `long` against its sign-extended `int` condition word.
+                            let negated = 1i64.wrapping_shl(u32::from(cond_num - 32));
+                            if i64::from(dict_condition as i32) & negated != 0 { failed = 1; }
                         } else {
                             if dict_condition & (1 << cond_num) == 0 { failed = 1; }
                         }

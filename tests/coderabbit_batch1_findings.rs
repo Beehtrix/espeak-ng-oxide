@@ -4,13 +4,16 @@
 use std::path::PathBuf;
 
 use espeak_ng::dictionary::lookup::{lookup, LookupCtx};
-use espeak_ng::dictionary::rules::translate_rules;
+use espeak_ng::dictionary::rules::{
+    clear_uncovered_brackets, trace_begin, trace_take, trace_word, translate_rules,
+    while_spelling_characters, without_bracket_recording, word_hit_uncovered_bracket, TraceEvent,
+};
 use espeak_ng::dictionary::{
     hash_word, transpose_alphabet, Dictionary, TransposeConfig, N_HASH_DICT, RULE_CONDITION,
     RULE_GROUP_START, RULE_PHONEMES,
 };
 use espeak_ng::phoneme::table::compile_phontab;
-use espeak_ng::phoneme::{PhonemeData, PhonemeTab, PhonemeTabList};
+use espeak_ng::phoneme::{PhonemeData, PhonemeTab, PhonemeTabList, PHON_SWITCH};
 use espeak_ng::soundicon::{decode_wav_mono16, split_pieces, Piece, SoundIconTable};
 use espeak_ng::Error;
 
@@ -76,11 +79,14 @@ fn flags_of(tail: &[u8], ctx: &LookupCtx) -> Option<(u32, u32)> {
     lookup(&dict, "ab", ctx).map(|r| (r.flags1.0, r.flags2.0))
 }
 
+// C shifts an `int`, and x86-64 keeps five bits of the count: flag 167 tests bit 3.
 #[test]
-fn out_of_range_negative_condition_flag_does_not_panic() {
-    let ctx = LookupCtx::default();
-    assert!(flags_of(&[164], &ctx).is_some());
-    assert!(flags_of(&[255], &ctx).is_some());
+fn negated_condition_flags_past_31_wrap_to_five_bits() {
+    let only = |bit: u32| LookupCtx { dict_condition: 1 << bit, ..LookupCtx::default() };
+    assert!(flags_of(&[132 + 35], &only(3)).is_none());
+    assert!(flags_of(&[132 + 35], &only(4)).is_some());
+    assert!(flags_of(&[255], &only(27)).is_none());
+    assert!(flags_of(&[255], &only(26)).is_some());
 }
 
 #[test]
@@ -104,27 +110,45 @@ fn flag_63_sets_the_top_bit_of_the_second_word() {
 
 // ── dictionary/rules.rs ─────────────────────────────────────────────────────
 
-fn translate_with_default_group(rule: &[u8]) {
-    let mut rules = vec![RULE_GROUP_START, 0];
-    rules.extend_from_slice(rule);
-    let dict = Dictionary::from_bytes("xx", dict_with_rules(&rules)).unwrap();
+/// The phonemes of `word` under a dictionary whose only group is the default one.
+fn default_group_phonemes(lang: &str, rules: &[u8], word: &[u8], dict_condition: u32) -> Vec<u8> {
+    let mut group = vec![RULE_GROUP_START, 0];
+    group.extend_from_slice(rules);
+    let dict = Dictionary::from_bytes(lang, dict_with_rules(&group)).unwrap();
     let (mut vowels, mut stressed) = (0, 0);
-    let _ = translate_rules(&dict, b" a ", 1, 0, 0, &[0u8; 256], 0, &mut vowels, &mut stressed);
+    let result = translate_rules(&dict, word, 1, 0, 0, &[0u8; 256], dict_condition, &mut vowels, &mut stressed);
+    result.phonemes.strip_suffix(&[0]).unwrap_or(&result.phonemes).to_vec()
+}
+
+// The truncated two-letter rule fails, so each `a` takes the one-letter rule.
+#[test]
+fn a_rule_condition_without_operand_fails_its_rule() {
+    let rules = [b'a', RULE_PHONEMES, b'y', 0, b'a', b'a', RULE_CONDITION];
+    assert_eq!(default_group_phonemes("xx", &rules, b" aa ", 0), b"yy");
 }
 
 #[test]
-fn rule_condition_without_operand_does_not_panic() {
-    translate_with_default_group(&[RULE_CONDITION]);
+fn rule_phonemes_at_end_of_data_match_with_no_phonemes() {
+    let rules = [b'a', RULE_PHONEMES, b'y', 0, b'a', b'a', RULE_PHONEMES];
+    assert_eq!(default_group_phonemes("xx", &rules, b" aa ", 0), b"");
 }
 
+// C shifts a 64-bit `long` over the sign-extended `int` condition word, and x86-64 keeps
+// six bits of the count.
 #[test]
-fn rule_phonemes_at_end_of_data_does_not_panic() {
-    translate_with_default_group(&[RULE_PHONEMES]);
-}
-
-#[test]
-fn out_of_range_rule_condition_number_does_not_panic() {
-    translate_with_default_group(&[RULE_CONDITION, 200, RULE_PHONEMES, b'x', 0]);
+fn rule_condition_numbers_select_bits_as_c_does() {
+    let phonemes = |number: u8, dict_condition: u32| {
+        let rule = [b'a', RULE_CONDITION, number, RULE_PHONEMES, b'x', 0];
+        default_group_phonemes("xx", &rule, b" a ", dict_condition)
+    };
+    assert_eq!(phonemes(3, 1 << 3), b"x");
+    assert_eq!(phonemes(3, 0), b"");
+    assert_eq!(phonemes(35, 0), b"x");
+    assert_eq!(phonemes(35, 1 << 3), b"");
+    assert_eq!(phonemes(67, 1 << 3), b"x");
+    assert_eq!(phonemes(200, 1 << 8), b"x");
+    assert_eq!(phonemes(67, 1 << 31), b"");
+    assert_eq!(phonemes(99, 1 << 3), b"");
 }
 
 // ── phoneme/load.rs ─────────────────────────────────────────────────────────
@@ -338,17 +362,30 @@ fn markup_less_than_sign_that_opens_no_tag_still_splits() {
 
 // ── thread-local state survives an unwinding callback ───────────────────────
 
-#[test]
-fn spelling_and_bracket_state_are_restored_when_the_callback_panics() {
-    use espeak_ng::dictionary::rules::{while_spelling_characters, without_bracket_recording};
-    use std::panic::{catch_unwind, AssertUnwindSafe};
+fn assert_panics(f: impl FnOnce()) {
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_err());
+}
 
-    let r = catch_unwind(AssertUnwindSafe(|| while_spelling_characters(|| panic!("boom"))));
-    assert!(r.is_err());
-    let r = catch_unwind(AssertUnwindSafe(|| without_bracket_recording(|| panic!("boom"))));
-    assert!(r.is_err());
-    // A later probe nests and restores normally.
-    assert_eq!(while_spelling_characters(|| without_bracket_recording(|| 7)), 7);
+// C switches a non-Latin voice to English for a Latin letter with no rule, except while spelling.
+#[test]
+fn spelling_state_is_restored_when_the_callback_panics() {
+    let latin_letter = || default_group_phonemes("ru", &[], b" h ", 0);
+    let to_english = [PHON_SWITCH, b'e', b'n'];
+    assert!(!while_spelling_characters(latin_letter).starts_with(&to_english));
+    assert_panics(|| while_spelling_characters(|| panic!("boom")));
+    assert!(latin_letter().starts_with(&to_english));
+}
+
+#[test]
+fn bracket_recording_and_the_trace_resume_when_the_callback_panics() {
+    clear_uncovered_brackets();
+    trace_begin();
+    assert_panics(|| without_bracket_recording(|| panic!("boom")));
+    trace_word("after");
+    let events = trace_take();
+    assert!(matches!(events.as_slice(), [TraceEvent::Word(word)] if word == "after"));
+    default_group_phonemes("xx", &[], b" ( ", 0);
+    assert!(word_hit_uncovered_bracket("("));
 }
 
 #[test]
