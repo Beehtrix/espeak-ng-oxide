@@ -137,9 +137,9 @@ pub fn is_letter_wc(letter_bits: &[u8; 256], wc: u32, letter_bits_offset: u32, g
     (letter_bits[idx] >> group) & 1 != 0
 }
 
+/// C's `iswalpha`, which the C build maps to `ucd_isalpha`.
 pub fn is_alpha(c: u32) -> bool {
-    // Use unicode alphanumeric as a portable approximation.
-    (c as u8).is_ascii_alphabetic() || (0xc0..0x2c0).contains(&c)
+    char::from_u32(c).is_some_and(crate::translate::ucd_alpha::ucd_isalpha)
 }
 
 /// C's `IsAlpha`.
@@ -1376,7 +1376,7 @@ pub fn translate_rules_ext(
                     }
                 }
 
-                if match1.points == 0 && is_alpha(wc) {
+                if match1.points == 0 && is_alpha_c(wc) {
                     // An unrecognised letter: note it (the caller may spell the
                     // word).  Unless the word is abandoned here, scanning goes
                     // on after the letter.
@@ -1501,7 +1501,7 @@ pub fn translate_rules_ext(
             pending_del_fwd = match1.del_fwd;
         }
 
-        if match1.points == 0 && !is_alpha(wc) && !(0x300..=0x36f).contains(&wc) {
+        if match1.points == 0 && !is_alpha_c(wc) && !(0x300..=0x36f).contains(&wc) {
             SYMBOL_UNMATCHED.with(|u| u.set(true));
         }
         // Advance position.

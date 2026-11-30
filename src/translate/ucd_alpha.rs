@@ -32,7 +32,7 @@ pub(crate) fn is_emoji(c: char) -> bool {
         | 0x2b1b | 0x2b1c | 0x2b50 | 0x2b55 | 0x1f000..=0x1fbff)
 }
 
-fn ucd_isalpha(c: char) -> bool {
+pub(crate) fn ucd_isalpha(c: char) -> bool {
     let cp = c as u32;
     ALPHA_RANGES
         .binary_search_by(|&(lo, hi)| {
