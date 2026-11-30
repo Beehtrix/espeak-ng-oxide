@@ -1,5 +1,3 @@
-// `-x`, `--ipa` and the audio of the CLI compared with C.
-
 #[path = "c_text.rs"]
 pub mod c_text;
 #[path = "fnv.rs"]

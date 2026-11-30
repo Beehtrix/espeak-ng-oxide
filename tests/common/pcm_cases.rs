@@ -1,5 +1,3 @@
-// Byte-for-byte WAV parity of the CLI with C.
-
 use std::path::Path;
 
 #[path = "fnv.rs"]

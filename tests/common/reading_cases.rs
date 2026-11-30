@@ -42,7 +42,7 @@ pub fn assert_events(cases: &[EventCase]) {
     }
 }
 
-/// Word and end events as `type:text position:length:number`, then the sample total.
+/// Word (type 1) and end (type 5) events as `type:position:length:num=N`, then `samples=N`.
 fn events(voice: &str, input: &str) -> Option<String> {
     let dir = Path::new("espeak-ng-data");
     if !dir.join("phontab").exists() {

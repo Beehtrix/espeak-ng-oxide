@@ -1,4 +1,4 @@
-// Table rows of plain or SSML input compared with C in every field.
+// Table rows of plain or SSML input compared with C; events only where the row asks.
 
 use std::path::Path;
 
