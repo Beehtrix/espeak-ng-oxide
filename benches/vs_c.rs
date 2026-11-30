@@ -30,9 +30,8 @@
 //
 //   cargo bench --features bundled-espeak -- "text_to_ipa/issue4_regional"
 
-use criterion::{
-    black_box, criterion_group, BenchmarkId, Criterion, Throughput,
-};
+use criterion::{criterion_group, BenchmarkId, Criterion, Throughput};
+use std::hint::black_box;
 use std::time::Duration;
 
 // ---------------------------------------------------------------------------
