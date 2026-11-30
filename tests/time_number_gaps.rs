@@ -12,59 +12,10 @@
 // are left out for `no` (its word timing differs from C for `5. b` as well) and for the ja
 // row where an English word follows (the word position differs for `10:30 b` too).
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/ssml_rows.rs"]
+mod ssml_rows;
 
-use espeak_ng::{EspeakNg, EventKind};
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-}
-
-fn cli(voice: &str, ssml: bool) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_espeak_cli"));
-    cmd.args(["-v", voice]);
-    if ssml {
-        cmd.arg("-m");
-    }
-    cmd
-}
-
-fn text(voice: &str, ssml: bool, flag: &str, input: &str) -> String {
-    let out = cli(voice, ssml).args(["-q", flag, "--", input]).output().expect("run");
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-fn pcm(voice: &str, ssml: bool, input: &str) -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("time_number_gaps_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let path = dir.join(format!("{:x}.wav", fnv1a(format!("{voice}{input}{ssml}").as_bytes())));
-    let status = cli(voice, ssml).arg("-w").arg(&path).args(["--", input]).status().expect("run");
-    assert!(status.success());
-    let bytes = std::fs::read(&path).expect("wav");
-    let _ = std::fs::remove_file(&path);
-    bytes[44..].to_vec()
-}
-
-fn transcript_hash(voice: &str, input: &str) -> u64 {
-    let engine = EspeakNg::builder().voice(voice).data_dir(Path::new("espeak-ng-data")).build().expect("engine");
-    let (samples, _rate, events) = engine.synth_with_events(input).expect("synth");
-    let mut out = String::new();
-    for ev in &events {
-        let kind = match &ev.kind {
-            EventKind::Word(n) => format!("1 num={n}"),
-            EventKind::Sentence(n) => format!("2 num={n}"),
-            EventKind::End(n) => format!("5 num={n}"),
-            _ => continue,
-        };
-        out.push_str(&format!("ev {} {} {} {} {kind}\n", ev.text_position, ev.length, ev.audio_position_ms, ev.sample));
-    }
-    out.push_str(&format!("samples={}\n", samples.len()));
-    fnv1a(out.as_bytes())
-}
-
-/// (voice, input, SSML, `-x`, `--ipa`, PCM bytes, PCM hash, transcript hash, check events)
-type Row = (&'static str, &'static str, bool, &'static str, &'static str, usize, u64, u64, bool);
+use ssml_rows::{assert_rows, Row};
 
 const ROWS: &[Row] = &[
     ("en", "02:30,b", false, "z'i@roU t'u: k'oUl@n T'3:ti b'i:", "zˈiəɹəʊ tˈuː kˈəʊlən θˈɜːti bˈiː", 83814, 0xb5f456eaebfdd553, 0x5196285824f55ecd, true),
@@ -336,30 +287,7 @@ const ROWS: &[Row] = &[
     ("de", "8. ä", false, "_'axt@ _!'E:", "ˈaxtə ˈɛː", 37432, 0x8bbf280e0fb9b4c7, 0xa69b047f2976189a, true),
 ];
 
-fn differences(row: &Row) -> Vec<String> {
-    let &(voice, input, ssml, x, ipa, bytes, hash, events, check_events) = row;
-    let mut checks = vec![
-        ("-x", text(voice, ssml, "-x", input) == x),
-        ("--ipa", text(voice, ssml, "--ipa", input) == ipa),
-    ];
-    let audio = pcm(voice, ssml, input);
-    checks.push(("wav", (audio.len(), fnv1a(&audio)) == (bytes, hash)));
-    if check_events {
-        checks.push(("events", transcript_hash(voice, input) == events));
-    }
-    checks
-        .into_iter()
-        .filter(|&(_, same)| !same)
-        .map(|(field, _)| format!("{voice} {field} {input:?}"))
-        .collect()
-}
-
 #[test]
 fn glued_commas_one_digit_minutes_and_ordinal_dots_read_as_c_reads_them() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
-        return;
-    }
-    let bad: Vec<String> = ROWS.iter().flat_map(differences).collect();
-    assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
+    assert_rows(ROWS, |_, _, _| false);
 }

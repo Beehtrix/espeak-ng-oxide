@@ -11,62 +11,10 @@
 // goes to `EmbeddedCommand`, which takes `[+|-]<digits><letter>` and leaves the digits after the
 // letter as text; `\x01V` ends the clause.  Only `B` consumes an argument.
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/mask_rows.rs"]
+mod mask_rows;
 
-use espeak_ng::{EspeakNg, EventKind};
-
-const X: u8 = 1;
-const IPA: u8 = 2;
-const WAV: u8 = 4;
-const EVENTS: u8 = 8;
-const ALL: u8 = X | IPA | WAV | EVENTS;
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-}
-
-fn cli(voice: &str) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_espeak_cli"));
-    cmd.args(["-v", voice]);
-    cmd
-}
-
-fn text(voice: &str, flag: &str, input: &str) -> String {
-    let out = cli(voice).args(["-q", flag, "--", input]).output().expect("run");
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-fn pcm(voice: &str, input: &str) -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("embedded_argument_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let path = dir.join(format!("{:x}.wav", fnv1a(format!("{voice}{input}").as_bytes())));
-    let status = cli(voice).arg("-w").arg(&path).args(["--", input]).status().expect("run");
-    assert!(status.success());
-    let bytes = std::fs::read(&path).expect("wav");
-    let _ = std::fs::remove_file(&path);
-    bytes[44..].to_vec()
-}
-
-fn transcript_hash(voice: &str, input: &str) -> u64 {
-    let engine = EspeakNg::builder().voice(voice).data_dir(Path::new("espeak-ng-data")).build().expect("engine");
-    let (samples, _rate, events) = engine.synth_with_events(input).expect("synth");
-    let mut out = String::new();
-    for ev in &events {
-        let kind = match &ev.kind {
-            EventKind::Word(n) => format!("1 num={n}"),
-            EventKind::Sentence(n) => format!("2 num={n}"),
-            EventKind::End(n) => format!("5 num={n}"),
-            _ => continue,
-        };
-        out.push_str(&format!("ev {} {} {} {} {kind}\n", ev.text_position, ev.length, ev.audio_position_ms, ev.sample));
-    }
-    out.push_str(&format!("samples={}\n", samples.len()));
-    fnv1a(out.as_bytes())
-}
-
-/// (voice, input, `-x`, `--ipa`, PCM bytes, PCM hash, transcript hash, fields to check)
-type Row = (&'static str, &'static str, &'static str, &'static str, usize, u64, u64, u8);
+use mask_rows::{assert_rows, Row, ALL, EVENTS, WAV, X};
 
 const ROWS: &[Row] = &[
     ("en", "\u{1}B0 . a", "'eI", "ˈeɪ", 23682, 0x8b111589865601bc, 0xdf33d674fd710625, ALL),
@@ -333,38 +281,13 @@ const UNMATCHED: &[(&str, &str, u8)] = &[
     ("cmn", "a \u{1}R b", ALL),
 ];
 
-fn fields_checked(voice: &str, input: &str, fields: u8) -> u8 {
+fn fields_checked(&(voice, input, .., fields): &Row) -> u8 {
     let skipped = UNMATCHED.iter().find(|&&(v, i, _)| (v, i) == (voice, input)).map_or(0, |&(_, _, f)| f);
     let cmn_audio = if voice == "cmn" { WAV | EVENTS } else { 0 };
     fields & !skipped & !cmn_audio
 }
 
-fn differences(row: &Row) -> Vec<String> {
-    let &(voice, input, x, ipa, bytes, hash, events, fields) = row;
-    let fields = fields_checked(voice, input, fields);
-    let mut checks: Vec<(&str, bool)> = Vec::new();
-    if fields & X != 0 {
-        checks.push(("-x", text(voice, "-x", input) == x));
-    }
-    if fields & IPA != 0 {
-        checks.push(("--ipa", text(voice, "--ipa", input) == ipa));
-    }
-    if fields & WAV != 0 {
-        let audio = pcm(voice, input);
-        checks.push(("wav", (audio.len(), fnv1a(&audio)) == (bytes, hash)));
-    }
-    if fields & EVENTS != 0 {
-        checks.push(("events", transcript_hash(voice, input) == events));
-    }
-    checks.into_iter().filter(|&(_, same)| !same).map(|(field, _)| format!("{voice} {field} {input:?}")).collect()
-}
-
 #[test]
 fn embedded_command_arguments_match_c() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
-        return;
-    }
-    let bad: Vec<String> = ROWS.iter().flat_map(differences).collect();
-    assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
+    assert_rows(ROWS, fields_checked);
 }

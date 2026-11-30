@@ -6,59 +6,10 @@
 // <text>`, `-w out.wav` (PCM sample bytes and FNV-1a 64 hash) and the C library's word and end
 // events (`probe.c evflat`, flags 0x1000).
 
-use std::path::Path;
-use std::process::Command;
+#[path = "common/reading_cases.rs"]
+mod reading_cases;
 
-use espeak_ng::{EspeakNg, EventKind};
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-}
-
-fn cli(voice: &str, args: &[&str]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_espeak_cli"));
-    cmd.args(["-v", voice]).args(args);
-    cmd
-}
-
-fn text(voice: &str, flag: &str, input: &str) -> String {
-    let out = cli(voice, &["-q", flag]).args(["--", input]).output().expect("run");
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
-}
-
-fn pcm(voice: &str, input: &str) -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("clause_mark_runs_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let path = dir.join(format!("{:x}.wav", fnv1a(format!("{voice}{input}").as_bytes())));
-    let status = cli(voice, &["-w"]).arg(&path).args(["--", input]).status().expect("run");
-    assert!(status.success());
-    let bytes = std::fs::read(&path).expect("wav");
-    let _ = std::fs::remove_file(&path);
-    bytes[44..].to_vec()
-}
-
-/// Word and end events as `type:text position:length:number`, then the sample total.
-fn events(voice: &str, input: &str) -> Option<String> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let e = EspeakNg::builder().voice(voice).data_dir(dir).build().ok()?;
-    let (pcm, _rate, events) = e.synth_with_events(input).ok()?;
-    let mut parts: Vec<String> = events
-        .iter()
-        .filter_map(|ev| match ev.kind {
-            EventKind::Word(n) => Some(format!("1:{}:{}:num={n}", ev.text_position, ev.length)),
-            EventKind::End(n) => Some(format!("5:{}:{}:num={n}", ev.text_position, ev.length)),
-            _ => None,
-        })
-        .collect();
-    parts.push(format!("samples={}", pcm.len()));
-    Some(parts.join(" "))
-}
-
-/// (voice, input, `-x`, `--ipa`)
-type TextCase = (&'static str, &'static str, &'static str, &'static str);
+use reading_cases::{assert_events, assert_text, assert_wav, c_cli, EventCase, TextCase, WavCase};
 
 const TEXT_CASES: &[TextCase] = &[
     ("en", "! ! ! ! !", "_:'Ekskl@m,eIS@n_: _:'Ekskl@m,eIS@n_: _:'Ekskl@m,eIS@n_: _:'Ekskl@m,eIS@n_: _:'Ekskl@m,eIS@n_:", "ˈɛkskləmˌeɪʃən ˈɛkskləmˌeɪʃən ˈɛkskləmˌeɪʃən ˈɛkskləmˌeɪʃən ˈɛkskləmˌeɪʃən"),
@@ -88,10 +39,7 @@ const TEXT_CASES: &[TextCase] = &[
     ("ky", "×÷", "kOb'Ojty:", "koebˈoejt[y:"),
 ];
 
-/// (voice, input, PCM bytes, FNV-1a 64 of the PCM bytes); `mn` has a breath line, so its audio
-/// differs on every C run and is left out.
-type WavCase = (&'static str, &'static str, usize, u64);
-
+/// `mn` has a breath line, so its audio differs on every C run and is left out.
 const WAV_CASES: &[WavCase] = &[
     ("en", "! ! ! ! !", 206084, 0x922f5075af17ca1b),
     ("en", "! ! !", 129744, 0x1c11b152f4bcced4),
@@ -118,9 +66,6 @@ const WAV_CASES: &[WavCase] = &[
     ("it", "un_…", 23250, 0x421cfdea40c8595f),
     ("ky", "×÷", 43066, 0x81ccfc29f47c9b0e),
 ];
-
-/// (voice, input, word and end events, then the sample total)
-type EventCase = (&'static str, &'static str, &'static str);
 
 const EVENT_CASES: &[EventCase] = &[
     ("en", "! ! ! ! !", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 1:8:1:num=4 1:9:1:num=5 5:9:0:num=1 samples=103042"),
@@ -153,34 +98,22 @@ const EVENT_CASES: &[EventCase] = &[
 /// C announces `_` through `--punct` before `TranslateClause` turns it into a blank.
 #[test]
 fn announced_underscore_matches_c() {
-    let run = |voice: &str, punct: &str, input: &str| {
-        let out = cli(voice, &["-q", "-x", punct]).args(["--", input]).output().expect("run");
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    };
+    let run = |voice: &str, punct: &str, input: &str| c_cli::text(&["-v", voice, "-q", "-x", punct], input);
     assert_eq!(run("en", "--punct=_", "a _ b"), "a# 'Vnd3sk,o@ b'i:");
     assert_eq!(run("ru", "--punct", "я _ _ б"), "'ja pV#ttS;'8rk;ivV#n;ijI pV#ttS;'8rk;ivV#n;ijI b'E");
 }
 
 #[test]
 fn phonemes_match_c() {
-    for &(voice, input, x, ipa) in TEXT_CASES {
-        assert_eq!(text(voice, "-x", input), x, "{voice} -x {input:?}");
-        assert_eq!(text(voice, "--ipa", input), ipa, "{voice} --ipa {input:?}");
-    }
+    assert_text(TEXT_CASES);
 }
 
 #[test]
 fn audio_matches_c() {
-    for &(voice, input, len, hash) in WAV_CASES {
-        let got = pcm(voice, input);
-        assert_eq!((got.len(), fnv1a(&got)), (len, hash), "{voice} wav {input:?}");
-    }
+    assert_wav(WAV_CASES);
 }
 
 #[test]
 fn events_match_c() {
-    for &(voice, input, expected) in EVENT_CASES {
-        let Some(got) = events(voice, input) else { return };
-        assert_eq!(got, expected, "{voice} events {input:?}");
-    }
+    assert_events(EVENT_CASES);
 }
