@@ -73,6 +73,11 @@ impl SpectFrame {
     /// Parse a non-Klatt frame_t2 from 44 bytes.
     pub fn from_bytes_t2(data: &[u8]) -> Option<Self> {
         if data.len() < FRAME_T2_SIZE { return None; }
+        Some(Self::from_common_bytes(data))
+    }
+
+    /// Parse the 44 bytes shared by `frame_t2` and `frame_t`.
+    fn from_common_bytes(data: &[u8]) -> Self {
         let mut f = SpectFrame {
             frflags: u16::from_le_bytes([data[0], data[1]]),
             length: data[16],
@@ -82,17 +87,12 @@ impl SpectFrame {
         for (i, fq) in f.ffreq.iter_mut().enumerate() {
             *fq = i16::from_le_bytes([data[2 + i*2], data[3 + i*2]]);
         }
-        // offset 18
         f.fheight.copy_from_slice(&data[18..26]);
-        // offset 26
         f.fwidth.copy_from_slice(&data[26..32]);
-        // offset 32
         f.fright.copy_from_slice(&data[32..35]);
-        // offset 35
         f.bw.copy_from_slice(&data[35..39]);
-        // offset 39
         f.klattp.copy_from_slice(&data[39..44]);
-        Some(f)
+        f
     }
 
     /// Serialize a non-Klatt `frame_t2` to 44 bytes — the inverse of
@@ -130,20 +130,7 @@ impl SpectFrame {
     /// Parse a Klatt frame_t from 64 bytes.
     pub fn from_bytes_t(data: &[u8]) -> Option<Self> {
         if data.len() < FRAME_T_SIZE { return None; }
-        let mut f = SpectFrame {
-            frflags: u16::from_le_bytes([data[0], data[1]]),
-            length: data[16],
-            rms: data[17],
-            ..SpectFrame::default()
-        };
-        for (i, fq) in f.ffreq.iter_mut().enumerate() {
-            *fq = i16::from_le_bytes([data[2 + i*2], data[3 + i*2]]);
-        }
-        f.fheight.copy_from_slice(&data[18..26]);
-        f.fwidth.copy_from_slice(&data[26..32]);
-        f.fright.copy_from_slice(&data[32..35]);
-        f.bw.copy_from_slice(&data[35..39]);
-        f.klattp.copy_from_slice(&data[39..44]);
+        let mut f = Self::from_common_bytes(data);
         f.klattp2.copy_from_slice(&data[44..49]);
         f.klatt_ap.copy_from_slice(&data[49..56]);
         f.klatt_bp.copy_from_slice(&data[56..63]);

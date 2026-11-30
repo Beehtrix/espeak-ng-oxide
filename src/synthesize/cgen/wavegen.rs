@@ -704,25 +704,11 @@ impl Wavegen {
 
     fn mix_sample(&mut self, phondata: &[u8]) -> i32 {
         let m = &mut self.wdata.mix;
-        if m.ix >= m.n {
+        let Some(sample) = mix_next_sample(m, phondata) else {
             return 0;
-        }
-        let at = |i: i32| phondata.get(m.addr + i.max(0) as usize).copied().unwrap_or(0);
-        let sample = if m.scale == 0 {
-            let s = at(m.ix + m.offset) as i32 + (at(m.ix + m.offset + 1) as i8 as i32) * 256;
-            m.ix += 2;
-            s
-        } else {
-            let s = (at(m.offset + m.ix) as i8 as i32) * m.scale;
-            m.ix += 1;
-            s
         };
         let z2 = (sample * self.wdata.amplitude_v) >> 10;
-        let z2 = z2 * m.amp / 32;
-        if m.ix + m.offset >= m.max {
-            m.offset -= (m.max * 3) / 4;
-        }
-        z2
+        z2 * m.amp / 32
     }
 
     /// Freeze the next clause once it has produced `samples`; only the formant, silence and
@@ -1099,8 +1085,9 @@ impl Wavegen {
     }
 }
 
-/// `parwave`'s WAV mix-in: the next scaled sample of a concurrent wave file.
-fn klatt_mix(m: &mut Mix, phondata: &[u8], amplitude_v: i32) -> Option<i32> {
+/// Reads the next raw sample of a concurrent wave file, advances the mix
+/// cursor and wraps its offset; `None` once the file is exhausted.
+fn mix_next_sample(m: &mut Mix, phondata: &[u8]) -> Option<i32> {
     if m.ix >= m.n {
         return None;
     }
@@ -1114,12 +1101,17 @@ fn klatt_mix(m: &mut Mix, phondata: &[u8], amplitude_v: i32) -> Option<i32> {
         m.ix += 1;
         s
     };
-    let z2 = sample * amplitude_v / 1024;
-    let z2 = (z2 * m.amp) / 40;
     if m.ix + m.offset >= m.max {
         m.offset -= (m.max * 3) / 4;
     }
-    Some(z2)
+    Some(sample)
+}
+
+/// `parwave`'s WAV mix-in: the next scaled sample of a concurrent wave file.
+fn klatt_mix(m: &mut Mix, phondata: &[u8], amplitude_v: i32) -> Option<i32> {
+    let sample = mix_next_sample(m, phondata)?;
+    let z2 = sample * amplitude_v / 1024;
+    Some((z2 * m.amp) / 40)
 }
 
 /// `mixWaveFile`: add the concurrent consonant wave to the generator's output.

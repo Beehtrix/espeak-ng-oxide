@@ -373,6 +373,14 @@ pub struct EspeakNg {
 /// `(uri, xmlbase) -> status` of `espeak_SetUriCallback`; 0 accepts the audio.
 pub type UriHook = Box<dyn Fn(&str, Option<&str>) -> i32 + Send + Sync>;
 
+/// Sound-icon loader for SSML `<audio>`: the table index of `path`, `None` if it cannot be loaded.
+fn soundicon_loader<'a>(
+    table: &'a std::cell::RefCell<crate::soundicon::SoundIconTable>,
+    base: &'a Path,
+) -> impl Fn(&str) -> Option<i32> + 'a {
+    move |path: &str| table.borrow_mut().load_file(path, base).ok().map(|ix| ix as i32)
+}
+
 /// Drop trailing near-silence from a PCM run.  Used when splicing sound icons so
 /// each spliced text run's own end-of-utterance silence doesn't accumulate into
 /// long internal gaps.
@@ -876,18 +884,12 @@ impl EspeakNg {
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
         let translator = self.make_translator()?;
-        let mut phdata = self.load_phdata()?;
-        crate::translate::select_phoneme_table(&mut phdata, &self.data_dir, self.voice_spec.effective_lang())
-            .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
-        let settings = crate::translate::ssml_driver::SsmlSettings {
-            rate_wpm: self.rate as i32,
-            break_mul: self.ssml_break as i32,
-            base_variant: self.voice_spec.variant.clone().unwrap_or_default(),
-        };
+        let phdata = self.load_selected_phdata()?;
+        let settings = self.ssml_settings();
         let table = std::cell::RefCell::new(self.soundicons.clone());
         let base = self.soundicon_base_dir();
-        let load = |path: &str| table.borrow_mut().load_file(path, &base).ok().map(|ix| ix as i32);
-        let uri_hook = self.uri_callback.as_deref().map(|f| f as &crate::translate::readclause::ssml_tag::UriCallback);
+        let load = soundicon_loader(&table, &base);
+        let uri_hook = self.uri_hook();
         let mut clauses = Vec::new();
         let mut names: Vec<String> = Vec::new();
         let mut voices: std::collections::HashMap<String, VoiceParams> = std::collections::HashMap::new();
@@ -1006,18 +1008,12 @@ impl EspeakNg {
             translator.options.ipa_separator = t.separator;
             translator.options.ipa_tie = t.tie;
         }
-        let mut phdata = self.load_phdata()?;
-        crate::translate::select_phoneme_table(&mut phdata, &self.data_dir, self.voice_spec.effective_lang())
-            .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
-        let settings = crate::translate::ssml_driver::SsmlSettings {
-            rate_wpm: self.rate as i32,
-            break_mul: self.ssml_break as i32,
-            base_variant: self.voice_spec.variant.clone().unwrap_or_default(),
-        };
+        let phdata = self.load_selected_phdata()?;
+        let settings = self.ssml_settings();
         let table = std::cell::RefCell::new(self.soundicons.clone());
         let base = self.soundicon_base_dir();
-        let load = |path: &str| table.borrow_mut().load_file(path, &base).ok().map(|ix| ix as i32);
-        let uri_hook = self.uri_callback.as_deref().map(|f| f as &crate::translate::readclause::ssml_tag::UriCallback);
+        let load = soundicon_loader(&table, &base);
+        let uri_hook = self.uri_hook();
         let doc = translator.translate_ssml_with_hooks(text, settings, &load, uri_hook)?;
         let icons: Vec<Vec<i16>> = (0..table.borrow().len()).map(|ix| table.borrow().samples(ix).to_vec()).collect();
         let mut synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
@@ -1434,6 +1430,26 @@ impl EspeakNg {
             .map_err(|_| Error::VoiceNotFound(
                 format!("phoneme data not found in {}", self.data_dir.display())
             ))
+    }
+
+    /// Phoneme data with the phoneme table of the effective language selected.
+    fn load_selected_phdata(&self) -> Result<PhonemeData> {
+        let mut phdata = self.load_phdata()?;
+        crate::translate::select_phoneme_table(&mut phdata, &self.data_dir, self.voice_spec.effective_lang())
+            .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
+        Ok(phdata)
+    }
+
+    fn ssml_settings(&self) -> crate::translate::ssml_driver::SsmlSettings {
+        crate::translate::ssml_driver::SsmlSettings {
+            rate_wpm: self.rate as i32,
+            break_mul: self.ssml_break as i32,
+            base_variant: self.voice_spec.variant.clone().unwrap_or_default(),
+        }
+    }
+
+    fn uri_hook(&self) -> Option<&crate::translate::readclause::ssml_tag::UriCallback> {
+        self.uri_callback.as_deref().map(|f| f as &crate::translate::readclause::ssml_tag::UriCallback)
     }
 
 

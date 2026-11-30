@@ -24,6 +24,8 @@
 
 use std::f64::consts::PI;
 
+use super::cgen::klatt::{AMPTABLE, B0};
+
 /// A second-order digital resonator (Klatt `setabc` / `resonator`): a pole pair
 /// at `freq` with the given bandwidth.
 #[derive(Clone, Copy, Default)]
@@ -447,21 +449,10 @@ const SCALE_WAV_TAB: [f64; 6] = [45.0, 38.0, 45.0, 45.0, 55.0, 45.0];
 
 /// `DBtoLIN` — a dB value in 0..=87 to a linear amplitude.
 fn db_to_lin(db: i32) -> f64 {
-    const AMPTABLE: [i32; 88] = [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 7,
-        8, 9, 10, 11, 13, 14, 16, 18, 20, 22, 25, 28, 32,
-        35, 40, 45, 51, 57, 64, 71, 80, 90, 101, 114, 128,
-        142, 159, 179, 202, 227, 256, 284, 318, 359, 405,
-        455, 512, 568, 638, 719, 881, 911, 1024, 1137, 1276,
-        1438, 1622, 1823, 2048, 2273, 2552, 2875, 3244, 3645,
-        4096, 4547, 5104, 5751, 6488, 7291, 8192, 9093, 10207,
-        11502, 12976, 14582, 16384, 18350, 20644, 23429,
-        26214, 29491, 32767,
-    ];
     if !(0..88).contains(&db) {
         return 0.0;
     }
-    AMPTABLE[db as usize] as f64 * 0.001
+    i32::from(AMPTABLE[db as usize]) as f64 * 0.001
 }
 
 /// espeak's `espeak_rand` (common.c) — a glibc-style LCG, reproduced exactly
@@ -711,23 +702,6 @@ impl Klatt {
     /// `pitch_synch_par_reset` — recompute the period-dependent parameters at
     /// the start of every glottal period.
     fn pitch_synch_par_reset(&mut self, frame: &mut KtFrame) {
-        const B0: [i32; 224] = [
-            1200, 1142, 1088, 1038, 991, 948, 907, 869, 833, 799, 768, 738, 710, 683, 658,
-            634, 612, 590, 570, 551, 533, 515, 499, 483, 468, 454, 440, 427, 415, 403,
-            391, 380, 370, 360, 350, 341, 332, 323, 315, 307, 300, 292, 285, 278, 272,
-            265, 259, 253, 247, 242, 237, 231, 226, 221, 217, 212, 208, 204, 199, 195,
-            192, 188, 184, 180, 177, 174, 170, 167, 164, 161, 158, 155, 153, 150, 147,
-            145, 142, 140, 137, 135, 133, 131, 128, 126, 124, 122, 120, 119, 117, 115,
-            113, 111, 110, 108, 106, 105, 103, 102, 100, 99, 97, 96, 95, 93, 92, 91, 90,
-            88, 87, 86, 85, 84, 83, 82, 80, 79, 78, 77, 76, 75, 75, 74, 73, 72, 71,
-            70, 69, 68, 68, 67, 66, 65, 64, 64, 63, 62, 61, 61, 60, 59, 59, 58, 57,
-            57, 56, 56, 55, 55, 54, 54, 53, 53, 52, 52, 51, 51, 50, 50, 49, 49, 48, 48,
-            47, 47, 46, 46, 45, 45, 44, 44, 43, 43, 42, 42, 41, 41, 41, 41, 40, 40,
-            39, 39, 38, 38, 38, 38, 37, 37, 36, 36, 36, 36, 35, 35, 35, 35, 34, 34, 33,
-            33, 33, 33, 32, 32, 32, 32, 31, 31, 31, 31, 30, 30, 30, 30, 29, 29, 29, 29,
-            28, 28, 28, 28, 27, 27,
-        ];
-
         if frame.f0hz10 > 0 {
             // `T0` is 4× the number of samples in one pitch period.
             self.t0 = (40.0 * self.samrate) as i64 / frame.f0hz10 as i64;
@@ -754,7 +728,7 @@ impl Klatt {
             }
 
             // Shape of the "natural" glottal waveform.
-            self.pulse_shape_b = B0[(self.nopen - 40).clamp(0, 223) as usize] as f64;
+            self.pulse_shape_b = f64::from(B0[(self.nopen - 40).clamp(0, 223) as usize]);
             self.pulse_shape_a = self.pulse_shape_b * self.nopen as f64 * 0.333;
 
             // Width of the "impulsive" glottal pulse.
