@@ -267,7 +267,7 @@ bundled-data-yue = ["dep:espeak-ng-data-phonemes", "dep:espeak-ng-data-dict-yue"
 # ---------------------------------------------------------------------------
 [dependencies]
 bitflags  = "2.11.0"
-thiserror = "1.0.69"
+thiserror = "2.0.0"
 libc      = { version = "0.2", optional = true }
 rayon     = { version = "1.11", optional = true }
 tokio     = { version = "1", features = ["rt", "rt-multi-thread", "sync"], default-features = false, optional = true }
