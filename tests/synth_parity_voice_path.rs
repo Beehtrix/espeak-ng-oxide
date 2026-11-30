@@ -10,7 +10,13 @@
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
+#[path = "common/fnv.rs"]
+mod fnv;
+#[path = "common/wav.rs"]
+mod wav;
+
+use fnv::fnv1a;
 
 const VOICES: &[(&str, &str)] = &[
     ("samp", "name kwsamp\nlanguage en\nstressAmp 10 12 30 30 20 22 28 25\n"),
@@ -33,10 +39,6 @@ const CASES: &[(&str, usize, u64)] = &[
     ("kw/br", 61402, 0x18fe0842c16f2688),
     ("kw/ps2", 51240, 0x07aa1a0aafb9bc5c),
 ];
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-}
 
 fn link_entries(from: &Path, to: &Path, skip: &str) {
     std::fs::create_dir_all(to).expect("mkdir");
@@ -61,16 +63,8 @@ fn scratch_data() -> PathBuf {
 }
 
 fn render(root: &Path, voice: &str) -> Vec<u8> {
-    let out = root.join(format!("{}.wav", voice.replace('/', "_")));
-    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .arg(format!("--path={}", root.display()))
-        .args(["-D", "-v", voice, "-w"])
-        .arg(&out)
-        .arg(TEXT)
-        .status()
-        .expect("run");
-    assert!(status.success());
-    std::fs::read(&out).expect("read wav")[44..].to_vec()
+    let path = format!("--path={}", root.display());
+    wav::wav_samples(&[&path, "-D", "-v", voice], &[TEXT])
 }
 
 #[test]

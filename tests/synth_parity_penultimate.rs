@@ -5,33 +5,10 @@
 // stressed syllable.  Expected values come from C espeak-ng master (f0fb11a8)
 // with `-w`: sample counts and FNV-1a hashes of the sample bytes.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+#[path = "common/voice_cases.rs"]
+mod voice_cases;
 
-fn tmp(name: &str) -> PathBuf {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static N: AtomicU32 = AtomicU32::new(0);
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("espeak-rs-penult-{}-{n}-{name}", std::process::id()))
-}
-
-fn render(voice: &str, text: &str) -> Vec<u8> {
-    let out = tmp("penult.wav");
-    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(["-v", voice, "-w"])
-        .arg(&out)
-        .arg(text)
-        .status()
-        .expect("run");
-    assert!(status.success());
-    let bytes = std::fs::read(&out).expect("read wav");
-    let _ = std::fs::remove_file(&out);
-    bytes[44..].to_vec()
-}
-
-fn fnv(data: &[u8]) -> u64 {
-    data.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100000001b3))
-}
+use voice_cases::check_voices;
 
 /// (voice, text, C sample count, C FNV-1a of the sample bytes)
 const CASES: &[(&str, &str, usize, u64)] = &[
@@ -42,13 +19,5 @@ const CASES: &[(&str, &str, usize, u64)] = &[
 
 #[test]
 fn penultimate_emphasis_matches_c_audio() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
-        return;
-    }
-    for &(voice, text, samples, hash) in CASES {
-        let got = render(voice, text);
-        assert_eq!(got.len() / 2, samples, "{voice} {text:?}: sample count");
-        assert_eq!(fnv(&got), hash, "{voice} {text:?}: sample bytes");
-    }
+    check_voices(CASES);
 }

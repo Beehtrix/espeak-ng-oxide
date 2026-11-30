@@ -4,27 +4,14 @@
 // RMS level and median F0 of the WAV the CLI writes.  Expected values were
 // measured from the C binary with the same F0 estimator as `f0_median` below.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
-fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_espeak_cli")
-}
-
-fn tmp(name: &str) -> PathBuf {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static N: AtomicU32 = AtomicU32::new(0);
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("espeak-rs-sp-{}-{n}-{name}", std::process::id()))
-}
+#[path = "common/wav.rs"]
+mod wav;
 
 fn render(args: &[&str], text: &str) -> Vec<i16> {
-    let out = tmp("parity.wav");
-    let status = Command::new(bin()).args(args).arg("-w").arg(&out).arg(text).status().expect("run");
-    assert!(status.success());
-    let bytes = std::fs::read(&out).expect("read wav");
-    let _ = std::fs::remove_file(&out);
-    bytes[44..].as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
+    let bytes = wav::wav_samples(args, &[text]);
+    bytes.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes([b[0], b[1]])).collect()
 }
 
 fn rms(x: &[i16]) -> f64 {
