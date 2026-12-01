@@ -14,8 +14,17 @@ concurrency:
 
 jobs:
   test-and-parity:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: test (baseline)
+            command: cargo test
+          - name: test (c-oracle parity)
+            command: cargo test --features "c-oracle,bundled-espeak"
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -36,14 +45,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libespeak-ng-dev cmake build-essential curl tar
 
-      - name: Baseline tests
-        run: cargo test
-
-      - name: Feature matrix tests
-        run: cargo test --features "c-oracle,bundled-espeak"
-
-      - name: Oracle parity tests (verbose)
-        run: cargo test --features "c-oracle,bundled-espeak" --test oracle_comparison -- --nocapture
+      - name: Tests
+        run: ${{ matrix.command }}
 
   # No audio device or C library is involved: the default build is pure Rust.
   cross-platform:
