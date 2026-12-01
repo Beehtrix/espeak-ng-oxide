@@ -1,0 +1,60 @@
+# Parity recheck
+
+Builds two versions of the port, runs the same inputs through them and through C espeak-ng `f0fb11a8`, and reports what the newer version breaks. Linux only. Needs Python 3.12, Rust, `gcc` and `git`.
+
+## First run
+
+The C reference is built once and kept in `~/.cache/espeak-parity`. With `cmake` installed:
+
+    export ESPEAK_C_REPO=~/path/to/espeak-ng
+    python3 -I tests/parity/parity.py run --base fork/dengjen --new HEAD
+
+Without `cmake`, import an existing static build of that commit (flags: `C_FLAGS` in `parity.py`):
+
+    python3 -I tests/parity/parity.py run --base fork/dengjen --new HEAD --c-build <build> --c-src <source>
+
+Both paths check every file under `src/` against `f0fb11a8` first. Later runs need neither option.
+
+## Run
+
+    python3 -I tests/parity/parity.py run --base <ref|dir> --new <ref|dir> [--perf] [--gates]
+
+`--base` and `--new` take a commit or a source directory; use a directory to test uncommitted work. A commit is extracted to the cache and built there.
+
+| Option | Effect |
+|--------|--------|
+| `--seeds 9101,9202` | Input sets. The same seed gives the same inputs; use new seeds to hunt further. |
+| `--rows`, `--lib-rows` | Command line and library rows per seed (6000 each). |
+| `--langs en,cmn` | Restrict the voices. |
+| `--shrink 15` | Regressions to reduce to a minimal text, per field. |
+| `--perf` | Time each shape in `rows.py` at 40,000 and 160,000 repeats (`-x` only). |
+| `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. |
+
+Exit status: 0 clean, 1 findings, 2 setup failure. The report is `~/.cache/espeak-parity/reports/<time>/report.json`.
+
+## Reading the result
+
+Each row is run in `-x`, `--ipa` and `-w` (audio hash), or through the C API (`probe.c`) with events printed or hidden.
+
+| Verdict | Meaning |
+|---------|---------|
+| `regression` | `base` matched C and `new` does not, or only `new` crashes or times out. Fails the run. |
+| `fixed` | `new` matches C and `base` did not. |
+| `wrong-changed` | Neither matches C and they differ. Read these when a change touches that path. |
+| `wrong-unchanged` | Same wrong output in both. |
+| `unstable` | The outputs changed on a second run; C seeds breath noise from the clock. |
+
+Each regression is printed with a `one` command that replays it:
+
+    python3 -I tests/parity/parity.py one --base <ref> --new <ref> --mode x --lang en --text='a!\xbb\n\n' --arg=--punct=,
+
+"Known cases that differ from C" lists inputs from earlier rechecks of issue #10 that still do not match. Add a case to `KNOWN_CLI` or `KNOWN_LIB` in `rows.py` whenever a recheck finds one.
+
+## Not covered
+
+- Audio of voices with breath noise (`mn`): it differs on every C run, so no `-w` regression can show. The default voices leave them out.
+- `--ipa` and `-w` timing, and shapes that need a prefix before the repeated part.
+- The check that a timing test fails on a deliberately slow copy.
+- Code review of the change.
+
+Remove `~/.cache/espeak-parity/rs` to reclaim the build space.
