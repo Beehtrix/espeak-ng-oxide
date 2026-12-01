@@ -22,12 +22,13 @@
 //!
 //! Divergences from C are listed on [`synthesize_frames_klatt`] and in GAPS §1.2.
 
-use crate::bytes::Bounded;
 use std::f64::consts::PI;
+
+use super::cgen::klatt::{AMPTABLE, B0};
 
 /// A second-order digital resonator (Klatt `setabc` / `resonator`): a pole pair
 /// at `freq` with the given bandwidth.
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 struct Resonator {
     a: f64,
     b: f64,
@@ -350,11 +351,7 @@ pub fn synthesize(frame: &KlattFrame, n_samples: usize, sample_rate: u32) -> Vec
         let frics = frame.frication * noise;
 
         // Voicing waveform, tilted and with open-phase breathiness.
-        let mut voice = if frame.f0 > 0.0 {
-            glottis.voice_sample()
-        } else {
-            0.0
-        };
+        let mut voice = if frame.f0 > 0.0 { glottis.voice_sample() } else { 0.0 };
         voice = voice * onemd + vlast * decay;
         vlast = voice;
         if glottis.is_open() {
@@ -413,9 +410,7 @@ pub fn synthesize(frame: &KlattFrame, n_samples: usize, sample_rate: u32) -> Vec
     // and pitch-dependent, and spectral *shape* is what matters here.
     let peak = raw.iter().fold(0.0f64, |m, &v| m.max(v.abs())).max(1e-9);
     let scale = 0.6 * 32767.0 / peak;
-    raw.iter()
-        .map(|&v| (v * scale).clamp(-32767.0, 32767.0) as i16)
-        .collect()
+    raw.iter().map(|&v| (v * scale).clamp(-32767.0, 32767.0) as i16).collect()
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -452,48 +447,12 @@ const STEPSIZE: usize = 64;
 /// `scale_wav_tab` — output scaling per voicing source.
 const SCALE_WAV_TAB: [f64; 6] = [45.0, 38.0, 45.0, 45.0, 55.0, 45.0];
 
-/// Glottal pulses sampled from real voices (sources 3 and 4).
-static NATURAL_SAMPLES: [i16; 100] = [
-    -310, -400, 530, 356, 224, 89, 23, -10, -58, -16, 461, 599, 536, 701, 770, 605, 497, 461, 560,
-    404, 110, 224, 131, 104, -97, 155, 278, -154, -1165, -598, 737, 125, -592, 41, 11, -247, -10,
-    65, 92, 80, -304, 71, 167, -1, 122, 233, 161, -43, 278, 479, 485, 407, 266, 650, 134, 80, 236,
-    68, 260, 269, 179, 53, 140, 275, 293, 296, 104, 257, 152, 311, 182, 263, 245, 125, 314, 140,
-    44, 203, 230, -235, -286, 23, 107, 92, -91, 38, 464, 443, 176, 98, -784, -2449, -1891, -1045,
-    -1600, -1462, -1384, -1261, -949, -730,
-];
-
-static NATURAL_SAMPLES2: [i16; 256] = [
-    2583, 2516, 2450, 2384, 2319, 2254, 2191, 2127, 2067, 2005, 1946, 1890, 1832, 1779, 1726,
-    1675, 1626, 1579, 1533, 1491, 1449, 1409, 1372, 1336, 1302, 1271, 1239, 1211, 1184, 1158,
-    1134, 1111, 1089, 1069, 1049, 1031, 1013, 996, 980, 965, 950, 936, 921, 909, 895, 881, 869,
-    855, 843, 830, 818, 804, 792, 779, 766, 754, 740, 728, 715, 702, 689, 676, 663, 651, 637, 626,
-    612, 601, 588, 576, 564, 552, 540, 530, 517, 507, 496, 485, 475, 464, 454, 443, 434, 424, 414,
-    404, 394, 385, 375, 366, 355, 347, 336, 328, 317, 308, 299, 288, 280, 269, 260, 250, 240, 231,
-    220, 212, 200, 192, 181, 172, 161, 152, 142, 133, 123, 113, 105, 94, 86, 76, 67, 57, 49, 39,
-    30, 22, 11, 4, -5, -14, -23, -32, -41, -50, -60, -69, -78, -87, -96, -107, -115, -126, -134,
-    -144, -154, -164, -174, -183, -193, -203, -213, -222, -233, -242, -252, -262, -271, -281,
-    -291, -301, -310, -320, -330, -339, -349, -357, -368, -377, -387, -397, -406, -417, -426,
-    -436, -446, -456, -467, -477, -487, -499, -509, -521, -532, -543, -555, -567, -579, -591,
-    -603, -616, -628, -641, -653, -666, -679, -692, -705, -717, -732, -743, -758, -769, -783,
-    -795, -808, -820, -834, -845, -860, -872, -885, -898, -911, -926, -939, -955, -968, -986,
-    -999, -1018, -1034, -1054, -1072, -1094, -1115, -1138, -1162, -1188, -1215, -1244, -1274,
-    -1307, -1340, -1377, -1415, -1453, -1496, -1538, -1584, -1631, -1680, -1732, -1783, -1839,
-    -1894, -1952, -2010, -2072, -2133, -2196, -2260, -2325, -2390, -2456, -2522, -2589,
-];
-
 /// `DBtoLIN` — a dB value in 0..=87 to a linear amplitude.
 fn db_to_lin(db: i32) -> f64 {
-    const AMPTABLE: [i32; 88] = [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 7, 8, 9, 10, 11, 13, 14, 16, 18, 20, 22, 25, 28,
-        32, 35, 40, 45, 51, 57, 64, 71, 80, 90, 101, 114, 128, 142, 159, 179, 202, 227, 256, 284,
-        318, 359, 405, 455, 512, 568, 638, 719, 881, 911, 1024, 1137, 1276, 1438, 1622, 1823, 2048,
-        2273, 2552, 2875, 3244, 3645, 4096, 4547, 5104, 5751, 6488, 7291, 8192, 9093, 10207, 11502,
-        12976, 14582, 16384, 18350, 20644, 23429, 26214, 29491, 32767,
-    ];
     if !(0..88).contains(&db) {
         return 0.0;
     }
-    AMPTABLE.at(db as usize) as f64 * 0.001
+    i32::from(AMPTABLE[db as usize]) as f64 * 0.001
 }
 
 /// espeak's `espeak_rand` (common.c) — a glibc-style LCG, reproduced exactly
@@ -633,7 +592,7 @@ impl Klatt {
     fn new(sample_rate: u32) -> Self {
         let samrate = sample_rate as f64;
         let mut k = Klatt {
-            rsn: std::array::from_fn(|_| Resonator::default()),
+            rsn: [Resonator::default(); N_RSN],
             samrate,
             minus_pi_t: -PI / samrate,
             two_pi_t: 2.0 * PI / samrate,
@@ -680,7 +639,6 @@ impl Klatt {
     }
 
     /// `setabc` at the synthesizer's own sample rate.
-    #[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
     fn set_abc(&mut self, ix: usize, f: i32, bw: i32) {
         let r = (self.minus_pi_t * bw as f64).exp();
         self.rsn[ix].c = -(r * r);
@@ -688,13 +646,7 @@ impl Klatt {
         self.rsn[ix].a = 1.0 - self.rsn[ix].b - self.rsn[ix].c;
     }
 
-    /// Run resonator `ix`, which keeps its own history.
-    fn resonate_at(&mut self, ix: usize, input: f64) -> f64 {
-        self.rsn.get_mut(ix).map_or(input, |r| r.resonate(input))
-    }
-
     /// `setzeroabc` — an ordinary resonator at `-f`, then inverted.
-    #[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
     fn set_zero_abc(&mut self, ix: usize, f: i32, bw: i32) {
         self.set_abc(ix, -f, bw);
         let r = &mut self.rsn[ix];
@@ -708,7 +660,6 @@ impl Klatt {
     }
 
     /// `frame_init` — derive per-block amplitudes and resonator coefficients.
-    #[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
     fn frame_init(&mut self, frame: &mut KtFrame) {
         const AMP_PAR_FACTOR: [f64; 7] = [0.6, 0.4, 0.15, 0.06, 0.04, 0.022, 0.03];
 
@@ -723,7 +674,7 @@ impl Klatt {
 
         let mut amp_par = [0.0f64; 7];
         for ix in 0..7 {
-            amp_par.put(ix, db_to_lin(frame.ap.at(ix)) * AMP_PAR_FACTOR.at(ix));
+            amp_par[ix] = db_to_lin(frame.ap[ix]) * AMP_PAR_FACTOR[ix];
         }
 
         let mut gain0 = frame.gain0 - 3;
@@ -734,14 +685,14 @@ impl Klatt {
 
         // Cascade formants 1..8 plus the nasal pole.
         for ix in R1C..=RNPC {
-            self.set_abc(ix, frame.fhz.at(ix), frame.bhz.at(ix));
+            self.set_abc(ix, frame.fhz[ix], frame.bhz[ix]);
         }
         self.set_zero_abc(RNZ, frame.fhz[F_NZ], frame.bhz[F_NZ]);
 
         // Parallel resonators, with the branch amplitude folded into `a`.
-        for ix in 0..7 {
-            self.set_abc(RNPP + ix, frame.fhz.at(ix), frame.bphz.at(ix));
-            self.rsn[RNPP + ix].a *= amp_par.at(ix);
+        for (ix, amp) in amp_par.iter().enumerate().take(7) {
+            self.set_abc(RNPP + ix, frame.fhz[ix], frame.bphz[ix]);
+            self.rsn[RNPP + ix].a *= amp;
         }
 
         // Output low-pass.
@@ -751,21 +702,6 @@ impl Klatt {
     /// `pitch_synch_par_reset` — recompute the period-dependent parameters at
     /// the start of every glottal period.
     fn pitch_synch_par_reset(&mut self, frame: &mut KtFrame) {
-        const B0: [i32; 224] = [
-            1200, 1142, 1088, 1038, 991, 948, 907, 869, 833, 799, 768, 738, 710, 683, 658, 634,
-            612, 590, 570, 551, 533, 515, 499, 483, 468, 454, 440, 427, 415, 403, 391, 380, 370,
-            360, 350, 341, 332, 323, 315, 307, 300, 292, 285, 278, 272, 265, 259, 253, 247, 242,
-            237, 231, 226, 221, 217, 212, 208, 204, 199, 195, 192, 188, 184, 180, 177, 174, 170,
-            167, 164, 161, 158, 155, 153, 150, 147, 145, 142, 140, 137, 135, 133, 131, 128, 126,
-            124, 122, 120, 119, 117, 115, 113, 111, 110, 108, 106, 105, 103, 102, 100, 99, 97, 96,
-            95, 93, 92, 91, 90, 88, 87, 86, 85, 84, 83, 82, 80, 79, 78, 77, 76, 75, 75, 74, 73, 72,
-            71, 70, 69, 68, 68, 67, 66, 65, 64, 64, 63, 62, 61, 61, 60, 59, 59, 58, 57, 57, 56, 56,
-            55, 55, 54, 54, 53, 53, 52, 52, 51, 51, 50, 50, 49, 49, 48, 48, 47, 47, 46, 46, 45, 45,
-            44, 44, 43, 43, 42, 42, 41, 41, 41, 41, 40, 40, 39, 39, 38, 38, 38, 38, 37, 37, 36, 36,
-            36, 36, 35, 35, 35, 35, 34, 34, 33, 33, 33, 33, 32, 32, 32, 32, 31, 31, 31, 31, 30, 30,
-            30, 30, 29, 29, 29, 29, 28, 28, 28, 28, 27, 27,
-        ];
-
         if frame.f0hz10 > 0 {
             // `T0` is 4× the number of samples in one pitch period.
             self.t0 = (40.0 * self.samrate) as i64 / frame.f0hz10 as i64;
@@ -792,7 +728,7 @@ impl Klatt {
             }
 
             // Shape of the "natural" glottal waveform.
-            self.pulse_shape_b = B0.at((self.nopen - 40).clamp(0, 223) as usize) as f64;
+            self.pulse_shape_b = f64::from(B0[(self.nopen - 40).clamp(0, 223) as usize]);
             self.pulse_shape_a = self.pulse_shape_b * self.nopen as f64 * 0.333;
 
             // Width of the "impulsive" glottal pulse.
@@ -807,11 +743,7 @@ impl Klatt {
             if frame.kskew as i64 > closed {
                 frame.kskew = closed as i32;
             }
-            self.skew = if self.skew >= 0 {
-                frame.kskew as i64
-            } else {
-                -(frame.kskew as i64)
-            };
+            self.skew = if self.skew >= 0 { frame.kskew as i64 } else { -(frame.kskew as i64) };
             self.t0 += self.skew;
             self.skew = -self.skew;
         } else {
@@ -826,22 +758,14 @@ impl Klatt {
         // Reset pitch-synchronously, or at the update rate when f0 = 0.
         if self.t0 != 4 || self.ns == 0 {
             self.decay = 0.033 * frame.tltdb as f64;
-            self.onemd = if self.decay > 0.0 {
-                1.0 - self.decay
-            } else {
-                1.0
-            };
+            self.onemd = if self.decay > 0.0 { 1.0 - self.decay } else { 1.0 };
         }
     }
 
     /// `impulsive_source` — a doublet through the glottal resonator.
     fn impulsive_source(&mut self) -> f64 {
         const DOUBLET: [f64; 3] = [0.0, 13_000_000.0, -13_000_000.0];
-        self.imp_vwave = if self.nper < 3 {
-            DOUBLET.at(self.nper as usize)
-        } else {
-            0.0
-        };
+        self.imp_vwave = if self.nper < 3 { DOUBLET[self.nper as usize] } else { 0.0 };
         let v = self.imp_vwave;
         self.rsn[RGL].resonate(v)
     }
@@ -856,20 +780,6 @@ impl Klatt {
         }
         self.nat_vwave = 0.0;
         0.0
-    }
-
-    /// `sampled_source` — a recorded glottal pulse, stretched to the period.
-    fn sampled_source(&self, samples: &[i16]) -> f64 {
-        const SAMPLE_FACTOR: f64 = 3.0;
-        if self.t0 == 0 {
-            return 0.0;
-        }
-        let n = samples.len();
-        let position = self.nper as f64 / self.t0 as f64 * n as f64;
-        let ix = position as usize;
-        let current = f64::from(samples.at(ix % n));
-        let next = f64::from(samples.at((ix + 1) % n));
-        (current + (next - current) * position.fract()) * SAMPLE_FACTOR
     }
 
     /// `gen_noise` — a one-pole low-passed random sequence.
@@ -915,9 +825,6 @@ impl Klatt {
             for _ in 0..4 {
                 voice = match self.glsource {
                     2 => self.natural_source(),
-                    3 => self.sampled_source(&NATURAL_SAMPLES),
-                    4 => self.sampled_source(&NATURAL_SAMPLES2),
-                    5 => voice, // a sawtooth, below
                     _ => self.impulsive_source(),
                 };
                 if self.nper >= self.t0 {
@@ -926,11 +833,6 @@ impl Klatt {
                 }
                 voice = self.rsn[RLP].resonate(voice);
                 self.nper += 1;
-            }
-
-            if self.glsource == 5 {
-                let phase = self.nper as f64 / (self.t0 as f64).max(1.0);
-                voice = (phase * 2.0 - 1.0) * 6000.0;
             }
 
             // Tilt the source spectrum down by soft low-pass filtering.
@@ -951,7 +853,7 @@ impl Klatt {
             let mut casc = self.rsn[RNZ].antiresonate(glotout);
             casc = self.rsn[RNPC].resonate(casc);
             for ix in (R1C..=R8C).rev() {
-                casc = self.resonate_at(ix, casc);
+                casc = self.rsn[ix].resonate(casc);
             }
             let mut out_s = casc;
 
@@ -964,8 +866,8 @@ impl Klatt {
             // summed with alternating signs.
             let sourc = frics + par_glotout - self.glotlast;
             self.glotlast = par_glotout;
-            for ix in R2P..=R6P {
-                out_s = self.resonate_at(ix, sourc) - out_s;
+            for rsn in &mut self.rsn[R2P..=R6P] {
+                out_s = rsn.resonate(sourc) - out_s;
             }
             out_s = self.amp_bypas * sourc - out_s;
 
@@ -1017,35 +919,34 @@ const N_KLATTP: usize = 10;
 /// parallel-branch parameters toward the *next* frame, then advances them once
 /// per `STEPSIZE` block while `parwave` fills the block.
 ///
-/// One deliberate divergence from C, documented in GAPS §1.2:
+/// Two deliberate divergences from C, both documented in GAPS §1.2:
 ///   * a frame **without** `FRFLAG_KLATT` carries no Klatt parameters at all,
 ///     and upstream then synthesizes silence (every `klattp` is zero, so
 ///     `amp_voice == DBtoLIN(-7) == 0`).  Here such a frame falls back to the
 ///     `KlattInit` defaults and the frame's own `rms`, so a Klatt voice with
 ///     non-Klatt phoneme data still speaks.
-#[expect(clippy::indexing_slicing, reason = "indices are bounded by the loops over these lists")]
+///   * the result is peak-normalized rather than scaled by `wdata->amplitude`,
+///     because the caller applies its own AGC.
 pub fn synthesize_frames_klatt(
     frames: &[super::phondata::SpectFrame],
     amps: &[f64],
     pitch: &[f64],
+    duration_scale: &[f64],
     sample_rate: u32,
-    // `klatt <n>` in the voice: the glottal source, 1–5.
-    source: u8,
-    scale: &super::wavegen::FormantScale,
 ) -> Vec<i32> {
     use super::phondata::FRFLAG_KLATT;
 
     let mut kt = Klatt::new(sample_rate);
-    if (1..=5).contains(&source) {
-        kt.glsource = source.into();
-        kt.scale_wav = SCALE_WAV_TAB.at(source.into());
-    }
     let mut kt_frame = KtFrame::default();
     let mut raw: Vec<f64> = Vec::new();
 
     for (fi, fr) in frames.iter().enumerate() {
         let next = frames.get(fi + 1).unwrap_or(fr);
-        let length = fr.duration();
+        let length = if fr.length == 0 {
+            0
+        } else {
+            fr.dur_samples(duration_scale.get(fi).copied().unwrap_or(1.0))
+        };
         if length == 0 {
             continue;
         }
@@ -1063,27 +964,26 @@ pub fn synthesize_frames_klatt(
             // `FricBP`, `Turb` are never fed to the synthesizer), and zeroes
             // the whole set for a non-Klatt frame.
             if ix >= 5 || !klatt_flag {
-                klattp.put(ix, 0);
-                klattp1.put(ix, 0.0);
-                klattp_inc.put(ix, 0.0);
+                klattp[ix] = 0;
+                klattp1[ix] = 0.0;
+                klattp_inc[ix] = 0.0;
             } else {
-                klattp.put(ix, fr.klattp.at(ix) as i32);
-                klattp1.put(ix, klattp.at(ix) as f64);
-                klattp_inc.put(ix, (next.klattp.at(ix) as i32 - klattp.at(ix)) as f64 * step_over_len);
+                klattp[ix] = fr.klattp[ix] as i32;
+                klattp1[ix] = klattp[ix] as f64;
+                klattp_inc[ix] = (next.klattp[ix] as i32 - klattp[ix]) as f64 * step_over_len;
             }
         }
 
-        for ix in 1..6 {
-            peaks[ix].freq1 = scale.freq(ix, fr.ffreq.at(ix)) as f64 / 256.0;
-            peaks[ix].freq = peaks.at(ix).freq1 as i32;
-            peaks[ix].freq_inc = (scale.freq(ix, next.ffreq.at(ix)) as f64 / 256.0 - peaks.at(ix).freq1) * step_over_len;
+        for (ix, pk) in peaks.iter_mut().enumerate().take(6).skip(1) {
+            pk.freq1 = fr.ffreq[ix] as f64;
+            pk.freq = pk.freq1 as i32;
+            pk.freq_inc = (next.ffreq[ix] as f64 - pk.freq1) * step_over_len;
 
             if ix < 4 {
                 // Klatt bandwidth for F1..F3; the rest are fixed.
-                let width = f64::from(scale.width.at(ix)) / 256.0;
-                peaks[ix].bw1 = fr.bw.at(ix) as f64 * 2.0 * width;
-                peaks[ix].bw = peaks.at(ix).bw1 as i32;
-                peaks[ix].bw_inc = (next.bw.at(ix) as f64 * 2.0 * width - peaks.at(ix).bw1) * step_over_len;
+                pk.bw1 = fr.bw[ix] as f64 * 2.0;
+                pk.bw = pk.bw1 as i32;
+                pk.bw_inc = (next.bw[ix] as f64 * 2.0 - pk.bw1) * step_over_len;
             }
         }
 
@@ -1104,22 +1004,22 @@ pub fn synthesize_frames_klatt(
 
         if klatt_flag {
             // The frame carries the extra parallel-resonator parameters.
-            for ix in 1..7 {
-                peaks[ix].bp1 = fr.klatt_bp.at(ix) as f64 * 4.0;
-                peaks[ix].bp = peaks.at(ix).bp1 as i32;
-                peaks[ix].bp_inc = (next.klatt_bp.at(ix) as f64 * 4.0 - peaks.at(ix).bp1) * step_over_len;
+            for (ix, pk) in peaks.iter_mut().enumerate().take(7).skip(1) {
+                pk.bp1 = fr.klatt_bp[ix] as f64 * 4.0;
+                pk.bp = pk.bp1 as i32;
+                pk.bp_inc = (next.klatt_bp[ix] as f64 * 4.0 - pk.bp1) * step_over_len;
 
-                peaks[ix].ap1 = fr.klatt_ap.at(ix) as f64;
-                peaks[ix].ap = peaks.at(ix).ap1 as i32;
-                peaks[ix].ap_inc = (next.klatt_ap.at(ix) as f64 - peaks.at(ix).ap1) * step_over_len;
+                pk.ap1 = fr.klatt_ap[ix] as f64;
+                pk.ap = pk.ap1 as i32;
+                pk.ap_inc = (next.klatt_ap[ix] as f64 - pk.ap1) * step_over_len;
             }
         } else {
             // Divergence (see the fn doc): keep the `KlattInit` defaults so a
             // non-Klatt frame is audible instead of silent.
             let dflt = KtFrame::default();
-            for ix in 1..7 {
-                peaks[ix].ap1 = dflt.ap.at(ix) as f64;
-                peaks[ix].ap = dflt.ap.at(ix);
+            for (ix, pk) in peaks.iter_mut().enumerate().take(7).skip(1) {
+                pk.ap1 = dflt.ap[ix] as f64;
+                pk.ap = dflt.ap[ix];
                 klattp[0] = dflt.avdb; // AV
                 klattp1[0] = dflt.avdb as f64;
             }
@@ -1129,12 +1029,8 @@ pub fn synthesize_frames_klatt(
         let mut sample_count = 0usize;
         // The frame's own loudness: `rms` for the fallback path, where AV is a
         // constant; for a real Klatt frame AV already carries it.
-        let rms_scale = if klatt_flag {
-            1.0
-        } else {
-            (fr.rms as f64 / 64.0).max(0.05)
-        };
-        let amplitude = amps.get(fi).copied().unwrap_or(1.0) * rms_scale * 75.625;
+        let rms_scale = if klatt_flag { 1.0 } else { (fr.rms as f64 / 64.0).max(0.05) };
+        let amplitude = amps.get(fi).copied().unwrap_or(1.0) * rms_scale * 60.0;
         let f0_start = pitch.get(fi).copied().unwrap_or(120.0).max(50.0);
         let f0_end = pitch.get(fi + 1).copied().unwrap_or(f0_start).max(50.0);
 
@@ -1144,14 +1040,14 @@ pub fn synthesize_frames_klatt(
 
             // F6..F8 are fixed cascade values set at init; F0's slot holds the
             // nasal zero.
-            for ix in 0..6 {
-                kt_frame.fhz.put(ix, peaks.at(ix).freq);
+            for (ix, pk) in peaks.iter().enumerate().take(6) {
+                kt_frame.fhz[ix] = pk.freq;
                 if ix < 4 {
-                    kt_frame.bhz.put(ix, peaks.at(ix).bw);
+                    kt_frame.bhz[ix] = pk.bw;
                 }
             }
-            for ix in 1..7 {
-                kt_frame.ap.put(ix, peaks.at(ix).ap);
+            for (ix, pk) in peaks.iter().enumerate().take(7).skip(1) {
+                kt_frame.ap[ix] = pk.ap;
             }
 
             kt_frame.avdb = klattp[0];
@@ -1176,8 +1072,8 @@ pub fn synthesize_frames_klatt(
                 pk.ap = pk.ap1 as i32;
             }
             for ix in 0..N_KLATTP {
-                klattp1[ix] += klattp_inc.at(ix);
-                klattp.put(ix, klattp1.at(ix) as i32);
+                klattp1[ix] += klattp_inc[ix];
+                klattp[ix] = klattp1[ix] as i32;
             }
 
             let nspfr = (length - sample_count).min(STEPSIZE);
@@ -1187,12 +1083,15 @@ pub fn synthesize_frames_klatt(
         }
     }
 
-    // Fade the tail out over the last 64 samples.
+    // Fade the tail out over the last 64 samples, then peak-normalize the run
+    // to ~0.5 full-scale so the caller's AGC has a consistent level.
     let n = raw.len();
     for (i, v) in raw.iter_mut().enumerate().skip(n.saturating_sub(64)) {
         *v *= (n - i) as f64 / 64.0;
     }
-    raw.iter().map(|&v| v as i32).collect()
+    let peak = raw.iter().fold(0.0f64, |m, &v| m.max(v.abs())).max(1e-9);
+    let scale = 0.5 * 32767.0 / peak;
+    raw.iter().map(|&v| (v * scale) as i32).collect()
 }
 
 #[cfg(test)]
@@ -1229,12 +1128,8 @@ mod tests {
     fn nasal_antiresonator_has_unity_dc_gain() {
         let mut kt = Klatt::new(22_050);
         kt.set_zero_abc(RNZ, 280, 89);
-        let r = kt.rsn[RNZ].clone();
-        assert!(
-            (r.a + r.b + r.c - 1.0).abs() < 1e-9,
-            "DC gain {}",
-            r.a + r.b + r.c
-        );
+        let r = kt.rsn[RNZ];
+        assert!((r.a + r.b + r.c - 1.0).abs() < 1e-9, "DC gain {}", r.a + r.b + r.c);
     }
 
     /// `setzeroabc` with f = 0, bw = 0 leaves `a == 0`; C guards the inversion
@@ -1253,11 +1148,7 @@ mod tests {
     #[test]
     fn period_and_open_phase_follow_f0() {
         let mut kt = Klatt::new(22_050);
-        let mut fr = KtFrame {
-            f0hz10: 1000,
-            kopen: 40,
-            ..KtFrame::default()
-        };
+        let mut fr = KtFrame { f0hz10: 1000, kopen: 40, ..KtFrame::default() };
         fr.avdb_tmp = fr.avdb - 7;
         kt.pitch_synch_par_reset(&mut fr);
         // 100 Hz at 22050 Hz → 4 × 220.5 samples per period.
@@ -1266,10 +1157,7 @@ mod tests {
         assert!((kt.amp_voice - db_to_lin(52)).abs() < 1e-12);
 
         // F0 = 0 means "unvoiced": no period, no voicing amplitude.
-        let mut fr = KtFrame {
-            f0hz10: 0,
-            ..KtFrame::default()
-        };
+        let mut fr = KtFrame { f0hz10: 0, ..KtFrame::default() };
         kt.pitch_synch_par_reset(&mut fr);
         assert_eq!(kt.t0, 4);
         assert_eq!(kt.amp_voice, 0.0);
@@ -1293,25 +1181,19 @@ mod tests {
         let frames = vec![fr.clone(), fr];
         let pcm = klatt_frames_pcm(&frames);
         assert!(pcm.iter().any(|&s| s != 0), "engine produced silence");
-        assert!(
-            pcm.iter().all(|&s| s.abs() <= 32767),
-            "output left i16 range"
-        );
+        assert!(pcm.iter().all(|&s| s.abs() <= 32767), "output left i16 range");
 
         // Energy around F1 (700 Hz) must exceed the null between F2 and F3.
         let f1 = band_energy(&pcm, 600.0, 800.0, 22_050.0);
         let null = band_energy(&pcm, 1700.0, 1900.0, 22_050.0);
-        assert!(
-            f1 > null * 2.0,
-            "F1 {f1:.1} not above the inter-formant null {null:.1}"
-        );
+        assert!(f1 > null * 2.0, "F1 {f1:.1} not above the inter-formant null {null:.1}");
     }
 
     /// Render helper: run the frame engine at unit amplitude and 120 Hz.
     fn klatt_frames_pcm(frames: &[crate::synthesize::phondata::SpectFrame]) -> Vec<i32> {
         let amps = vec![1.0; frames.len()];
         let pitch = vec![120.0; frames.len()];
-        synthesize_frames_klatt(frames, &amps, &pitch, 22_050, 1, &Default::default())
+        synthesize_frames_klatt(frames, &amps, &pitch, &[], 22_050)
     }
 
     /// Mean DFT magnitude over a frequency band — a band has to be summed

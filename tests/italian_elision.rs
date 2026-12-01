@@ -21,10 +21,7 @@ fn tens_elide_before_uno_and_otto() {
     for n in ["41", "48", "81", "88", "91", "98"] {
         let got = ipa(n);
         // Must not contain the un-elided "…a uno/otto" (a separate vowel then stress).
-        assert!(
-            !got.contains("aˈuno") && !got.contains("aˈɔ"),
-            "{n} not elided: {got}"
-        );
+        assert!(!got.contains("aˈuno") && !got.contains("aˈɔ"), "{n} not elided: {got}");
     }
     // Within hundreds too: 131 = "cento trentuno".
     assert!(ipa("131").ends_with("trˈeːntˈuno"), "{}", ipa("131"));
@@ -46,14 +43,10 @@ fn consonant_initial_units_are_not_elided() {
 #[test]
 fn other_languages_unaffected() {
     // English and Spanish keep their (non-eliding) composition.
-    if let Some(t) = Translator::new("en", None).ok() {
+    if let Ok(t) = Translator::new("en", None) {
         assert_eq!(t.text_to_ipa("31").unwrap(), "θˈɜːti wˈɒn");
     }
-    if let Some(t) = Translator::new("es", None).ok() {
-        assert!(
-            t.text_to_ipa("31").unwrap().contains("tɾˌeɪnta"),
-            "{}",
-            t.text_to_ipa("31").unwrap()
-        );
+    if let Ok(t) = Translator::new("es", None) {
+        assert!(t.text_to_ipa("31").unwrap().contains("tɾˌeɪnta"), "{}", t.text_to_ipa("31").unwrap());
     }
 }

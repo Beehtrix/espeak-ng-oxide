@@ -12,7 +12,6 @@
 //! first audio of a long utterance is available after its first clause rather
 //! than after its last.  Cancellation is checked between chunks, so it takes
 //! effect part-way through as well.
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -89,14 +88,11 @@ impl AsyncSynth {
         let worker_shared = Arc::clone(&shared);
         let mut callback = callback;
         let worker = thread::spawn(move || worker_loop(engine, worker_shared, &mut callback));
-        Ok(AsyncSynth {
-            shared,
-            worker: Some(worker),
-        })
+        Ok(AsyncSynth { shared, worker: Some(worker) })
     }
 
     fn enqueue(&self, cmd: Command) {
-        lock(&self.shared).queue.push_back(cmd);
+        self.shared.state.lock().unwrap().queue.push_back(cmd);
         self.shared.work_available.notify_one();
     }
 
@@ -117,7 +113,7 @@ impl AsyncSynth {
 
     /// Clear the queue and stop the in-flight utterance's delivery (`espeak_Cancel`).
     pub fn cancel(&self) {
-        let mut st = lock(&self.shared);
+        let mut st = self.shared.state.lock().unwrap();
         st.queue.clear();
         st.cancel = true;
         drop(st);
@@ -126,15 +122,15 @@ impl AsyncSynth {
 
     /// Block until the queue drains and the worker is idle (`espeak_Synchronize`).
     pub fn synchronize(&self) {
-        let mut st = lock(&self.shared);
+        let mut st = self.shared.state.lock().unwrap();
         while !st.queue.is_empty() || st.busy {
-            st = recover(self.shared.became_idle.wait(st));
+            st = self.shared.became_idle.wait(st).unwrap();
         }
     }
 
     /// True if the worker is busy or has queued work.
     pub fn is_speaking(&self) -> bool {
-        let st = lock(&self.shared);
+        let st = self.shared.state.lock().unwrap();
         !st.queue.is_empty() || st.busy
     }
 }
@@ -142,7 +138,7 @@ impl AsyncSynth {
 impl Drop for AsyncSynth {
     fn drop(&mut self) {
         {
-            let mut st = lock(&self.shared);
+            let mut st = self.shared.state.lock().unwrap();
             st.stop = true;
             st.queue.clear();
         }
@@ -153,15 +149,6 @@ impl Drop for AsyncSynth {
     }
 }
 
-/// A lock poisoned by a panicking callback still guards consistent state.
-fn recover<T>(result: std::sync::LockResult<T>) -> T {
-    result.unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-fn lock(shared: &Shared) -> std::sync::MutexGuard<'_, State> {
-    recover(shared.state.lock())
-}
-
 fn worker_loop(
     mut engine: EspeakNg,
     shared: Arc<Shared>,
@@ -169,19 +156,18 @@ fn worker_loop(
 ) {
     loop {
         let cmd = {
-            let mut st = lock(&shared);
+            let mut st = shared.state.lock().unwrap();
             while st.queue.is_empty() && !st.stop {
                 shared.became_idle.notify_all();
-                st = recover(shared.work_available.wait(st));
+                st = shared.work_available.wait(st).unwrap();
             }
             if st.stop {
                 return;
             }
             st.cancel = false;
             st.busy = true;
-            st.queue.pop_front()
+            st.queue.pop_front().unwrap()
         };
-        let Some(cmd) = cmd else { continue };
 
         match cmd {
             Command::SetParameter(p, v) => engine.set_parameter(p, v),
@@ -199,7 +185,7 @@ fn worker_loop(
                     // callback (upstream #2288 makes the same guarantee for the
                     // audio device).  Checking only between the `CHUNK_SAMPLES`
                     // pieces below let a whole clause through.
-                    if lock(&shared).cancel {
+                    if shared.state.lock().unwrap().cancel {
                         pending = None;
                         return true;
                     }
@@ -221,7 +207,7 @@ fn worker_loop(
             }
         }
 
-        let mut st = lock(&shared);
+        let mut st = shared.state.lock().unwrap();
         st.busy = false;
         if st.queue.is_empty() {
             shared.became_idle.notify_all();
@@ -247,26 +233,20 @@ fn stream_chunk(
     // An empty final chunk still signals completion (and carries the events).
     if n == 0 {
         if last {
-            return callback(AsyncChunk {
-                text,
-                samples: &[],
-                sample_rate,
-                is_final: true,
-                events,
-            });
+            return callback(AsyncChunk { text, samples: &[], sample_rate, is_final: true, events });
         }
         return false;
     }
     let mut off = 0;
     while off < n {
-        if lock(&shared).cancel {
+        if shared.state.lock().unwrap().cancel {
             return true;
         }
         let end = (off + CHUNK_SAMPLES).min(n);
         let is_final = last && end == n;
         let stop = callback(AsyncChunk {
             text,
-            samples: samples.get(off..end).unwrap_or_default(),
+            samples: &samples[off..end],
             sample_rate,
             is_final,
             events: if is_final { events } else { &[] },
@@ -274,7 +254,7 @@ fn stream_chunk(
         off = end;
         if stop {
             // Callback asked to stop: drop the rest of the queue too.
-            lock(&shared).queue.clear();
+            shared.state.lock().unwrap().queue.clear();
             return true;
         }
     }
@@ -316,21 +296,14 @@ mod tests {
 
         // Two utterances → two "final" chunks; the long one spans several chunks.
         assert_eq!(finals.load(Ordering::SeqCst), 2, "expected 2 final chunks");
-        assert!(
-            chunks.load(Ordering::SeqCst) > 2,
-            "long utterance should stream >1 chunk"
-        );
+        assert!(chunks.load(Ordering::SeqCst) > 2, "long utterance should stream >1 chunk");
         // Concatenated chunks equal a direct synth of both.
         let direct: usize = {
             let e = EspeakNg::new("en").unwrap();
             e.synth("hello world how are you today").unwrap().0.len()
                 + e.synth("goodbye").unwrap().0.len()
         };
-        assert_eq!(
-            total.load(Ordering::SeqCst),
-            direct,
-            "streamed samples must match direct synth"
-        );
+        assert_eq!(total.load(Ordering::SeqCst), direct, "streamed samples must match direct synth");
     }
 
     #[test]
@@ -350,10 +323,7 @@ mod tests {
         }
         synth.synchronize();
         // Returning `true` on the first chunk drops the rest of the queue.
-        assert!(
-            count.load(Ordering::SeqCst) < 10,
-            "callback stop did not drop the queue"
-        );
+        assert!(count.load(Ordering::SeqCst) < 10, "callback stop did not drop the queue");
     }
 
     #[test]
@@ -381,9 +351,6 @@ mod tests {
 
         let utts = per_utt.lock().unwrap();
         assert_eq!(utts.len(), 2, "expected two utterances: {utts:?}");
-        assert!(
-            utts[1] > utts[0],
-            "queued SetParameter(slow) did not lengthen later utterance: {utts:?}"
-        );
+        assert!(utts[1] > utts[0], "queued SetParameter(slow) did not lengthen later utterance: {utts:?}");
     }
 }

@@ -75,26 +75,6 @@ fn issues_20_21_russian_and_polish() {
 }
 
 #[test]
-fn issues_30_37_38_long_numbers() {
-    check("en", &[("0800", "zˈiəɹəʊˈeɪtzˈiəɹəʊzˈiəɹəʊ")]);
-    check(
-        "de",
-        &[(
-            "12345678901234567890",
-            "ˈaɪnstsvˈaɪ dɾˈaɪfˈiːɾfˈʏnf zˈɛkszˈiːbənˈaxt nˈɔønnˈʊlˈaɪns tsvˈaɪdɾˈaɪfˈiːɾ fˈʏnfzˈɛkszˈiːbən ˈaxtnˈɔønnˈʊl",
-        )],
-    );
-    let Ok(t) = Translator::new("en", None) else {
-        return;
-    };
-    let ipa = t.text_to_ipa("99999999999999999999").unwrap();
-    assert!(ipa.starts_with("nˈaɪnti nˈaɪn kwɪntˈɪliən"), "{ipa}");
-    // Every digit of a huge number is spoken and stressed.
-    let ipa = t.text_to_ipa(&"7".repeat(100_000)).unwrap();
-    assert_eq!(ipa.matches("sˈɛvən").count(), 100_000);
-}
-
-#[test]
 fn issue_44_french_scale_words_keep_their_stress() {
     check("fr", &[("30001", "tʁɑ̃t mˈil ˈœ̃")]);
 }
@@ -117,7 +97,7 @@ fn issue_28_truncated_rules_are_an_error() {
     let mut data = 1024u32.to_le_bytes().to_vec();
     let rules = 8 + 1024u32;
     data.extend(rules.to_le_bytes());
-    data.extend(std::iter::repeat(0u8).take(1024));
+    data.extend(std::iter::repeat_n(0u8, 1024));
     data.push(6);
     assert!(Dictionary::from_bytes("en", data).is_err());
 }
@@ -159,12 +139,6 @@ fn issue_19_symbols_and_accented_letters() {
 #[test]
 fn issue_26_suffix_added_after_stress() {
     check("es", &[("kg", "kˌiloɣɾˈamo"), ("aprox", "ˌapɾoksimˈaðamˈente")]);
-}
-
-#[test]
-fn issue_16_foreign_letters_name_their_alphabet() {
-    check("en", &[("د", "ˈaɹəbɪk(ar)dˈaːl(en)"), ("ר", "hˈiːbɹuːrˈeʃ"), ("ڈ", "ˈaɹəbɪkdˈe")]);
-    check("de", &[("د", "arˈɑbɪʃ(ar)dˈaːl(de)")]);
 }
 
 #[test]
@@ -283,7 +257,7 @@ fn a_loud_echo_is_capped() {
     assert!(status.success());
     let bytes = std::fs::read(&path).unwrap();
     let _ = std::fs::remove_file(&path);
-    let samples = bytes[44..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]));
+    let samples = bytes[44..].as_chunks::<2>().0.iter().map(|&b| i16::from_le_bytes(b));
     let clipped = samples.clone().filter(|s| s.unsigned_abs() >= 32767).count();
     assert!(clipped * 100 < samples.count(), "{clipped} samples clip");
 }

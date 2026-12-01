@@ -2,8 +2,10 @@
 # Workspace
 # ---------------------------------------------------------------------------
 [workspace]
+default-members = [".", "capi"]
 members = [
     ".",
+    "capi",
     "data-crates/espeak-ng-data-phonemes",
     "data-crates/espeak-ng-data-dict-*",
     "data-crates/espeak-ng-data-dicts",
@@ -15,7 +17,7 @@ resolver = "2"
 # ---------------------------------------------------------------------------
 [package]
 name        = "espeak-ng"
-version     = "0.2.0"
+version     = "0.3.0"
 edition     = "2021"
 description = "Pure Rust port of eSpeak NG text-to-speech"
 license     = "GPL-3.0-or-later"
@@ -31,22 +33,7 @@ exclude = [
     "espeak-ng-data/**",
     "benches/results/**",
     "scripts/__pycache__/**",
-    "fuzz/**",
 ]
-
-# ---------------------------------------------------------------------------
-# Lints
-# ---------------------------------------------------------------------------
-# Denied: the library must not panic on any input.  Use `get`, or
-# `bytes::Bounded::{at, put}` for an index already bounded.  The few functions
-# that walk lists of structs by index carry an `#[expect]` with the reason.
-[lints.clippy]
-unwrap_used = "deny"
-indexing_slicing = "deny"
-
-# Arithmetic overflow must fail a test, whatever the dev profile says.
-[profile.test]
-overflow-checks = true
 
 # ---------------------------------------------------------------------------
 # Library

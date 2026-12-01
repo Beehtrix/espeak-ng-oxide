@@ -1,17 +1,18 @@
 [package]
 name = "espeak-ng-fuzz"
 version = "0.0.0"
-edition = "2021"
 publish = false
+edition = "2021"
 
 [package.metadata]
 cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-espeak-ng = { path = "..", default-features = false }
 
-# Not a member of the parent workspace: it needs nightly and libFuzzer.
+[dependencies.espeak-ng]
+path = ".."
+
 [workspace]
 
 [[bin]]
@@ -31,6 +32,27 @@ bench = false
 [[bin]]
 name = "text_to_ipa"
 path = "fuzz_targets/text_to_ipa.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "translate_text"
+path = "fuzz_targets/translate_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "read_clauses"
+path = "fuzz_targets/read_clauses.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ssml_document"
+path = "fuzz_targets/ssml_document.rs"
 test = false
 doc = false
 bench = false

@@ -1,7 +1,6 @@
 //! Error types for the espeak-ng-rs library.
 #![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
-
 use crate::phoneme::PhonemeFeature;
 
 /// All errors that can be produced by the espeak-ng-rs library.
@@ -15,6 +14,7 @@ pub enum Error {
     // Variants that map 1-to-1 onto espeak_ng_STATUS codes
     // C: ENS_COMPILE_ERROR
     // ------------------------------------------------------------------
+
     /// `ENS_COMPILE_ERROR` — a compile error occurred in voice/dictionary data.
     #[error("compile error in voice/dictionary data")]
     CompileError,
@@ -87,6 +87,7 @@ pub enum Error {
     // ------------------------------------------------------------------
     // Rust-native errors
     // ------------------------------------------------------------------
+
     /// The data path does not exist or cannot be opened.
     #[error("data path error: {0}")]
     DataPath(String),

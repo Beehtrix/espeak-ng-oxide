@@ -7,88 +7,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Breaking
+### Added
 
-This release changes the public API and needs to be 0.3.0. `MIGRATION.md` lists
-every break that `cargo semver-checks` reports against 0.2.0, with the
-replacements. In short:
-
-- `VoiceParams::formant_freq_pct`, `formant_height_pct` and `formant_width_pct`
-  are replaced by `formants: FormantScale`, in C's units;
-  `formant_scaling_active()` is gone.
-- `wavegen::SynthSegment`, `wavegen_segment()` and
-  `setlengths::length_mod_to_samples()` are removed.
-- `synthesize_frames_klatt`, `calc_vowel_length_mod` and `get_vowel_stress`
-  take more parameters.
-- Several public structs have new fields, and `NumberGrammar` has a private
-  one, so it can no longer be built with a struct literal.
-- `Token` has a new variant, `Operator`.
-
-The high-level API (`EspeakNg`, `Translator`, `VoiceSpec`, the CLI) is unchanged.
+- `EspeakNg::set_phoneme_events(enable, ipa)` (C `espeak_ng_SetPhonemeEvents`)
+  turns on one `EventKind::Phoneme` per phoneme, plain text and SSML alike. The
+  name is the mnemonic with `,`/`'` stress, or the IPA name the phoneme's
+  program picks in context, cut to 8 bytes as C's event string is. Positions
+  and samples follow C's `Generate`. `VoiceParams` gains `phoneme_events`.
+- C ABI: the callback receives the engine's events as C does (`PLAY`,
+  `PHONEME`, `MARK`, `SAMPLERATE` after a voice change, ...), grouped into 60 ms
+  buffers by sample. `espeak_Initialize` options and `espeak_ng_SetPhonemeEvents`
+  enable phoneme events; `espeak_SetPhonemeTrace` and `espeak_SetPhonemeCallback`
+  receive one phoneme string per clause of plain-text requests (SSML requests
+  produce none).
 
 ### Changed
 
-- **Bundled data** refreshed from espeak-ng master `f0fb11a8` (1.53.0) (#46).
-- **Audio timing and loudness follow C.** The wave generator is a port of
-  `Wavegen()` as one continuous state machine, and vowel lengths follow
-  `CalcLengths`/`LookupSpect` instead of fitted constants. All speech sounds
-  different.
-- **Currency and titles read as in C** (#27): `$5` is "dollar five", `5€` in
-  Spanish "cinco euro"; `Dr. Smith` ends a clause. A minus before a currency
-  amount is still spoken, which C drops.
-- Numbers longer than the language's `max_digits` are read digit by digit (#37),
-  and leading-zero strings are one word (#38).
-- Invalid UTF-8 input is replaced instead of rejected (#33).
-- Clippy's `unwrap_used` and `indexing_slicing` are denied, `unsafe` is forbidden
-  outside `c-oracle`, and CI has clippy and fuzz jobs (#29); truncating
-  casts are denied in the file parsers.
+- **Breaking: `phoneme::table::compile_phontab` returns `Result<Vec<u8>>`.**
+  More than 255 tables, or more than 255 phonemes in one table, is
+  `InvalidData`, because the file stores each count in one byte.
+- **Breaking: `soundicon::split_pieces` no longer loads SSML `<audio>`.** The
+  parameters are unchanged. With `markup`, every tag and any fallback content
+  stay in the text, and the clause reader loads the clip and the generator plays
+  it. A caller that expects `Piece::Icon` for `<audio>` receives `Piece::Text`.
+- **Breaking: `SynthEvent` and `EventKind` carry the fields of C's
+  `espeak_EVENT`.** The values follow espeak-ng's own event transcripts:
+  - `SynthEvent.text_position` is `u32` and counts characters from 1 (it was a
+    0-based byte offset). `SynthEvent` gains `length: u32` (characters; 0 where
+    unknown) and `sample: u64`, and is `#[non_exhaustive]`.
+  - `EventKind::Word(n)` counts words across the message from 1 (it was
+    0-based). `Sentence` becomes `Sentence(n)` and `End` becomes `End(n)`, both
+    numbered from 1 as C numbers them.
+  - New kinds `SampleRate(hz)`, always the first event, and `Play(uri)`.
+  - `MsgTerminated` stays the last event with every position zero, as C's
+    retrieval mode delivers it. Read the total duration from the PCM length,
+    not from its `audio_position_ms`.
+  - Plain-text word positions are heuristic (the input is scanned for word
+    starts and paired with spoken words by index), and plain-text word `length`
+    is 0. Remaining differences from C are tracked by `tests/c_events.rs`.
+  - The C ABI crate delivers each event's `sample`, `text_position` and
+    `length` as the engine reports them, sets `END` `num` to the number of
+    sentences so far, and keeps a sentence at the position the engine gave
+    it. A word whose `length` is 0 is measured in the text, as before.
 
-- A `Translator` reads its data once instead of on every call.
-- **Timing follows `CalcLengths` throughout:** each language's own stress lengths
-  and amplitudes, length tables and tonic lengthening; consonant lengths and
-  the pauses before consonants; a voiced stop's murmur after a vowel; the
-  shortest sequence; clause pauses by punctuation (400 ms for a full stop,
-  200 for a comma, 300 for `;` and `:`, 450 for `!`, all scaled by the rate);
-  and words run together without a gap.
-- **Lexical tones are sung.** Mandarin, Cantonese, Vietnamese and the other
-  tone languages take each syllable's pitch from its tone.
+### Removed
+
+- **The crate-wide ban on unchecked indexing and `unwrap`.** The crate no
+  longer denies `clippy::indexing_slicing` or `clippy::unwrap_used`, so nothing
+  guarantees that the library does not panic on some input. The code holds
+  1,707 unchecked indexing sites and 49 `unwrap` calls; `tests/lint/check.py`
+  fails CI if either count rises; `dictionary::flags` and `error` still deny
+  both. Seven modules (`dictionary::file`,
+  `dictionary::transpose`, `phoneme::load`, `phoneme::source`,
+  `phoneme::table`, `translate::cardinal` and `voices`) also no longer deny
+  `clippy::cast_possible_truncation`.
+- **Breaking:** the modules `translate::semivowels`, `synthesize::lang_prosody`
+  and `synthesize::speech_player`.
+- **Breaking:** the SSML text walker `translate::ssml` (`process_markup`,
+  `process_markup_with_marks`, `process_markup_opts`, `strip_markup`,
+  `document_prosody`, `Segment`, `Mark`, `SayAs`, `Prosody`) and
+  `translate::ssml_to_speech_text`. Markup is read by the clause reader
+  and `translate::ssml_driver`, as C reads it; nothing in the engine called the
+  walker.
 
 ### Fixed
 
-- Pronunciation: #7-#23, #25, #26, #44, #47; `©` in Portuguese (#48) reads the
-  English word rather than C's `(base)` marker.
-- Numbers of 20 or more digits (#30); every digit of a very long one is spoken
-  and stressed, where C cuts off at about forty (#39).
-- Quadratic time on long words, nested SSML and runs of dots (#31, #32).
-- Panics on malformed dictionaries, phoneme tables and WAV files (#28), on an
-  unclosed SSML tag at the end of the text, and on words of 100 or more vowels.
-- `+klatt` ... `+klatt5` and the other variants that use them select the Klatt
-  synthesizer; the line was never read. `+klatt6`, `+adam`, `+Reed` and others
-  use a port of the SpeechPlayer engine.
-- A variant's `stressLength` and `stressAdd` lines are applied.
-- Voice and variant lines that were ignored or approximated: `voicing`, `breath`,
-  `breathw`, `consonants`, `roughness`, `flutter`, `speed`, and `formant` heights
-  and widths, which replace the defaults rather than scale them. They apply to
-  language files as well as variants (Swedish was 1.5x too long).
-- A voice file that lists a language second (`pt-pt`) is found.
-- Languages without number grammar in C (Thai, Burmese, Quechua, ...) read
-  numbers digit by digit.
-- Cardinal numbers are a port of C's `LookupNum2`/`LookupNum3`/`LookupThousands`
-  driven by each language's own options, so Hindi counts in lakhs and Georgian
-  in twenties.
-- Wrapped integer casts in the word, dictionary and phoneme-table code.
-- A variant's echo is capped as in C, so `+robosoft` no longer clips.
-- Phoneme programs: `nextPh(isWordEnd)`, `prev2PhW` and `next3PhW` are evaluated,
-  and the pass that inserts and appends phonemes sees the stress, so Tamil
-  `ஆயிரம்` in numbers, Macedonian `i;` and Croatian `mili;` match C.
-- Croatian and Bosnian voice their consonant clusters (`devedeset devet`).
-- Aragonese and Catalan stress a final consonant other than `n` or `s`;
-  Faroese uses the default stress rule.
-- A tone language doesn't promote a stress in an unstressed clause; a tone
-  belongs to the vowel before it, and a later one replaces an earlier one.
-- A whole number the dictionary lists is read as that word (Marathi 100).
-- A `<break>` clause has no tonic syllable, and `weak`/`x-weak` are a short pause
-  phoneme, as in C.
+- **A multi-word dictionary entry takes its end-of-clause stress.** French "je
+  sais parce que" ends `paʁskˈə` as in C, not `paʁskˌə`, and Hungarian, Latvian,
+  English and Esperanto phrases follow the same rule.
+- **C ABI: `espeak_GetCurrentVoice` returns the selected voice** after a
+  `+variant` selection, instead of NULL.
+- **C ABI: `espeak_TextToPhonemes` reads one clause per call** with the engine's
+  clause reader, so wide, 16-bit and 8-bit text is no longer lost or resumed at
+  the wrong place, and a changed voice or setting takes effect.
+- **C ABI: start positions and `espeak_Synth_Mark` skip as C does.** Character,
+  word and sentence starts count from 1, a mark means a real `<mark>`, and event
+  positions refer to the whole text. After a character start, word numbers,
+  some word starts and sentence events can still differ from C.
+- **Compiling a dictionary without its rules source fails** and writes nothing
+  (**breaking** for `compile_dictionary`, which used to accept it). The output
+  is named after the voice's dictionary, so `en-us` writes `en_dict`.
+- A very long SSML `<break>` no longer overflows.
+- A streaming callback that asks to stop now ends plain-text synthesis. Markup
+  streaming still renders the whole document first.
 
 ## [0.2.0] - 2026-09-05
 

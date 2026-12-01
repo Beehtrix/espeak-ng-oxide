@@ -1,0 +1,174 @@
+ssml_plain_words	0	en	0x1010	hello world
+ssml_mark_middle	0	en	0x1010	<speak>Hi <mark name="m1"/> there.</speak>
+ssml_mark_start	0	en	0x1010	<speak><mark name="s"/>Hi there.</speak>
+ssml_mark_end_no_word	0	en	0x1010	hi <mark name="end"/>
+ssml_mark_multibyte	0	en	0x1010	café <mark name="m"/>über
+ssml_mark_two	0	en	0x1010	one <mark name="a"/> two <mark name="b"/> three
+ssml_mark_before_s_end	0	en	0x1010	<s>One <mark name="z"/></s><s>Two</s>
+ssml_mark_nested	0	en	0x1010	<speak><p>One <mark name="in"/>two.</p> Three.</speak>
+ssml_two_sentences	0	en	0x1010	<s>One</s><s>Two</s>
+ssml_two_paragraphs	0	en	0x1010	<p>First one.</p><p>Second one.</p>
+ssml_heading	0	en	0x1010	<h1>Title</h1> Body text.
+ssml_list_item	0	en	0x1010	<li>apples</li><li>pears</li>
+ssml_break_time	0	en	0x1010	one <break time="500ms"/> two
+ssml_break_strength	0	en	0x1010	one <break strength="strong"/> two
+ssml_voice_switch	0	en	0x1010	hello <voice xml:lang="de">welt</voice> end
+ssml_voice_only	0	en	0x1010	<voice xml:lang="de">Guten Tag</voice>
+ssml_audio_no_callback	0	en	0x1010	one <audio src="x.wav">alt</audio> two
+ssml_audio_accepted	65536	en	0x1010	one <audio src="x.wav">alt</audio> two
+ssml_say_as_characters	0	en	0x1010	<say-as interpret-as="characters">abc</say-as> done
+ssml_say_as_digits	0	en	0x1010	<say-as interpret-as="digits">123</say-as> done
+ssml_prosody	0	en	0x1010	<prosody rate="slow">hello there</prosody> friend
+ssml_emphasis	0	en	0x1010	this is <emphasis>very</emphasis> good
+ssml_entities	0	en	0x1010	fish &amp; chips &lt;now&gt;
+ssml_multibyte_words	0	en	0x1010	<s>café über</s> naïve résumé
+ssml_trailing_speak	0	en	0x1010	<speak>Hello there.</speak>
+ssml_sentence_punct	0	en	0x1010	<speak>Hello there. How are you? Fine!</speak>
+plain_hello_world	0	en	0x1000	hello world
+plain_two_sentences	0	en	0x1000	Hello there. How are you?
+plain_numbers	0	en	0x1000	I have 25 apples and 3.5 pears
+plain_abbreviation	0	en	0x1000	Dr. Smith lives on Main St. today
+plain_multi_clause	0	en	0x1000	Well, this is a test; and so is that.
+plain_quotes	0	en	0x1000	He said "hello there" and left.
+plain_newlines	0	en	0x1000	first line\nsecond line\n\nthird line
+plain_multibyte	0	en	0x1000	café über naïve
+plain_single_word	0	en	0x1000	hello
+plain_question	0	en	0x1000	Really? Yes!
+plain_german	0	de	0x1000	Guten Tag. Wie geht es dir?
+plain_french	0	fr	0x1000	Bonjour tout le monde.
+plain_embedded_unknown_letter	0	en	0x1000	a\x015Qb
+plain_embedded_break_z	0	en	0x1000	a\x01500Zb
+plain_embedded_rate	0	en	0x1000	one \x01100S two
+plain_private_use	0	en	0x1000	one\u{E000}two
+plain_private_use_after_dot	0	en	0x1000	one.\u{E000}two
+plain_private_use_boundary	0	en	0x1000	Hello there.\u{E000}How are you?
+ph1_hello	1	en	0x1000	hello
+ph3_hello	3	en	0x1000	hello
+ph1_hello_world	1	en	0x1000	hello world
+ph3_sentence	3	en	0x1000	Hello there. How are you?
+ph1_de	1	de	0x1000	Guten Tag
+ph3_de	3	de	0x1000	Guten Tag
+ph1_it	1	it	0x1000	buongiorno
+ph3_it	3	it	0x1000	buongiorno
+ph3_ssml_mark	3	en	0x1010	Hi <mark name="m1"/> there.
+ph1_cmn_ideographic_stop	1	cmn	0x1000	你好世界。
+ph1_hi_danda	1	hi	0x1000	नमस्ते दुनिया।
+ph1_ja_ideographic_stop	1	ja	0x1000	こんにちは。
+ph1_cmn_two_clauses	1	cmn	0x1000	你好。世界。
+word_ssml_promoted_tonic_en	0	en	0x1010	<speak>our</speak>
+word_ssml_promoted_tonic_ru	0	ru	0x1010	<speak>ибо</speak>
+ph1_ssml_blank_clause_after_mark	1	en	0x1010	<speak>Phonemes <mark name="p"/>with SSML.</speak>
+ph1_ssml_blank_clause_after_voice	1	en	0x1010	<speak>Hi <voice name="de">Hallo Welt.</voice> bye.</speak>
+multi_voice_back	0	en	0x1010	one <voice xml:lang="de">zwei</voice> three <voice xml:lang="fr">quatre</voice> five
+multi_voice_name	0	en	0x1010	<voice name="de">Guten Tag</voice> and hello
+multi_voice_mark	0	en	0x1010	hi <voice xml:lang="de">welt <mark name="in"/> eins</voice> out
+multi_say_as_cardinal	0	en	0x1010	<say-as interpret-as="cardinal">42</say-as> items
+multi_say_as_ordinal	0	en	0x1010	the <say-as interpret-as="ordinal">3</say-as> one
+multi_say_as_date	0	en	0x1010	<say-as interpret-as="date" format="mdy">1/2/2020</say-as> end
+multi_sub	0	en	0x1010	<sub alias="world wide web">WWW</sub> site
+plain_apostrophes	0	en	0x1000	John's car isn't here.
+plain_ellipsis	0	en	0x1000	hello... world
+plain_grouped_number	0	en	0x1000	3.14 and 1,000,000 and 12:30
+plain_ordinal	0	en	0x1000	the 5th and 3rd
+plain_mark_before_word	0	en	0x1000	one \x010M two
+plain_mark_at_end	0	en	0x1000	one two \x010M.
+plain_mark_multibyte	0	en	0x1000	été \x010M
+plain_mark_second_clause	0	en	0x1000	one two. \x010M three
+plain_cmn	0	cmn	0x1000	你好世界。
+plain_russian	0	ru	0x1000	Привет, мир! Это тест.
+plain_french_elision	0	fr	0x1000	L'homme est arrivé; il a dit bonjour.
+multi_phoneme_tag	0	en	0x1010	say <phoneme alphabet="ipa" ph="həˈləʊ">hello</phoneme> now
+word_usa	0	en	0x1000	I live in the U.S.A. today
+word_ordinal_digit	0	en	0x1000	the 1st one
+word_dollar	0	en	0x1000	pay $5 each
+word_time	0	en	0x1000	at 10:30 sharp
+word_open_paren	0	en	0x1000	see (in the box)
+word_quoted	0	en	0x1000	say "quoted" now
+word_ssml_rate_embedded	0	en	0x1010	<speak>one \x0120S two</speak>
+word_ssml_joined	0	en	0x1010	<speak>onetwo</speak>
+word_ssml_usa	0	en	0x1010	<speak>the U.S.A. today</speak>
+word_ssml_ordinal	0	en	0x1010	<speak>the 1st one</speak>
+word_ssml_dollar	0	en	0x1010	<speak>pay $5 each</speak>
+word_ssml_time	0	en	0x1010	<speak>at 10:30 sharp</speak>
+word_percent	0	en	0x1000	about 100% sure
+word_quote_sentences	0	en	0x1000	"Hello," she said. "How are you?"
+word_hyphen	0	en	0x1000	well-known e-mail, then co-op.
+word_spaced_dash	0	en	0x1000	one a - b two
+word_double_dash	0	en	0x1000	x--y and more
+word_camel_case	0	en	0x1000	CamelCase and iPhone.
+word_ru_guillemets	0	ru	0x1000	Он сказал: «привет», и ушёл. Т.е. всё.
+word_ssml_quote_sentences	0	en	0x1010	<speak>"Hello," she said. "How are you?"</speak>
+word_abbrev_clauses	0	en	0x1000	The U.S.A. and U.K. are friends. Dr. Smith agrees.
+word_money_grouped	0	en	0x1000	Costs $5.50 or 3,000 here.
+word_de_dict_pause_first	0	de	0x1000	orgie
+word_hu_dict_pause_first	0	hu	0x1000	érzem
+word_ssml_de_dict_pause_words	0	de	0x1010	<speak>ich esse einen Apfel und ein Ei.</speak>
+word_ssml_de_dict_pause_after_number	0	de	0x1010	<speak>sieben acht.</speak>
+word_ssml_de_dict_pause_after_mark	0	de	0x1010	<speak>Haus<mark name="m"/>tür offen.</speak>
+word_ssml_de_dict_pause_first	0	de	0x1010	<speak>orgie</speak>
+word_ssml_hu_dict_pause_first	0	hu	0x1010	<speak>érzem</speak>
+word_af_other_language_word	0	af	0x1000	ek en brian.
+word_af_other_language_first	0	af	0x1000	brian ek
+word_ja_other_language_word	0	ja	0x1000	漢字
+word_ssml_af_other_language_word	0	af	0x1010	<speak>ek en brian.</speak>
+word_ssml_ja_mark_glued	0	ja	0x1010	<speak>こんにちは<mark name="j"/>世界。</speak>
+word_ssml_sub_alias_words	0	en	0x1010	<speak><sub alias="World Wide Web">WWW</sub> rocks.</speak>
+word_ssml_sub_alias_de	0	de	0x1010	<speak>Das <sub alias="Zum Beispiel">z.B.</sub> geht.</speak>
+word_de_quotes	0	de	0x1000	Guten Tag, "Herr" Müller. Das kostet 5 € oder 10%.
+word_nl_apostrophe_schwa	0	nl	0x1000	Het is 't beste, 'n keer.
+word_af_apostrophe_schwa	0	af	0x1000	Hy het 'n boek
+word_ko_deleted_first_phoneme	0	ko	0x1000	냇가
+word_ko_deleted_first_phoneme_second_word	0	ko	0x1000	냇가 좋다
+word_ko_deleted_first_phoneme_middle	0	ko	0x1000	한국 냇가 좋다
+word_en_digit_groups	0	en	0x1000	12345
+word_en_digit_groups_long	0	en	0x1000	x 12345678 y
+word_en_thousands_groups	0	en	0x1000	1,234,567
+word_de_digit_groups	0	de	0x1000	Es sind 123456 Stück.
+word_cmn_tone_digit_word	0	cmn	0x1000	我有3个苹果和5个橙子。
+word_ssml_say_as_digits_groups	0	en	0x1010	<speak><say-as interpret-as="digits">12345</say-as></speak>
+word_ssml_say_as_cardinal_groups	0	en	0x1010	<speak><say-as interpret-as="cardinal">1234567</say-as></speak>
+word_en_quote_dash_clause_pauses	0	en	0x1000	"Hello!" \u{2014} and gone
+word_en_bracket_dash_clause_pauses	0	en	0x1000	(Hello!) \u{2014} and gone
+word_ru_quote_dash_clause_pauses	0	ru	0x1000	\u{AB}\u{41F}\u{440}\u{438}\u{432}\u{435}\u{442}!\u{BB} \u{2014} \u{438} \u{443}\u{448}\u{451}\u{43B}
+word_de_quote_dash_clause_pauses	0	de	0x1000	"Hallo!" \u{2014} und weg
+word_nl_digit_groups	0	nl	0x1000	1234567
+word_de_digit_groups_seven	0	de	0x1000	1234567
+word_en_digit_groups_seven	0	en	0x1000	1234567
+word_sv_digit_groups_seven	0	sv	0x1000	1234567
+word_da_digit_groups_seven	0	da	0x1000	1234567
+word_fr_digit_groups_seven	0	fr	0x1000	1234567
+word_ru_digit_groups_seven	0	ru	0x1000	1234567
+word_nl_digit_groups_eight	0	nl	0x1000	12345678
+word_nl_digit_groups_mid_clause	0	nl	0x1000	x 1234567 y
+word_nl_digit_groups_ten	0	nl	0x1000	1234567890
+word_de_digit_groups_ten	0	de	0x1000	1234567890
+word_sv_digit_groups_eight	0	sv	0x1000	12345678
+word_ru_digit_groups_ten	0	ru	0x1000	1234567890
+word_it_digit_groups_seven	0	it	0x1000	1234567
+word_es_digit_groups_seven	0	es	0x1000	1234567
+word_pl_digit_groups_seven	0	pl	0x1000	1234567
+sub_alias_end_en	0	en	0x1010	<speak>a <sub alias="foo">x</sub></speak>
+sub_alias_mark_en	0	en	0x1010	<speak>a <sub alias="foo">x</sub><mark name="m"/></speak>
+sub_alias_mark_only_en	0	en	0x1010	<speak><sub alias="foo">x</sub><mark name="m"/></speak>
+sub_alias_two_words_mark_en	0	en	0x1010	<speak>a <sub alias="foo bar">x</sub><mark name="m"/></speak>
+sub_alias_mark_then_word_en	0	en	0x1010	<speak>a <sub alias="foo">x</sub> <mark name="m"/> b</speak>
+sub_alias_break_en	0	en	0x1010	<speak>a <sub alias="foo">x</sub><break time="100ms"/></speak>
+sub_alias_voice_en	0	en	0x1010	<speak>a <sub alias="foo">x</sub><voice name="de">welt</voice></speak>
+sub_alias_mark_de	0	de	0x1010	<speak>a <sub alias="Welt">x</sub><mark name="m"/></speak>
+sub_alias_mark_ku	0	ku	0x1010	<speak>roj <sub alias="baş">x</sub><mark name="m"/></speak>
+sub_alias_mark_ru	0	ru	0x1010	<speak>мир <sub alias="привет">x</sub><mark name="m"/></speak>
+sub_alias_mark_phonemes_en	1	en	0x1010	<speak>a <sub alias="foo">x</sub><mark name="m"/></speak>
+voice_name_de_en	0	en	0x1010	<speak>Hello <voice name="de">welt</voice> end.</speak>
+voice_lang_ru_en	0	en	0x1010	<speak>Hello <voice xml:lang="ru">мир</voice> end.</speak>
+voice_name_ku_en	0	en	0x1010	<speak>Hello <voice name="ku">roj</voice> end.</speak>
+voice_gender_male_en	0	en	0x1010	<speak>Hello <voice gender="male">world</voice> end.</speak>
+voice_gender_female_en	0	en	0x1010	<speak>Hello <voice gender="female">world</voice> end.</speak>
+voice_lang_en_de	0	de	0x1010	<speak>Hallo <voice xml:lang="en">world</voice> Ende.</speak>
+voice_name_en_ku	0	ku	0x1010	<speak>Roj <voice name="en">hello</voice> baş.</speak>
+voice_lang_en_ru	0	ru	0x1010	<speak>Привет <voice xml:lang="en">hello</voice> мир.</speak>
+voice_base_variant_m3_en	0	en+m3	0x1010	<speak>Hello <voice xml:lang="de">welt</voice> end.</speak>
+voice_base_variant_f1_en	0	en+f1	0x1010	<speak>Hello <voice xml:lang="de">welt</voice> end.</speak>
+voice_base_variant_croak_en	0	en+croak	0x1010	<speak>Hello <voice xml:lang="de">welt</voice> end.</speak>
+voice_base_variant_croak_same	0	en+croak	0x1010	<speak>Hello <voice name="en">world</voice> end.</speak>
+voice_base_variant_m2_ru	0	ru+m2	0x1010	<speak>Привет <voice xml:lang="en">hello</voice> мир.</speak>
+voice_base_variant_m3_phonemes	1	en+m3	0x1010	<speak>Hello <voice xml:lang="de">welt</voice> end.</speak>

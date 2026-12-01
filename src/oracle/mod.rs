@@ -59,9 +59,6 @@ fn wav_to_pcm(wav: &[u8]) -> Option<Vec<i16>> {
 //       /usr/include/espeak-ng/espeak_ng.h
 // ---------------------------------------------------------------------------
 
-/// `AUDIO_OUTPUT_SYNCHRONOUS` – synthesize synchronously.
-const AUDIO_OUTPUT_SYNCHRONOUS: c_int = 3;
-
 /// `espeakCHARS_UTF8`
 const ESPEAK_CHARS_UTF8: c_int = 1;
 /// `espeakPHONEMES_IPA` – return IPA strings in the phoneme callback.
@@ -70,18 +67,6 @@ const ESPEAK_PHONEMES_IPA: c_int = 0x02;
 extern "C" {
     // espeak (legacy API) -----------------------------------------------
 
-    /// int espeak_Initialize(espeak_AUDIO_OUTPUT output, int buflength,
-    ///                       const char *path, int options) -> sample_rate
-    fn espeak_Initialize(
-        output: c_int,
-        buflength: c_int,
-        path: *const c_char,
-        options: c_int,
-    ) -> c_int;
-
-    /// espeak_ERROR espeak_SetVoiceByName(const char *name)
-    fn espeak_SetVoiceByName(name: *const c_char) -> c_int;
-
     /// const char *espeak_TextToPhonemes(const void **textptr,
     ///                                   int textmode, int phonememode)
     fn espeak_TextToPhonemes(
@@ -89,9 +74,6 @@ extern "C" {
         textmode: c_int,
         phonememode: c_int,
     ) -> *const c_char;
-
-    /// espeak_ERROR espeak_Terminate()
-    fn espeak_Terminate() -> c_int;
 
     // espeak-ng (new API) ------------------------------------------------
 
@@ -142,7 +124,7 @@ fn get_oracle() -> &'static Mutex<OracleInner> {
 
 /// Initialize the C library (idempotent; safe to call many times).
 ///
-/// Uses `AUDIO_OUTPUT_RETRIEVAL` so no sound card is needed.
+/// Uses synchronous output mode so no sound card is needed.
 fn ensure_initialized(inner: &mut OracleInner) {
     if inner.initialized {
         return;
@@ -156,10 +138,7 @@ fn ensure_initialized(inner: &mut OracleInner) {
         let path_ptr = path_cstr.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
         espeak_ng_InitializePath(path_ptr);
         let status = espeak_ng_Initialize(std::ptr::null_mut());
-        assert_eq!(
-            status, 0,
-            "espeak_ng_Initialize failed with status {status}"
-        );
+        assert_eq!(status, 0, "espeak_ng_Initialize failed with status {status}");
 
         // ENOUTPUT_MODE_SYNCHRONOUS = 0x0001
         let status = espeak_ng_InitializeOutput(0x0001, 0, std::ptr::null());
@@ -212,39 +191,24 @@ pub fn text_to_ipa(lang: &str, text: &str) -> String {
     let mut guard = get_oracle().lock().unwrap();
     ensure_voice(&mut guard, lang);
     let mut ipa_parts: Vec<String> = Vec::new();
+    let c_text = CString::new(text).expect("text must not contain interior nuls");
+    let mut ptr: *const c_void = c_text.as_ptr() as *const c_void;
 
     // espeak_TextToPhonemes walks a pointer through the input text,
-    // clause by clause.  We loop until it returns NULL.
-    //
-    // The legacy `espeak_Initialize` API is needed because
-    // `espeak_TextToPhonemes` is only in the legacy API surface.
-    // We re-initialize with AUDIO_OUTPUT_SYNCHRONOUS for text-only use.
-    // Keep the CString alive across the entire unsafe block below.
-    let legacy_path_cstr = maybe_data_path().map(|p| CString::new(p).unwrap());
+    // clause by clause, and sets the pointer to NULL at the end of the text.
     unsafe {
-        // Re-init with synchronous mode (no sound, phoneme-only output).
-        // Pass the same data path used by espeak_ng_InitializePath so the
-        // legacy API finds data from the same version as the linked library.
-        let legacy_path_ptr = legacy_path_cstr
-            .as_ref()
-            .map_or(std::ptr::null(), |s| s.as_ptr());
-        let sr = espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS, 0, legacy_path_ptr, 0);
-        assert!(sr > 0, "espeak_Initialize (legacy) failed: sr={sr}");
-
-        let cname = CString::new(lang).unwrap();
-        let rc = espeak_SetVoiceByName(cname.as_ptr());
-        assert_eq!(rc, 0, "espeak_SetVoiceByName({lang:?}) = {rc}");
-
-        // Null-terminate the input for C.
-        let c_text = CString::new(text).expect("text must not contain interior nuls");
-        let mut ptr: *const c_void = c_text.as_ptr() as *const c_void;
-
         loop {
-            let result = espeak_TextToPhonemes(&mut ptr, ESPEAK_CHARS_UTF8, ESPEAK_PHONEMES_IPA);
+            let result = espeak_TextToPhonemes(
+                &mut ptr,
+                ESPEAK_CHARS_UTF8,
+                ESPEAK_PHONEMES_IPA,
+            );
             if result.is_null() {
                 break;
             }
-            let part = CStr::from_ptr(result).to_string_lossy().into_owned();
+            let part = CStr::from_ptr(result)
+                .to_string_lossy()
+                .into_owned();
             if !part.trim().is_empty() {
                 ipa_parts.push(part);
             }
@@ -252,13 +216,6 @@ pub fn text_to_ipa(lang: &str, text: &str) -> String {
                 break;
             }
         }
-
-        espeak_Terminate();
-
-        // Re-initialize the ng API so subsequent calls work.
-        guard.initialized = false;
-        guard.current_voice = String::new();
-        ensure_initialized(&mut guard);
     }
 
     ipa_parts.join(" ").trim().to_string()
@@ -285,7 +242,9 @@ pub fn text_to_ipa_cli(lang: &str, text: &str) -> Result<String, String> {
         ));
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .to_string())
 }
 
 /// Synthesize `text` to raw 16-bit PCM samples using the C library.
@@ -360,6 +319,16 @@ mod tests {
         assert!(!ipa.is_empty());
         // Both words should produce something
         assert!(ipa.len() > 4, "got: {ipa:?}");
+    }
+
+    #[test]
+    fn oracle_lib_repeats_its_answer_across_calls_and_voices() {
+        let english = text_to_ipa("en", "hello");
+        let french = text_to_ipa("fr", "bonjour");
+        for _ in 0..200 {
+            assert_eq!(text_to_ipa("en", "hello"), english);
+            assert_eq!(text_to_ipa("fr", "bonjour"), french);
+        }
     }
 
     #[test]

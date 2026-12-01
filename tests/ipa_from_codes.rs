@@ -32,7 +32,7 @@ fn cross_word_allophones_reach_the_ipa() {
     if let Some(t) = tr("uk") {
         assert_eq!(t.text_to_ipa("привіт світ").unwrap(), "prɪβˈiːd̪ zβˈiːt̪");
     }
-    // Portuguese word-final `m`.
+    // Portuguese final `m` surfaces as `ŋ` before a stop.
     if let Some(t) = tr("pt") {
         assert_eq!(t.text_to_ipa("bom dia").unwrap(), "bˈoŋ dˈiɐ");
     }
@@ -58,10 +58,7 @@ fn ipa_names_come_from_the_phoneme_program() {
     // A mnemonic with no program `ipa` falls back character by character, `-`
     // included: French's reducible schwa `@-` is `ə-`.
     if let Some(t) = tr("fr") {
-        assert_eq!(
-            t.text_to_ipa("bonjour le monde").unwrap(),
-            "bɔ̃ʒˈuʁ lə- mˈɔ̃d"
-        );
+        assert_eq!(t.text_to_ipa("bonjour le monde").unwrap(), "bɔ̃ʒˈuʁ lə- mˈɔ̃d");
     }
 }
 

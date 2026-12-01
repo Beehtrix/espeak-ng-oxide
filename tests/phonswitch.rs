@@ -19,10 +19,7 @@ fn af() -> Option<Translator> {
 
 #[test]
 fn switch_to_english_default() {
-    let Some(t) = af() else {
-        eprintln!("[SKIP] no af data");
-        return;
-    };
+    let Some(t) = af() else { eprintln!("[SKIP] no af data"); return };
     // `_^_EN` compiles to a bare phonSWITCH (EN == default voice).
     assert_eq!(t.text_to_ipa("boston").unwrap(), "(en)bˈɒstən(af)");
     assert_eq!(t.text_to_ipa("washington").unwrap(), "(en)wˈɒʃɪŋtən(af)");
@@ -31,20 +28,14 @@ fn switch_to_english_default() {
 
 #[test]
 fn switch_to_named_language() {
-    let Some(t) = af() else {
-        eprintln!("[SKIP] no af data");
-        return;
-    };
+    let Some(t) = af() else { eprintln!("[SKIP] no af data"); return };
     assert_eq!(t.text_to_ipa("zürich").unwrap(), "(de)tsˈyːrɪç(af)");
     assert_eq!(t.text_to_ipa("rhône").unwrap(), "(fr)ʁˈoːn(af)");
 }
 
 #[test]
 fn switch_inside_a_sentence() {
-    let Some(t) = af() else {
-        eprintln!("[SKIP] no af data");
-        return;
-    };
+    let Some(t) = af() else { eprintln!("[SKIP] no af data"); return };
     assert_eq!(
         t.text_to_ipa("ek woon in boston naby melbourne").unwrap(),
         "æk vˈʊən ən (en)bˈɒstən(af) nˈɑːbɛɪ (en)mˈɛlbən(af)",
@@ -53,10 +44,7 @@ fn switch_inside_a_sentence() {
 
 #[test]
 fn non_switch_words_unaffected() {
-    let Some(t) = af() else {
-        eprintln!("[SKIP] no af data");
-        return;
-    };
+    let Some(t) = af() else { eprintln!("[SKIP] no af data"); return };
     // An ordinary af word must not gain any (lang) markers.
     let ipa = t.text_to_ipa("hallo").unwrap();
     assert!(!ipa.contains('('), "unexpected switch marker in {ipa:?}");
@@ -86,12 +74,12 @@ fn rule_level_switch_retranslates_the_whole_word() {
 
 #[test]
 fn rule_level_switch_in_other_languages() {
-    if let Some(af) = Translator::new("af", None).ok() {
+    if let Ok(af) = Translator::new("af", None) {
         assert_eq!(af.text_to_ipa("light").unwrap(), "(en)lˈaɪt(af)");
     }
     // A symbol whose entry is nothing *but* a switch (`fr ©`) re-translates the
     // character itself in the target language.
-    if let Some(fr) = Translator::new("fr", None).ok() {
+    if let Ok(fr) = Translator::new("fr", None) {
         assert_eq!(fr.text_to_ipa("©").unwrap(), "(en)kˈɒpɪɹˌaɪt(fr)");
     }
 }

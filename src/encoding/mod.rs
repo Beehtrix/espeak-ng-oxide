@@ -20,7 +20,6 @@
 //! let codepoints = dec.collect_codepoints();
 //! assert_eq!(codepoints[0], 'h' as u32);
 //! ```
-#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::indexing_slicing))]
 
 pub mod codepages;
 
@@ -42,47 +41,47 @@ use crate::error::{Error, Result};
 #[allow(missing_docs)] // variant names match standard ISO/IANA charset names
 pub enum Encoding {
     /// Encoding not recognised.
-    Unknown = 0,
+    Unknown       = 0,
     /// 7-bit US-ASCII.
-    UsAscii = 1,
+    UsAscii       = 1,
     /// ISO-8859-1 (Latin-1 — Western European).
-    Iso8859_1 = 2,
+    Iso8859_1     = 2,
     /// ISO-8859-2 (Latin-2 — Central European).
-    Iso8859_2 = 3,
+    Iso8859_2     = 3,
     /// ISO-8859-3 (Latin-3 — South European).
-    Iso8859_3 = 4,
+    Iso8859_3     = 4,
     /// ISO-8859-4 (Latin-4 — North European).
-    Iso8859_4 = 5,
+    Iso8859_4     = 5,
     /// ISO-8859-5 (Cyrillic).
-    Iso8859_5 = 6,
+    Iso8859_5     = 6,
     /// ISO-8859-6 (Arabic).
-    Iso8859_6 = 7,
+    Iso8859_6     = 7,
     /// ISO-8859-7 (Greek).
-    Iso8859_7 = 8,
+    Iso8859_7     = 8,
     /// ISO-8859-8 (Hebrew).
-    Iso8859_8 = 9,
+    Iso8859_8     = 9,
     /// ISO-8859-9 (Latin-5 — Turkish).
-    Iso8859_9 = 10,
+    Iso8859_9     = 10,
     /// ISO-8859-10 (Latin-6 — Nordic).
-    Iso8859_10 = 11,
+    Iso8859_10    = 11,
     /// ISO-8859-11 (Thai).
-    Iso8859_11 = 12,
+    Iso8859_11    = 12,
     /// ISO-8859-13 (Latin-7 — Baltic Rim).  Note: 12 is not a valid ISO-8859 number.
-    Iso8859_13 = 13,
+    Iso8859_13    = 13,
     /// ISO-8859-14 (Latin-8 — Celtic).
-    Iso8859_14 = 14,
+    Iso8859_14    = 14,
     /// ISO-8859-15 (Latin-9 — Western European with €).
-    Iso8859_15 = 15,
+    Iso8859_15    = 15,
     /// ISO-8859-16 (Latin-10 — South-Eastern European).
-    Iso8859_16 = 16,
+    Iso8859_16    = 16,
     /// KOI8-R (Russian Cyrillic).
-    Koi8R = 17,
+    Koi8R         = 17,
     /// ISCII (Indian scripts).
-    Iscii = 18,
+    Iscii         = 18,
     /// UTF-8 Unicode.
-    Utf8 = 19,
+    Utf8          = 19,
     /// UCS-2 little-endian (16-bit Unicode, no surrogates).
-    Ucs2 = 20,
+    Ucs2          = 20,
 }
 
 impl Encoding {
@@ -96,49 +95,51 @@ impl Encoding {
         //   http://www.iana.org/assignments/character-sets/character-sets.xhtml
         match name.to_ascii_uppercase().as_str() {
             // US-ASCII aliases
-            "ANSI_X3.4-1968" | "ANSI_X3.4-1986" | "ASCII" | "US-ASCII" | "ISO646-US" | "IBM367"
-            | "US" | "ISO_646.IRV:1991" | "ISO-IR-6" | "CP367" | "CSASCII" => Encoding::UsAscii,
+            "ANSI_X3.4-1968" | "ANSI_X3.4-1986" | "ASCII" | "US-ASCII"
+            | "ISO646-US" | "IBM367" | "US" | "ISO_646.IRV:1991"
+            | "ISO-IR-6" | "CP367" | "CSASCII" => Encoding::UsAscii,
 
             // ISO-8859-1
-            "ISO_8859-1" | "ISO_8859-1:1987" | "ISO-8859-1" | "ISO-IR-100" | "LATIN1" | "L1"
-            | "IBM819" | "CSISOLATIN1" => Encoding::Iso8859_1,
+            "ISO_8859-1" | "ISO_8859-1:1987" | "ISO-8859-1" | "ISO-IR-100"
+            | "LATIN1" | "L1" | "IBM819" | "CSISOLATIN1" => Encoding::Iso8859_1,
 
             // ISO-8859-2
-            "ISO_8859-2" | "ISO_8859-2:1987" | "ISO-8859-2" | "ISO-IR-101" | "LATIN2" | "L2"
-            | "CSISOLATIN2" => Encoding::Iso8859_2,
+            "ISO_8859-2" | "ISO_8859-2:1987" | "ISO-8859-2" | "ISO-IR-101"
+            | "LATIN2" | "L2" | "CSISOLATIN2" => Encoding::Iso8859_2,
 
             // ISO-8859-3
-            "ISO_8859-3" | "ISO_8859-3:1988" | "ISO-8859-3" | "ISO-IR-109" | "LATIN3" | "L3"
-            | "CSISOLATIN3" => Encoding::Iso8859_3,
+            "ISO_8859-3" | "ISO_8859-3:1988" | "ISO-8859-3" | "ISO-IR-109"
+            | "LATIN3" | "L3" | "CSISOLATIN3" => Encoding::Iso8859_3,
 
             // ISO-8859-4
-            "ISO_8859-4" | "ISO_8859-4:1988" | "ISO-8859-4" | "ISO-IR-110" | "LATIN4" | "L4"
-            | "CSISOLATIN4" => Encoding::Iso8859_4,
+            "ISO_8859-4" | "ISO_8859-4:1988" | "ISO-8859-4" | "ISO-IR-110"
+            | "LATIN4" | "L4" | "CSISOLATIN4" => Encoding::Iso8859_4,
 
             // ISO-8859-5
-            "ISO_8859-5" | "ISO_8859-5:1988" | "ISO-8859-5" | "ISO-IR-144" | "CYRILLIC"
-            | "CSISOLATINCYRILLIC" => Encoding::Iso8859_5,
+            "ISO_8859-5" | "ISO_8859-5:1988" | "ISO-8859-5" | "ISO-IR-144"
+            | "CYRILLIC" | "CSISOLATINCYRILLIC" => Encoding::Iso8859_5,
 
             // ISO-8859-6
-            "ISO_8859-6" | "ISO_8859-6:1987" | "ISO-8859-6" | "ISO-IR-127" | "ECMA-114"
-            | "ASMO-708" | "ARABIC" | "CSISOLATINARABIC" => Encoding::Iso8859_6,
+            "ISO_8859-6" | "ISO_8859-6:1987" | "ISO-8859-6" | "ISO-IR-127"
+            | "ECMA-114" | "ASMO-708" | "ARABIC" | "CSISOLATINARABIC"
+            => Encoding::Iso8859_6,
 
             // ISO-8859-7
-            "ISO_8859-7" | "ISO_8859-7:1987" | "ISO-8859-7" | "ISO-IR-126" | "ECMA-118"
-            | "ELOT_928" | "GREEK" | "GREEK8" | "CSISOLATINGREEK" => Encoding::Iso8859_7,
+            "ISO_8859-7" | "ISO_8859-7:1987" | "ISO-8859-7" | "ISO-IR-126"
+            | "ECMA-118" | "ELOT_928" | "GREEK" | "GREEK8"
+            | "CSISOLATINGREEK" => Encoding::Iso8859_7,
 
             // ISO-8859-8
-            "ISO_8859-8" | "ISO_8859-8:1988" | "ISO-8859-8" | "ISO-IR-138" | "HEBREW"
-            | "CSISOLATINHEBREW" => Encoding::Iso8859_8,
+            "ISO_8859-8" | "ISO_8859-8:1988" | "ISO-8859-8" | "ISO-IR-138"
+            | "HEBREW" | "CSISOLATINHEBREW" => Encoding::Iso8859_8,
 
             // ISO-8859-9
-            "ISO_8859-9" | "ISO_8859-9:1989" | "ISO-8859-9" | "ISO-IR-148" | "LATIN5" | "L5"
-            | "CSISOLATIN5" => Encoding::Iso8859_9,
+            "ISO_8859-9" | "ISO_8859-9:1989" | "ISO-8859-9" | "ISO-IR-148"
+            | "LATIN5" | "L5" | "CSISOLATIN5" => Encoding::Iso8859_9,
 
             // ISO-8859-10
-            "ISO_8859-10" | "ISO-8859-10" | "ISO-IR-157" | "LATIN6" | "L6" | "CSISOLATIN6" => {
-                Encoding::Iso8859_10
-            }
+            "ISO_8859-10" | "ISO-8859-10" | "ISO-IR-157" | "LATIN6" | "L6"
+            | "CSISOLATIN6" => Encoding::Iso8859_10,
 
             // ISO-8859-11 / TIS-620
             "ISO_8859-11" | "ISO-8859-11" | "TIS-620" => Encoding::Iso8859_11,
@@ -147,17 +148,16 @@ impl Encoding {
             "ISO_8859-13" | "ISO-8859-13" | "LATIN7" | "L7" => Encoding::Iso8859_13,
 
             // ISO-8859-14
-            "ISO_8859-14" | "ISO-8859-14" | "ISO-IR-199" | "LATIN8" | "L8" | "ISO-CELTIC" => {
-                Encoding::Iso8859_14
-            }
+            "ISO_8859-14" | "ISO-8859-14" | "ISO-IR-199" | "LATIN8" | "L8"
+            | "ISO-CELTIC" => Encoding::Iso8859_14,
 
             // ISO-8859-15
-            "ISO_8859-15" | "ISO-8859-15" | "LATIN9" | "LATIN-9" | "LATIN0" => Encoding::Iso8859_15,
+            "ISO_8859-15" | "ISO-8859-15" | "LATIN9" | "LATIN-9" | "LATIN0"
+            => Encoding::Iso8859_15,
 
             // ISO-8859-16
-            "ISO_8859-16" | "ISO-8859-16" | "ISO-IR-226" | "LATIN10" | "L10" => {
-                Encoding::Iso8859_16
-            }
+            "ISO_8859-16" | "ISO-8859-16" | "ISO-IR-226" | "LATIN10" | "L10"
+            => Encoding::Iso8859_16,
 
             // KOI8-R
             "KOI8-R" | "CSKOI8R" => Encoding::Koi8R,
@@ -205,24 +205,24 @@ impl Encoding {
     pub fn codepage(self) -> Option<&'static [u16; 128]> {
         use codepages::*;
         match self {
-            Encoding::Iso8859_1 => Some(&ISO_8859_1),
-            Encoding::Iso8859_2 => Some(&ISO_8859_2),
-            Encoding::Iso8859_3 => Some(&ISO_8859_3),
-            Encoding::Iso8859_4 => Some(&ISO_8859_4),
-            Encoding::Iso8859_5 => Some(&ISO_8859_5),
-            Encoding::Iso8859_6 => Some(&ISO_8859_6),
-            Encoding::Iso8859_7 => Some(&ISO_8859_7),
-            Encoding::Iso8859_8 => Some(&ISO_8859_8),
-            Encoding::Iso8859_9 => Some(&ISO_8859_9),
+            Encoding::Iso8859_1  => Some(&ISO_8859_1),
+            Encoding::Iso8859_2  => Some(&ISO_8859_2),
+            Encoding::Iso8859_3  => Some(&ISO_8859_3),
+            Encoding::Iso8859_4  => Some(&ISO_8859_4),
+            Encoding::Iso8859_5  => Some(&ISO_8859_5),
+            Encoding::Iso8859_6  => Some(&ISO_8859_6),
+            Encoding::Iso8859_7  => Some(&ISO_8859_7),
+            Encoding::Iso8859_8  => Some(&ISO_8859_8),
+            Encoding::Iso8859_9  => Some(&ISO_8859_9),
             Encoding::Iso8859_10 => Some(&ISO_8859_10),
             Encoding::Iso8859_11 => Some(&ISO_8859_11),
             Encoding::Iso8859_13 => Some(&ISO_8859_13),
             Encoding::Iso8859_14 => Some(&ISO_8859_14),
             Encoding::Iso8859_15 => Some(&ISO_8859_15),
             Encoding::Iso8859_16 => Some(&ISO_8859_16),
-            Encoding::Koi8R => Some(&KOI8_R),
-            Encoding::Iscii => Some(&ISCII),
-            _ => None,
+            Encoding::Koi8R      => Some(&KOI8_R),
+            Encoding::Iscii      => Some(&ISCII),
+            _                    => None,
         }
     }
 }
@@ -252,9 +252,7 @@ pub const REPLACEMENT_CHAR: u32 = 0xFFFD;
 pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
     debug_assert!(!buf.is_empty(), "utf8_decode_one called on empty buffer");
 
-    let Some(&c0) = buf.first() else {
-        return (REPLACEMENT_CHAR, 0);
-    };
+    let c0 = buf[0];
     match c0 >> 4 {
         // 0xxxxxxx — 1-byte ASCII
         0x0..=0x7 => (c0 as u32, 1),
@@ -264,9 +262,10 @@ pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
 
         // 110xxxxx — 2-byte sequence
         0xC | 0xD => {
-            let &[_, c1, ..] = buf else {
+            if buf.len() < 2 {
                 return (REPLACEMENT_CHAR, buf.len());
-            };
+            }
+            let c1 = buf[1];
             if c1 & 0xC0 != 0x80 {
                 return (REPLACEMENT_CHAR, 1);
             }
@@ -276,9 +275,11 @@ pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
 
         // 1110xxxx — 3-byte sequence
         0xE => {
-            let &[_, c1, c2, ..] = buf else {
+            if buf.len() < 3 {
                 return (REPLACEMENT_CHAR, buf.len().min(1));
-            };
+            }
+            let c1 = buf[1];
+            let c2 = buf[2];
             if c1 & 0xC0 != 0x80 {
                 return (REPLACEMENT_CHAR, 1);
             }
@@ -295,9 +296,12 @@ pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
 
         // 11110xxx — 4-byte sequence
         _ /* 0xF */ => {
-            let &[_, c1, c2, c3, ..] = buf else {
+            if buf.len() < 4 {
                 return (REPLACEMENT_CHAR, buf.len().min(1));
-            };
+            }
+            let c1 = buf[1];
+            let c2 = buf[2];
+            let c3 = buf[3];
             if c1 & 0xC0 != 0x80 || c2 & 0xC0 != 0x80 || c3 & 0xC0 != 0x80 {
                 return (REPLACEMENT_CHAR, 1);
             }
@@ -320,21 +324,29 @@ pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
 /// Panics in debug builds if `cp` is not a valid Unicode scalar value or if
 /// `buf` is too small.
 pub fn utf8_encode_one(cp: u32, buf: &mut [u8]) -> usize {
-    let tail = |shift: u32| 0x80 | ((cp >> shift) & 0x3F) as u8;
-    let (bytes, n) = if cp < 0x80 {
-        ([cp as u8, 0, 0, 0], 1)
+    if cp < 0x80 {
+        debug_assert!(!buf.is_empty());
+        buf[0] = cp as u8;
+        1
     } else if cp < 0x800 {
-        ([0xC0 | (cp >> 6) as u8, tail(0), 0, 0], 2)
+        debug_assert!(buf.len() >= 2);
+        buf[0] = 0xC0 | (cp >> 6) as u8;
+        buf[1] = 0x80 | (cp & 0x3F) as u8;
+        2
     } else if cp < 0x10000 {
-        ([0xE0 | (cp >> 12) as u8, tail(6), tail(0), 0], 3)
+        debug_assert!(buf.len() >= 3);
+        buf[0] = 0xE0 | (cp >> 12) as u8;
+        buf[1] = 0x80 | ((cp >> 6) & 0x3F) as u8;
+        buf[2] = 0x80 | (cp & 0x3F) as u8;
+        3
     } else {
-        ([0xF0 | (cp >> 18) as u8, tail(12), tail(6), tail(0)], 4)
-    };
-    debug_assert!(buf.len() >= n);
-    for (to, from) in buf.iter_mut().zip(bytes.iter().take(n)) {
-        *to = *from;
+        debug_assert!(buf.len() >= 4);
+        buf[0] = 0xF0 | (cp >> 18) as u8;
+        buf[1] = 0x80 | ((cp >> 12) & 0x3F) as u8;
+        buf[2] = 0x80 | ((cp >> 6) & 0x3F) as u8;
+        buf[3] = 0x80 | (cp & 0x3F) as u8;
+        4
     }
-    n
 }
 
 // ---------------------------------------------------------------------------
@@ -359,10 +371,10 @@ pub enum DecodeMode {
 /// The decoder borrows the input slice for its lifetime so no allocation is
 /// needed.
 pub struct TextDecoder<'a> {
-    buf: &'a [u8],
-    pos: usize,
+    buf:      &'a [u8],
+    pos:      usize,
     encoding: Encoding,
-    mode: DecodeMode,
+    mode:     DecodeMode,
     /// When `mode == Auto` and we have fallen back to the codepage, this flag
     /// records that the switch has happened so we stop trying UTF-8.
     fell_back: bool,
@@ -403,7 +415,7 @@ impl<'a> TextDecoder<'a> {
 
     /// Remaining bytes (useful for slicing the original buffer).
     pub fn remaining(&self) -> &[u8] {
-        self.buf.get(self.pos..).unwrap_or_default()
+        &self.buf[self.pos..]
     }
 
     /// Peek at the next codepoint without advancing the position.
@@ -413,10 +425,10 @@ impl<'a> TextDecoder<'a> {
         }
         // We clone just the position to avoid borrowing issues.
         let mut clone = TextDecoder {
-            buf: self.buf,
-            pos: self.pos,
-            encoding: self.encoding,
-            mode: self.mode,
+            buf:       self.buf,
+            pos:       self.pos,
+            encoding:  self.encoding,
+            mode:      self.mode,
             fell_back: self.fell_back,
         };
         clone.next_codepoint()
@@ -458,8 +470,8 @@ impl<'a> TextDecoder<'a> {
     fn decode_one(&mut self) -> u32 {
         match self.encoding {
             Encoding::UsAscii => self.decode_ascii(),
-            Encoding::Utf8 => self.decode_utf8(),
-            Encoding::Ucs2 => self.decode_ucs2(),
+            Encoding::Utf8    => self.decode_utf8(),
+            Encoding::Ucs2    => self.decode_ucs2(),
             enc if enc.is_single_byte() => {
                 if self.mode == DecodeMode::Auto && !self.fell_back {
                     self.decode_auto()
@@ -475,34 +487,24 @@ impl<'a> TextDecoder<'a> {
     }
 
     fn decode_ascii(&mut self) -> u32 {
-        let Some(&b) = self.buf.get(self.pos) else {
-            return REPLACEMENT_CHAR;
-        };
+        let b = self.buf[self.pos];
         self.pos += 1;
-        if b < 0x80 {
-            b as u32
-        } else {
-            REPLACEMENT_CHAR
-        }
+        if b < 0x80 { b as u32 } else { REPLACEMENT_CHAR }
     }
 
     fn decode_utf8(&mut self) -> u32 {
-        let (cp, consumed) = utf8_decode_one(self.remaining());
+        let (cp, consumed) = utf8_decode_one(&self.buf[self.pos..]);
         self.pos += consumed;
         cp
     }
 
     fn decode_codepage(&mut self) -> u32 {
-        let Some(&b) = self.buf.get(self.pos) else {
-            return REPLACEMENT_CHAR;
-        };
+        let b = self.buf[self.pos];
         self.pos += 1;
         if b < 0x80 {
             b as u32
         } else if let Some(table) = self.encoding.codepage() {
-            table
-                .get(usize::from(b - 0x80))
-                .map_or(REPLACEMENT_CHAR, |&cp| cp.into())
+            table[(b - 0x80) as usize] as u32
         } else {
             REPLACEMENT_CHAR
         }
@@ -512,7 +514,7 @@ impl<'a> TextDecoder<'a> {
     /// Mirrors `string_decoder_getc_auto()` in encoding.c.
     fn decode_auto(&mut self) -> u32 {
         let saved_pos = self.pos;
-        let (cp, consumed) = utf8_decode_one(self.remaining());
+        let (cp, consumed) = utf8_decode_one(&self.buf[self.pos..]);
         if cp == REPLACEMENT_CHAR {
             // UTF-8 failed; fall back permanently to the codepage
             self.fell_back = true;
@@ -525,12 +527,14 @@ impl<'a> TextDecoder<'a> {
     }
 
     fn decode_ucs2(&mut self) -> u32 {
-        let Some(unit) = crate::bytes::u16_at(self.buf, self.pos) else {
+        if self.pos + 1 >= self.buf.len() {
             self.pos = self.buf.len();
             return REPLACEMENT_CHAR;
-        };
+        }
+        let lo = self.buf[self.pos] as u32;
+        let hi = self.buf[self.pos + 1] as u32;
         self.pos += 2;
-        unit.into()
+        lo | (hi << 8)
     }
 }
 
@@ -653,10 +657,7 @@ mod tests {
         // The 3-byte encoding of U+FFFD is EF BF BD.
         let (cp, n) = utf8_decode_one(&[0xEF, 0xBF, 0xBD]);
         // Normal: should be 0xFFFD but the C workaround makes it 0x001A
-        assert_eq!(
-            cp, 0x001A,
-            "expected the C workaround U+001A, got 0x{cp:04x}"
-        );
+        assert_eq!(cp, 0x001A, "expected the C workaround U+001A, got 0x{cp:04x}");
         assert_eq!(n, 3);
     }
 
@@ -715,9 +716,9 @@ mod tests {
 
     #[test]
     fn encoding_from_name_utf8() {
-        assert_eq!(Encoding::from_name("UTF-8"), Encoding::Utf8);
-        assert_eq!(Encoding::from_name("UTF8"), Encoding::Utf8);
-        assert_eq!(Encoding::from_name("utf-8"), Encoding::Utf8); // case-insensitive
+        assert_eq!(Encoding::from_name("UTF-8"),  Encoding::Utf8);
+        assert_eq!(Encoding::from_name("UTF8"),   Encoding::Utf8);
+        assert_eq!(Encoding::from_name("utf-8"),  Encoding::Utf8); // case-insensitive
     }
 
     #[test]
@@ -744,15 +745,15 @@ mod tests {
 
     #[test]
     fn encoding_from_name_koi8r() {
-        assert_eq!(Encoding::from_name("KOI8-R"), Encoding::Koi8R);
+        assert_eq!(Encoding::from_name("KOI8-R"),  Encoding::Koi8R);
         assert_eq!(Encoding::from_name("CSKOI8R"), Encoding::Koi8R);
     }
 
     #[test]
     fn encoding_from_name_unknown() {
-        assert_eq!(Encoding::from_name("bogus"), Encoding::Unknown);
-        assert_eq!(Encoding::from_name(""), Encoding::Unknown);
-        assert_eq!(Encoding::from_name("SHIFT_JIS"), Encoding::Unknown); // not supported
+        assert_eq!(Encoding::from_name("bogus"),    Encoding::Unknown);
+        assert_eq!(Encoding::from_name(""),         Encoding::Unknown);
+        assert_eq!(Encoding::from_name("SHIFT_JIS"),Encoding::Unknown); // not supported
     }
 
     // ---- codepage tables ---------------------------------------------------
@@ -761,8 +762,8 @@ mod tests {
     fn iso8859_1_is_identity() {
         // ISO-8859-1 bytes 0x80–0xFF should map 1-to-1 to Unicode.
         let table = Encoding::Iso8859_1.codepage().unwrap();
-        for i in 0usize..128 {
-            assert_eq!(table[i] as usize, i + 0x80, "byte 0x{:02X}", i + 0x80);
+        for (i, &cp) in table.iter().enumerate().take(128) {
+            assert_eq!(cp as usize, i + 0x80, "byte 0x{:02X}", i + 0x80);
         }
     }
 
@@ -781,10 +782,8 @@ mod tests {
         // At byte 0xC1 the C table returns U+00C1 (LATIN CAPITAL A WITH ACUTE).
         let table = Encoding::Koi8R.codepage().unwrap();
         let idx = 0xC1usize - 0x80; // = 65
-        assert_eq!(
-            table[idx], 0x00C1,
-            "espeak-ng KOI8-R table at 0xC1 should be U+00C1 (mirrors C source)"
-        );
+        assert_eq!(table[idx], 0x00C1,
+            "espeak-ng KOI8-R table at 0xC1 should be U+00C1 (mirrors C source)");
     }
 
     // ---- TextDecoder -------------------------------------------------------
@@ -793,16 +792,8 @@ mod tests {
     fn text_decoder_utf8_hello() {
         let input = b"hello";
         let codepoints: Vec<u32> = TextDecoder::utf8(input).collect();
-        assert_eq!(
-            codepoints,
-            vec![
-                b'h' as u32,
-                b'e' as u32,
-                b'l' as u32,
-                b'l' as u32,
-                b'o' as u32
-            ]
-        );
+        assert_eq!(codepoints, vec![b'h' as u32, b'e' as u32, b'l' as u32,
+                                    b'l' as u32, b'o' as u32]);
     }
 
     #[test]
@@ -810,10 +801,7 @@ mod tests {
         // "café" = c a f U+00E9
         let input = "café".as_bytes();
         let codepoints: Vec<u32> = TextDecoder::utf8(input).collect();
-        assert_eq!(
-            codepoints,
-            vec![b'c' as u32, b'a' as u32, b'f' as u32, 0x00E9]
-        );
+        assert_eq!(codepoints, vec![b'c' as u32, b'a' as u32, b'f' as u32, 0x00E9]);
     }
 
     #[test]
@@ -857,8 +845,7 @@ mod tests {
             b"hi",
             Encoding::Iso8859_1, // fallback encoding
             DecodeMode::Auto,
-        )
-        .unwrap();
+        ).unwrap();
         assert_eq!(dec.next_codepoint(), Some(b'h' as u32));
         assert_eq!(dec.next_codepoint(), Some(b'i' as u32));
         assert!(!dec.fell_back, "should not have fallen back");
@@ -868,7 +855,11 @@ mod tests {
     fn text_decoder_auto_mode_fallback_on_bad_utf8() {
         // 0xA4 is not valid UTF-8 lead byte; in auto mode with ISO-8859-15
         // it should fall back to the codepage and return U+20AC.
-        let mut dec = TextDecoder::new(&[0xA4u8], Encoding::Iso8859_15, DecodeMode::Auto).unwrap();
+        let mut dec = TextDecoder::new(
+            &[0xA4u8],
+            Encoding::Iso8859_15,
+            DecodeMode::Auto,
+        ).unwrap();
         let cp = dec.next_codepoint().unwrap();
         assert_eq!(cp, 0x20AC, "expected euro sign U+20AC");
         assert!(dec.fell_back, "should have fallen back to codepage");

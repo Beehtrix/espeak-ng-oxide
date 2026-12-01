@@ -57,37 +57,32 @@ macro_rules! skip_without_en {
 }
 
 /// `<break>`: C's six `strength` lengths, and `time` as an explicit duration.
-/// Only `medium` and above are clause boundaries; the weaker ones are a
-/// prepause on the next word, and `none` is no pause at all.
+/// Only `medium` and above are clause boundaries; the weaker ones, `none`
+/// included, are a `B` command on the next word.
 #[test]
 fn break_lengths_follow_the_tag() {
     skip_without_en!();
     let plain = speak_ms(&["one two"]);
     let delta = |markup: &str| speak_ms(&["-m", markup]) as i64 - plain as i64;
 
-    // `time` is wall-clock exact, whatever the speaking rate: exactly, between
-    // two breaks, and within the final lengthening of "one" (a clause now ends
-    // after it, as in C) against the unbroken phrase.
-    let two = delta(r#"one<break time="2s"/>two"#);
-    let half = delta(r#"one<break time="500ms"/>two"#);
-    assert!((two - half - 1500).abs() <= 2, "{two} - {half}");
-    assert!((delta(r#"one<break time="2s"/>two"#) - 2000).abs() < 80);
-    assert!((delta(r#"one<break time="500ms"/>two"#) - 500).abs() < 80);
-    assert!((delta(r#"one<break time="1.5s"/>two"#) - 1500).abs() < 80);
+    // `time` is wall-clock exact, whatever the speaking rate.
+    assert!((delta(r#"one<break time="2s"/>two"#) - 2000).abs() < 60);
+    assert!((delta(r#"one<break time="500ms"/>two"#) - 500).abs() < 60);
+    // C reads only the digits before the `.`, with no unit: `1.5s` is 19234 samples
+    // (872 ms) against 18840 (854 ms) for "one two".
+    assert_eq!(delta(r#"one<break time="1.5s"/>two"#), 18);
     // `strength` is in clause units, which follow the voice's rate, so these
     // are only checked for order and for being in the right neighbourhood.
     let weak = delta(r#"one<break strength="weak"/>two"#);
     let medium = delta(r#"one<break strength="medium"/>two"#);
     let strong = delta(r#"one<break strength="x-strong"/>two"#);
-    // (C: `weak` is only a short pause phoneme before the next word.)
-    assert!(weak > 0 && weak < 50, "weak = {weak}");
+    // C: a weak break is only the 10 ms pause `DoEmbedded` puts before its
+    // `B` command (154 samples; 861 - 854 ms in whole milliseconds).
+    assert_eq!(weak, 7, "weak = {weak}");
     assert!(medium > weak, "medium {medium} <= weak {weak}");
-    assert!(
-        strong > medium + 300,
-        "x-strong {strong} vs medium {medium}"
-    );
-    // `none` adds nothing — but still keeps the two words apart.
-    assert_eq!(delta(r#"one<break strength="none"/>two"#), 0);
+    assert!(strong > medium + 300, "x-strong {strong} vs medium {medium}");
+    // `none` is the same command, so the same pause.
+    assert_eq!(delta(r#"one<break strength="none"/>two"#), 7);
 }
 
 /// `--ssml-break=<percentage>` scales `<break time=…>` and nothing else.
@@ -98,12 +93,12 @@ fn ssml_break_scales_the_time_attribute() {
     let delta = |args: &[&str]| speak_ms(args) as i64 - plain as i64;
     let text = r#"one<break time="1s"/>two"#;
 
-    assert!((delta(&["-m", "--ssml-break=100", text]) - 1000).abs() < 80);
-    assert!((delta(&["-m", "--ssml-break=50", text]) - 500).abs() < 80);
-    assert!((delta(&["-m", "--ssml-break=200", text]) - 2000).abs() < 80);
+    assert!((delta(&["-m", "--ssml-break=100", text]) - 1000).abs() < 60);
+    assert!((delta(&["-m", "--ssml-break=50", text]) - 500).abs() < 60);
+    assert!((delta(&["-m", "--ssml-break=200", text]) - 2000).abs() < 60);
     // The option takes a required argument, so the space-separated form works
     // and does not swallow the text.
-    assert!((delta(&["-m", "--ssml-break", "50", text]) - 500).abs() < 80);
+    assert!((delta(&["-m", "--ssml-break", "50", text]) - 500).abs() < 60);
     // `strength` is not scaled.
     let s = r#"one<break strength="x-strong"/>two"#;
     assert_eq!(delta(&["-m", "--ssml-break=50", s]), delta(&["-m", s]));
@@ -119,12 +114,10 @@ fn split_writes_numbered_parts() {
         .collect::<Vec<_>>()
         .join(" ");
     let base = tmp("split.wav");
-    let part = |n: u32| {
-        base.with_file_name(format!(
-            "{}_{n:02}.wav",
-            base.file_stem().unwrap().to_string_lossy()
-        ))
-    };
+    let part = |n: u32| base.with_file_name(format!(
+        "{}_{n:02}.wav",
+        base.file_stem().unwrap().to_string_lossy()
+    ));
     for n in 1..=3 {
         let _ = std::fs::remove_file(part(n));
     }
@@ -145,10 +138,7 @@ fn split_writes_numbered_parts() {
     assert!(first > 60_000, "first part is only {first} ms");
     let total: u64 = (1..=2).map(|n| wav_ms(&part(n))).sum();
     let whole = speak_ms(&[&text]);
-    assert!(
-        total.abs_diff(whole) < 500,
-        "split {total} ms vs whole {whole} ms"
-    );
+    assert!(total.abs_diff(whole) < 500, "split {total} ms vs whole {whole} ms");
     for n in 1..=2 {
         let _ = std::fs::remove_file(part(n));
     }
@@ -164,30 +154,32 @@ fn load_reads_a_voice_definition_from_a_file() {
         eprintln!("[SKIP] no de data");
         return;
     }
+    // The CLI keeps 39 characters of the `-v` value, as C's `voicename[40]` does, and a
+    // temp directory path can be longer; so the file is named relative to the child's cwd.
     let file = tmp("voice");
     std::fs::write(&file, "name test\nlanguage de\npitch 60 100\n").unwrap();
-    let x = |args: &[&str]| {
-        let out = Command::new(bin()).args(args).output().expect("run");
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    let name = file.file_name().unwrap().to_str().unwrap();
+    assert!(name.len() <= 39, "{name}");
+    let data = env!("CARGO_MANIFEST_DIR");
+    let in_tmp = |args: &[&str]| {
+        Command::new(bin())
+            .current_dir(file.parent().unwrap())
+            .env("ESPEAK_DATA_PATH", data)
+            .args(args)
+            .output()
+            .expect("run")
     };
-    let loaded = x(&[
-        "-q",
-        "-x",
-        "--load",
-        "-v",
-        file.to_str().unwrap(),
-        "hallo welt",
-    ]);
+    let x = |args: &[&str]| String::from_utf8_lossy(&in_tmp(args).stdout).trim().to_string();
+    let loaded = x(&["-q", "-x", "--load", "-v", name, "hallo welt"]);
     assert_eq!(loaded, x(&["-q", "-x", "-v", "de", "hallo welt"]));
 
     // The file's `pitch` is applied, so the audio is not the stock voice's.
     let a = tmp("load-a.wav");
     let b = tmp("load-b.wav");
-    for (args, out) in [
-        (vec!["--load", "-v", file.to_str().unwrap()], &a),
-        (vec!["-v", "de"], &b),
-    ] {
+    for (args, out) in [(vec!["--load", "-v", name], &a), (vec!["-v", "de"], &b)] {
         let status = Command::new(bin())
+            .current_dir(file.parent().unwrap())
+            .env("ESPEAK_DATA_PATH", data)
             .args(&args)
             .arg("-w")
             .arg(out)

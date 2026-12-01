@@ -33,10 +33,6 @@ The C library is used as an oracle: the Rust implementation must produce
 
 ---
 
-## Upgrading from 0.2
-
-The next release changes the lower-level API; see [`MIGRATION.md`](MIGRATION.md).
-
 ## Quick start
 
 ```bash
@@ -110,7 +106,7 @@ espeak_ng::text_to_ipa("en", "42")?;          // "fˈɔːti tˈuː"
 espeak_ng::text_to_ipa("en", "walked")?;      // "wˈɔːkt"
 espeak_ng::text_to_ipa("en", "happily")?;     // "hˈapɪli"
 espeak_ng::text_to_ipa("de", "schön")?;       // "ʃˈøːn"
-espeak_ng::text_to_ipa("fr", "bonjour")?;     // "bɔ̃ʒˈuʁ"
+espeak_ng::text_to_ipa("fr", "bonjour")?;     // "bɔ̃ʒˈuːɹ"
 
 // Text → raw PCM (22 050 Hz, mono, 16-bit)
 let (samples, rate) = espeak_ng::text_to_pcm("en", "hello world")?;
@@ -198,7 +194,7 @@ assert_eq!(rate, 22050);
 | `de_ch_digraph`                  | "Bach", "ich"                | bˈax, ˈɪç                             |
 | `es_hola`                        | "hola"                       | ˈola                                  |
 | `es_ll_digraph`                  | "llamar"                     | ʎamˈaɾ                                |
-| `fr_bonjour`                     | "bonjour"                    | bɔ̃ʒˈuʁ                               |
+| `fr_bonjour`                     | "bonjour"                    | bɔ̃ʒˈuːɹ                              |
 | `fr_nasal_vowels`                | "bon"                        | bˈɔ̃                                   |
 | `fr_liaison`                     | "les amis"                   | le-z amˈi                             |
 
@@ -238,7 +234,7 @@ The crate reads compiled eSpeak NG data files at runtime.  The data resolution o
 4. `/usr/share/espeak-ng-data` (system installation)
 
 A complete copy of the compiled data directory, built from upstream eSpeak NG
-`master` (`f0fb11a8`, 1.53.0-dev), is bundled at `espeak-ng-data/` in this
+`master` (`f0fb11a8`, 1.53.0), is bundled at `espeak-ng-data/` in this
 repository. This makes the crate fully self-contained without requiring a system
 eSpeak NG installation.
 
@@ -253,6 +249,12 @@ The bundle contains:
 For selective embedding, the repository also contains per-language dictionary
 crates under `data-crates/espeak-ng-data-dict-<lang>` in addition to the
 aggregate `espeak-ng-data-dicts` crate.
+
+To refresh the bundle, build upstream eSpeak NG and copy the files that differ
+from its `espeak-ng-data/` over the bundled ones (keep `mbrola_ph/` and
+`voices/mb/`, which upstream does not build). Then copy each changed file into
+the matching `data-crates/*/data/` snapshot; `scripts/publish.sh` fails
+preflight while any snapshot differs from `espeak-ng-data/`.
 
 ```bash
 # Use bundled data explicitly
@@ -443,7 +445,11 @@ GPL-3.0-or-later — same as eSpeak NG.
 
 ## Authors
 
-- [Eugene Hauptmann](https://github.com/eugenehp)
+- [Eugene Hauptmann](https://github.com/eugenehp) — original Rust port
+- [Ali Ustek](https://github.com/austek) — the `dengjen` branch: the golden and
+  WAV/event ratchets, synthesis state carry-over, CLI and C-API parity work,
+  CI, fuzzing, and the translator fixes recorded in `CHANGELOG.md`
+- Other contributors are listed in the git history.
 
 ---
 
@@ -451,8 +457,12 @@ GPL-3.0-or-later — same as eSpeak NG.
 
 Copyright © 2026 Eugene Hauptmann
 
-This project is a from-scratch Pure Rust reimplementation and does not copy
-C source from eSpeak NG, but it is licensed under the same terms:
-[GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html).
+Copyright © 2026 Ali Ustek, for the changes made on the `dengjen` branch
 
-Source: <https://github.com/eugenehp/espeak-ng-rs>
+This is a Pure Rust port of eSpeak NG and follows its C sources and data
+closely, so it is a derivative work of eSpeak NG (Copyright © Jonathan Duddington
+and the eSpeak NG contributors). It is licensed under the same terms: [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html). Keep
+these notices when you copy or modify the code.
+
+Sources: <https://github.com/eugenehp/espeak-ng-rs> (upstream) and
+<https://github.com/austek/espeak-ng-rs> (`dengjen` branch)

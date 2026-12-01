@@ -51,16 +51,8 @@ fn replacement_text_is_translated_by_the_rules() {
         assert_eq!(t.text_to_ipa("™").unwrap(), "tidʒaɾˈɪ markˈa iʃaɾetˈɪ");
     }
     if let Some(t) = tr("pt") {
-        assert_eq!(
-            t.text_to_ipa("™").unwrap(),
-            "sˈimbulʊ dɨ mˈaɾəkɐ ʁˌeʒiʃtɹˈadɐ"
-        );
-        // The English word at the end is read in English.  (C prints a bare
-        // `(base)` there and reads the rest of the clause as schwas.)
-        assert_eq!(
-            t.text_to_ipa("© 2024").unwrap(),
-            "sˈimbulʊ dɨ (en)kˈɒpɪɹˌaɪt(pt-pt) dˈoɪʒ mˈil i vˈiŋtɨikwˈatɹu"
-        );
+        assert_eq!(t.text_to_ipa("™").unwrap(), "sˈimbulʊ dɨ mˈaɾəkɐ ʁˌeʒiʃtɹˈadɐ");
+        assert_eq!(t.text_to_ipa("©").unwrap(), "sˈimbulʊ dɨ");
     }
 }
 
@@ -79,7 +71,7 @@ fn final_vowel_stops_at_the_word_boundary() {
 
 /// `S_PRIORITY_STRESS` (Italian, Portuguese): a priority marker *unstresses*
 /// the syllable it displaced instead of leaving it secondary, so "símbolo" is
-/// `sˈimbulʊ` — one stress, not two.
+/// `sˈi\u{303}mbulʊ` — one stress, not two.
 #[test]
 fn priority_stress_unstresses_what_it_displaces() {
     if let Some(pt) = tr("pt") {

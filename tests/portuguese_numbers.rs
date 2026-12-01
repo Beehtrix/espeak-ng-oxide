@@ -5,7 +5,7 @@
 // until the port honoured those, and were generated as text instead.  Reading
 // them from the list is not the same as reading the spelled-out word, and
 // upstream has the same split: `pt "1"` is `ˈum` (list phonemes) while `pt
-// "um"` is `ˈũm` (the letter-to-sound rules).
+// "um"` is `ũŋ` (the letter-to-sound rules, unstressed).
 //
 // Values from a locally built upstream `espeak-ng` (`f0fb11a8`).
 // Skips when the pt voice data is absent.
@@ -40,8 +40,8 @@ fn portuguese_cardinals_come_from_the_list() {
         // "mil E um".
         ("1001", "mˈil i ˈum"),
         ("100000", "sˈeɪŋ mˈil"),
-        ("1000000", "ˈũmiljˈɐ̃ʊ̃"),
-        ("5000000", "sˈiŋku miljˈõjʃ"),
+        ("1000000", "ˈu\u{303}miljˈɐ\u{303}ʊ\u{303}"),
+        ("5000000", "sˈiŋku miljˈo\u{303}jʃ"),
     ];
     for (digits, want) in cases {
         assert_eq!(&ipa(digits), want, "pt {digits:?}");

@@ -15,17 +15,27 @@
 //! program reaches no `ipa` instruction does C fall back to mapping the
 //! mnemonic's characters through `ipa1[]`.
 
-use crate::bytes::Bounded;
 use std::path::Path;
 
 use crate::phoneme::{
-    PhonemeData, PHON_END_WORD, PHON_LENGTHEN, PHON_STRESS_2, PHON_STRESS_3, PHON_STRESS_D, PHON_STRESS_P,
-    PHON_STRESS_P2, PHON_STRESS_PREV, PHON_STRESS_TONIC, PHON_STRESS_U, PHON_SYLLABIC,
+    PhonemeData, PHON_END_WORD, PHON_STRESS_2, PHON_LENGTHEN, PHON_SYLLABIC, PHON_STRESS_3, PHON_STRESS_D, PHON_STRESS_P,
+    PHON_STRESS_P2, PHON_STRESS_PREV, PHON_STRESS_TONIC, PHON_STRESS_U,
 };
-use crate::synthesize::bytecode::{interpret_phoneme, Neighbours};
+use crate::synthesize::bytecode::{self, interpret_phoneme, Neighbours};
 
 use super::ipa_table::{encode_utf8, ipa1_char};
 use super::{CodeMarker, PhonemeCode};
+
+/// Private-use characters that stand for layout until the output is finished:
+/// the first for the empty word between two spaces, the second for the space C
+/// writes before a clause's first spoken word when a silent pause phoneme came
+/// first (it must survive the line trimming).  Neither may equal a character
+/// the caller asked to have written.
+fn layout_marks(sep: Option<char>, tie: Option<char>) -> (char, char) {
+    let mut free = ('\u{e000}'..='\u{f8ff}').filter(|&c| Some(c) != sep && Some(c) != tie);
+    let first = free.next().unwrap_or('\u{e000}');
+    (first, free.next().unwrap_or('\u{e001}'))
+}
 
 /// C `WritePhMnemonic(..., use_ipa = 1)` for one phoneme of the list.
 ///
@@ -41,35 +51,42 @@ pub fn write_ph_mnemonic_ipa(phdata: &PhonemeData, code: u8, nb: &Neighbours) ->
         return String::new();
     };
 
-    if ph.program != 0 {
-        let fx = interpret_phoneme(ph.program, &phdata.phonindex, nb, |c| {
-            phdata.get(c).cloned()
-        });
-        if let Some(s) = fx.ipa_string.as_deref() {
-            let b = s.as_bytes();
-            // A leading space is C's "this phoneme has no IPA name" marker.
-            if b.first() == Some(&0x20) {
-                return String::new();
-            }
-            // A leading byte below 0x20 is a flags byte, not text.
-            let s = match b.first() {
-                Some(&c) if c < 0x20 => &s[1..],
-                _ => s,
-            };
-            if !s.is_empty() {
-                return s.to_string();
-            }
-        }
-    }
+    program_ipa_name(phdata, code, nb)
+        .unwrap_or_else(|| mnemonic_to_ipa_c(ph.mnemonic, ph.typ == 2 /* phVOWEL */))
+}
 
-    mnemonic_to_ipa_c(ph.mnemonic, ph.typ == 2 /* phVOWEL */)
+/// The IPA name a phoneme's own program declares; `Some("")` is C's "this
+/// phoneme has no IPA name" marker, `None` means the program names nothing.
+fn program_ipa_name(phdata: &PhonemeData, code: u8, nb: &Neighbours) -> Option<String> {
+    let ph = phdata.get(code)?;
+    if ph.program == 0 {
+        return None;
+    }
+    let fx = interpret_phoneme(ph.program, &phdata.phonindex, nb, |c| phdata.get(c).cloned());
+    declared_ipa_name(fx.ipa_string.as_deref())
+}
+
+/// The name of a program's `ipa_string`, as `WritePhMnemonic` reads it.
+pub(crate) fn declared_ipa_name(ipa_string: Option<&str>) -> Option<String> {
+    let s = ipa_string?;
+    let b = s.as_bytes();
+    // A leading space is C's "this phoneme has no IPA name" marker.
+    if b.first() == Some(&0x20) {
+        return Some(String::new());
+    }
+    // A leading byte below 0x20 is a flags byte, not text.
+    let s = match b.first() {
+        Some(&c) if c < 0x20 => &s[1..],
+        _ => s,
+    };
+    (!s.is_empty()).then(|| s.to_string())
 }
 
 /// The mnemonic fallback of `WritePhMnemonic`, character for character.
 ///
 /// Unlike [`super::ipa_table::mnemonic_to_ipa`] this keeps a `-` in a vowel
 /// mnemonic, because C does: French's reducible schwa `@-` prints `ə-`.
-fn mnemonic_to_ipa_c(mnemonic: u32, is_vowel: bool) -> String {
+pub(crate) fn mnemonic_to_ipa_c(mnemonic: u32, is_vowel: bool) -> String {
     let mut out = Vec::new();
     let mut first = true;
     let mut mnem = mnemonic;
@@ -126,15 +143,7 @@ pub fn codes_to_ipa_tied(
     preserve_punctuation: bool,
     tie: Option<char>,
 ) -> String {
-    codes_to_ipa_opts(
-        codes,
-        phdata,
-        data_dir,
-        lang,
-        preserve_punctuation,
-        tie,
-        None,
-    )
+    codes_to_ipa_opts(codes, phdata, data_dir, lang, preserve_punctuation, tie, None)
 }
 
 /// [`codes_to_ipa`] with both of upstream's phoneme-name options: `tie` goes
@@ -156,28 +165,30 @@ pub fn codes_to_ipa_opts(
     tie: Option<char>,
     sep: Option<char>,
 ) -> String {
+    let (empty_word_mark, leading_space_mark) = layout_marks(sep, tie);
     // Indices of the codes that are actual sounds, for neighbour lookups.
-    // (the lengthener is a flag on its phoneme in C, not a neighbour).
-    let is_sound = |c: &PhonemeCode| {
-        !c.is_boundary && c.code > 8 && c.code != PHON_END_WORD && c.code != PHON_LENGTHEN
-    };
+    let is_sound =
+        |c: &PhonemeCode| {
+            !c.is_boundary && super::is_sound_code(c.code) && c.code != PHON_END_WORD && c.code != PHON_SYLLABIC
+        };
     let real: Vec<usize> = codes
         .iter()
         .enumerate()
         .filter(|(_, c)| is_sound(c))
         .map(|(i, _)| i)
         .collect();
-    let starts = super::word_starts(codes, &real);
     // Position within `real` for each code index, so the loop below can find a
     // phoneme's neighbours without rescanning.
     let mut rank = vec![usize::MAX; codes.len()];
     for (n, &i) in real.iter().enumerate() {
-        rank.put(i, n);
+        rank[i] = n;
     }
+    let starts = super::word_starts(codes, &real);
 
     let mut out = String::new();
     // The table the codes that follow belong to; `None` = the clause's own.
-    let mut switched: Option<PhonemeData> = None;
+    let mut switched: Option<String> = None;
+    let mut tables = super::SwitchTables::default();
     let mut straight_quote_open = false;
     // `--sep` bookkeeping: whether a phoneme has been written in this clause,
     // whether a word break has just happened (no separator straight after one,
@@ -186,9 +197,11 @@ pub fn codes_to_ipa_opts(
     let mut wrote_phoneme = false;
     let mut after_word_break = true;
     let mut pending_stress = String::new();
-    // The last sound written, for the markers that modify it.
-    let mut last_sound: Option<usize> = None;
+    let mut last_sound: Option<(u8, Neighbours)> = None;
+    let mut pause_only_word = false;
+    let mut leading_pause = false;
 
+    let voice_phdata = phdata;
     for (i, pc) in codes.iter().enumerate() {
         if let Some(CodeMarker::Punctuation(c)) = &pc.marker {
             if preserve_punctuation {
@@ -226,7 +239,7 @@ pub fn codes_to_ipa_opts(
             // C writes the marker through `WritePhMnemonic` like a phoneme name,
             // so `--sep` separates it and `--tie` goes inside it: `(en).ð.ə.(de)`
             // and `(-e-n)`.
-            let marker = format!("({})", super::switch_marker_name(data_dir, target));
+            let marker = format!("({})", super::switch_marker_name(phdata, target, lang));
             if let Some(sep) = sep {
                 // A closing marker took the word space back, so the phoneme
                 // before it is still the one to separate from.
@@ -247,18 +260,15 @@ pub fn codes_to_ipa_opts(
             } else {
                 after_word_break = false;
             }
-            switched = if target == lang {
-                None
-            } else {
-                PhonemeData::load(data_dir).ok().and_then(|mut d| {
-                    super::select_phoneme_table(&mut d, data_dir, target)
-                        .ok()
-                        .map(|_| d)
-                })
-            };
+            switched = (target != lang).then(|| target.to_string());
             continue;
         }
-        let phdata: &PhonemeData = switched.as_ref().unwrap_or(phdata);
+        let phdata: &PhonemeData = switched
+            .as_deref()
+            .and_then(|t| tables.get(data_dir, t))
+            .unwrap_or(phdata);
+        let segment = phdata;
+        let phdata = super::table_for_code(phdata, voice_phdata, pc);
 
         if pc.is_boundary || pc.code == PHON_END_WORD {
             out.push_str(&std::mem::take(&mut pending_stress));
@@ -274,8 +284,21 @@ pub fn codes_to_ipa_opts(
                 }
                 out.push('\n');
                 wrote_phoneme = false; // a new clause starts the run again
+                leading_pause = false;
             } else {
-                out.push(' ');
+                // A word that is only pauses still takes its space in C, so
+                // mark it to survive the collapsing of doubled spaces below.
+                if pause_only_word && out.ends_with(' ') {
+                    out.push(empty_word_mark);
+                }
+                pause_only_word = false;
+                let line_empty = out.is_empty() || out.ends_with('\n');
+                if line_empty && leading_pause && sep.is_none() {
+                    out.push(leading_space_mark);
+                } else {
+                    out.push(' ');
+                }
+                leading_pause = false;
                 // A *space* separator is emitted at a word start too, which is
                 // why `--sep` doubles the space between words — but only once,
                 // even where two boundaries meet (a switched word brings its
@@ -305,21 +328,45 @@ pub fn codes_to_ipa_opts(
                         continue;
                     }
                 }
-                let nb = neighbours_at(codes, &real, &starts, rank.at(i), phdata);
-                let mut name = write_ph_mnemonic_ipa(phdata, code, &nb);
-                // C writes the syllabic marker and the lengthener through their
-                // phoneme's list entry, so a phoneme with an IPA name of its own
-                // is written twice: Arabic `A-` is "ʕʕ", Danish `A:` "ɑɑ".
-                if code == PHON_SYLLABIC || code == PHON_LENGTHEN {
-                    if let Some(n) = last_sound {
-                        let marked = codes.get(real.at(n)).map_or(0, |c| c.code);
-                        let nb = neighbours_at(codes, &real, &starts, n, phdata);
-                        if has_ipa_name(phdata, marked, &nb) {
-                            name = write_ph_mnemonic_ipa(phdata, marked, &nb);
-                        }
+                let nb = neighbours_at(codes, &real, &starts, rank[i], phdata);
+                // C marks the first phoneme of each word as a word start and
+                // writes a space before every one but the clause's first.  A
+                // silent pause at the clause start is that first phoneme, so a
+                // word break after it (a Dutch number word) still gets its space.
+                if (out.is_empty() || out.ends_with('\n'))
+                    && phdata.get(code).is_some_and(|p| p.typ == crate::phoneme::PH_PAUSE)
+                {
+                    leading_pause = true;
+                }
+                pause_only_word |=out.ends_with(' ')
+                    && phdata.get(code).is_some_and(|p| p.typ == crate::phoneme::PH_PAUSE);
+                let name = match &last_sound {
+                    // C writes the lengthener and the syllabic marker through the
+                    // phoneme's own entry, so a declared IPA name is printed again.
+                    Some((prev, prev_nb))
+                        if (code == PHON_LENGTHEN
+                            || (code == PHON_SYLLABIC
+                                && phdata.get(*prev).is_some_and(|p| p.typ != 2))) =>
+                    {
+                        program_ipa_name(phdata, *prev, prev_nb)
+                            .unwrap_or_else(|| write_ph_mnemonic_ipa(phdata, code, &nb))
                     }
-                } else {
-                    last_sound = Some(rank.at(i)).filter(|&n| n != usize::MAX);
+                    // A tone is written through its vowel's entry as well: the
+                    // vowel's declared IPA name again, else the tone's mnemonic
+                    // (never the `ipa` of the tone itself).
+                    Some((prev, prev_nb))
+                        if phdata.get(code).is_some_and(|p| p.typ == 1 && p.program != 0)
+                            && segment.get(*prev).is_some_and(|p| p.typ == 2) =>
+                    {
+                        program_ipa_name(segment, *prev, prev_nb).unwrap_or_else(|| {
+                            let mnemonic = phdata.get(code).map_or(0, |p| p.mnemonic);
+                            mnemonic_to_ipa_c(mnemonic, false)
+                        })
+                    }
+                    _ => write_ph_mnemonic_ipa(phdata, code, &nb),
+                };
+                if code != PHON_SYLLABIC && code != PHON_LENGTHEN {
+                    last_sound = Some((code, nb));
                 }
                 if let Some(sep) = sep {
                     // Not before the clause's first phoneme, not straight after
@@ -355,21 +402,19 @@ pub fn codes_to_ipa_opts(
         }
     }
     let _ = straight_quote_open;
-    out.split('\n')
-        .map(str::trim)
-        .collect::<Vec<_>>()
-        .join("\n")
-        .trim_end()
-        .to_string()
-}
-
-/// Whether the phoneme's program gives it an IPA name.
-fn has_ipa_name(phdata: &PhonemeData, code: u8, nb: &Neighbours) -> bool {
-    phdata.get(code).filter(|ph| ph.program != 0).is_some_and(|ph| {
-        interpret_phoneme(ph.program, &phdata.phonindex, nb, |c| phdata.get(c).cloned())
-            .ipa_string
-            .is_some_and(|s| !s.is_empty())
-    })
+    out.retain(|c| c != empty_word_mark);
+    let kept: Vec<String> = out
+        .split('\n')
+        .map(|line| {
+            let line = line.trim();
+            match line.strip_prefix(leading_space_mark) {
+                Some(rest) => format!(" {}", rest.trim_start()),
+                None => line.to_string(),
+            }
+        })
+        .collect();
+    let empty_clauses = super::trailing_clause_ends(codes).saturating_sub(1);
+    format!("{}{}", kept.join("\n").trim_end(), "\n".repeat(empty_clauses))
 }
 
 /// The neighbour context for the phoneme that is `real[n]`, built the same way
@@ -384,16 +429,73 @@ fn neighbours_at(
     if n == usize::MAX {
         return Neighbours::default();
     }
-    let i = real.at(n);
-    let at = |k: Option<&usize>| k.and_then(|&k| codes.get(k)).map_or(0, |c| c.code);
+    let i = real[n];
+    let at = |k: Option<&usize>| k.map(|&k| codes[k].code).unwrap_or(0);
     let next_wordstart = real.get(n + 1).is_some_and(|&k| {
-        codes.get(i + 1..k).unwrap_or_default()
+        codes[i + 1..k]
             .iter()
             .any(|c| c.is_boundary || c.code == PHON_END_WORD)
     });
     // Stress level of the syllable this phoneme belongs to, for programs that
     // condition on it.
-    let stress = codes.get(..i).unwrap_or_default()
+    let stress = syllable_stress(codes, i, phdata);
+    // C keeps a lengthen mark as a flag on the vowel, so no phoneme sees one as
+    // its neighbour (`;` after `i:` still follows the `i`).
+    let skip_mark = codes[i].code != PHON_LENGTHEN;
+    let toned_table = phdata.get(super::PHON_DEFAULT_TONE).is_some_and(|ph| ph.typ == 1);
+    let is_tone = |c: &PhonemeCode| {
+        c.voice_table || (toned_table && super::is_tone_phoneme(c.code, phdata))
+    };
+    let skip_tone = !is_tone(&codes[i]);
+    let sound = |k: &&usize| {
+        let c = &codes[**k];
+        (!skip_mark || c.code != PHON_LENGTHEN) && (!skip_tone || !is_tone(c))
+    };
+    let prev_ix = real[..n].iter().rev().find(sound);
+    let mut after = real[n + 1..].iter().filter(sound);
+    Neighbours {
+        prev: at(prev_ix),
+        this: codes[i].code,
+        next: at(after.next()),
+        next2: at(after.next()),
+        stress,
+        prev_stress: prev_ix.map_or(bytecode::STRESS_UNKNOWN, |&k| syllable_stress(codes, k, phdata)),
+        this_wordstart: starts[n],
+        prev_wordstart: n.checked_sub(1).is_some_and(|k| starts[k]),
+        next_wordstart,
+        next2_wordstart: next_wordstart
+            || matches!((real.get(n + 1), real.get(n + 2)), (Some(&a), Some(&b)) if
+                codes[a + 1..b].iter().any(|c| c.is_boundary || c.code == PHON_END_WORD)),
+        next_vowel_word_end: next_vowel_ends_word(codes, real, n, phdata),
+        ..next_vowel_at(codes, real, n, phdata)
+    }
+}
+
+/// C's `nextVowel` for the IPA pass: the next vowel up to the next word start
+/// (a `sourceix`, which an end-of-word phoneme gives the phoneme after it),
+/// with its stress; `prevVowel` has no word data there and never holds.
+fn next_vowel_at(codes: &[PhonemeCode], real: &[usize], n: usize, phdata: &PhonemeData) -> Neighbours {
+    let starts_word = |a: usize, b: usize| codes[a + 1..b].iter().any(|c| c.is_boundary || c.code == PHON_END_WORD);
+    let mut from = real[n];
+    let vowel = real[n + 1..]
+        .iter()
+        .copied()
+        .take_while(|&at| {
+            let crossed = starts_word(from, at);
+            from = at;
+            !crossed
+        })
+        .find(|&at| phdata.get(codes[at].code).is_some_and(|p| p.typ == 2));
+    Neighbours {
+        vowels_tracked: true,
+        next_vowel: vowel.map_or(0, |at| codes[at].code),
+        next_vowel_stress: vowel.map_or(bytecode::STRESS_UNKNOWN, |at| syllable_stress(codes, at, phdata)),
+        ..Default::default()
+    }
+}
+
+fn syllable_stress(codes: &[PhonemeCode], i: usize, phdata: &PhonemeData) -> u8 {
+    codes[..i]
         .iter()
         .rev()
         .take_while(|c| !c.is_boundary)
@@ -403,22 +505,26 @@ fn neighbours_at(
             c2 if matches!(phdata.get(c2), Some(p) if p.typ == 2) => Some(0),
             _ => None,
         })
-        .unwrap_or(1);
-    Neighbours {
-        prev: at(n.checked_sub(1).and_then(|k| real.get(k))),
-        this: codes.get(i).map_or(0, |c| c.code),
-        next: at(real.get(n + 1)),
-        next2: at(real.get(n + 2)),
-        stress,
-        this_wordstart: starts.at(n),
-        prev_wordstart: n.checked_sub(1).is_some_and(|k| starts.at(k)),
-        next_wordstart,
-        next2_wordstart: starts.get(n + 2).copied().unwrap_or(false),
-        prev2: at(n.checked_sub(2).and_then(|k| real.get(k))),
-        next3: at(real.get(n + 3)),
-        next3_wordstart: starts.get(n + 3).copied().unwrap_or(false),
-        ..Default::default()
+        .unwrap_or(1)
+}
+
+/// Whether the next vowel of this word is its last sound: the phoneme after it
+/// starts a new word or is absent (`nextVowel(isWordEnd)`).
+fn next_vowel_ends_word(codes: &[PhonemeCode], real: &[usize], n: usize, phdata: &PhonemeData) -> bool {
+    let crosses = |a: usize, b: usize| {
+        codes[a + 1..b].iter().any(|c| c.is_boundary || c.code == PHON_END_WORD)
+    };
+    let mut from = real[n];
+    for (k, &at) in real.iter().enumerate().skip(n + 1) {
+        if crosses(from, at) {
+            return false;
+        }
+        if phdata.get(codes[at].code).is_some_and(|p| p.typ == 2) {
+            return real.get(k + 1).is_none_or(|&after| crosses(at, after));
+        }
+        from = at;
     }
+    false
 }
 
 /// Insert `tie` before every character after the first that is a letter — C's
@@ -441,17 +547,16 @@ mod tests {
 
     fn data() -> Option<PhonemeData> {
         let dir = std::path::Path::new("espeak-ng-data");
-        dir.join("phontab")
-            .exists()
-            .then(|| PhonemeData::load(dir).ok())?
+        dir.join("phontab").exists().then(|| PhonemeData::load(dir).ok())?
     }
 
     /// The mnemonic fallback keeps a vowel's `-` (French `@-` → `ə-`) and drops
     /// a `/` variant, a leading `_`, a consonant-only `#`, and later digits.
     #[test]
     fn mnemonic_fallback_matches_c() {
-        let p =
-            |s: &str, v: bool| mnemonic_to_ipa_c(crate::phoneme::PhonemeTab::pack_mnemonic(s), v);
+        let p = |s: &str, v: bool| {
+            mnemonic_to_ipa_c(crate::phoneme::PhonemeTab::pack_mnemonic(s), v)
+        };
         assert_eq!(p("@-", true), "ə-");
         assert_eq!(p("a/2", true), "a");
         assert_eq!(p("_:", false), "");
@@ -469,7 +574,8 @@ mod tests {
         if phdata.select_table_by_name("es").is_err() {
             return;
         }
-        let code = (0..255u8).find(|&c| phdata.get(c).is_some_and(|p| p.mnemonic_str() == "i;"));
+        let code = (0..255u8)
+            .find(|&c| phdata.get(c).is_some_and(|p| p.mnemonic_str() == "i;"));
         let Some(code) = code else { return };
         assert_eq!(
             write_ph_mnemonic_ipa(&phdata, code, &Neighbours::default()),
