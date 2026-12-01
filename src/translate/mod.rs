@@ -4673,11 +4673,11 @@ fn push_feminine_numerator(
         let Some(p) = cardinal_pronunciation(&tens.to_string(), dict, grammar) else {
             return false;
         };
-        // `push_pronunciation` drops the trailing word marker, so the
-        // feminine unit below joins the tens into one numeral.
         if tens >= 100 {
             pronunciation.append_lookup_suffix(&p.bytes[..p.trimmed_len()]);
         } else {
+            // `push_pronunciation` drops the trailing word marker, so the
+            // feminine unit below joins the tens into one numeral.
             pronunciation.push_pronunciation(&p);
         }
     }
@@ -11997,8 +11997,8 @@ impl Translator {
         Ok(out)
     }
 
-    /// The codes `-k 1` (`phonCAPITAL` sound) and `-k 2` (the `_cap` word) put before a
-    /// capitalised word; empty for every other setting.  `announce_capital` places them.
+    /// The codes put before a capitalised word: a short pause and `phonCAPITAL` for `-k 1`,
+    /// the `_cap` word for `-k 2`; empty for every other setting.  `announce_capital` places them.
     fn capital_codes(&self, loaded: &LoadedData) -> Vec<u8> {
         match self.options.capitals {
             1 => vec![crate::phoneme::PHON_PAUSE_SHORT, crate::phoneme::PHON_CAPITAL],
@@ -13231,7 +13231,6 @@ impl<'a> CodeBuilder<'a> {
             if entry.dict_flags != 0 {
                 self.codes.push(PhonemeCode { marker: Some(CodeMarker::AbbreviationDot), ..Default::default() });
             }
-            // pause + clause
             self.codes.push(PhonemeCode { code: 0, is_boundary: true, clause_char: Some(punct), ..Default::default() });
         } else {
             // `--punct`: the boundary became a spoken name.  It
