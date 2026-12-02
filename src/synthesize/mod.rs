@@ -198,6 +198,9 @@ pub struct VoiceParams {
     pub stress_lengths: Option<[u32; 8]>,
     /// `langopts.intonation_group` — selects a row of `punct_to_tone`.
     pub intonation_group: usize,
+    /// `espeak_SetParameter(espeakINTONATION)` override applied after the voice
+    /// file is loaded.  `None` keeps the voice file's `intonation` keyword.
+    pub intonation_param: Option<i32>,
     /// Formant frequency scale factor (100 = normal)
     pub formant_scale: u32,
     /// Sample rate in Hz (always 22050 for espeak-ng)
@@ -305,6 +308,7 @@ impl Default for VoiceParams {
             pitch_range_units: 3888.0, // espeak's default `pitch 82 118`
             stress_lengths: None,
             intonation_group: 1,
+            intonation_param: None,
             pitch_range:    100,
             formant_scale:  100,
             sample_rate:    22050,

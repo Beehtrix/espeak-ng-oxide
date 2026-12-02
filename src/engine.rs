@@ -104,6 +104,11 @@ pub enum Parameter {
     ///
     /// C: `espeakSSML_BREAK_MUL`
     SsmlBreak,
+    /// Intonation group / tone flags (`espeakINTONATION`).
+    ///
+    /// The low byte selects `langopts.intonation_group` when non-zero; the full
+    /// value is C's `option_tone_flags` (penultimate emphasis etc.).
+    Intonation,
 }
 
 // ---------------------------------------------------------------------------
@@ -356,6 +361,10 @@ pub struct EspeakNg {
     /// `espeakSSML_BREAK_MUL` (`--ssml-break`) as a percentage: scales every
     /// SSML `<break time=…>`.  100 = the duration as written.
     ssml_break: u32,
+    /// `espeak_SetParameter(espeakINTONATION)` override.  `None` keeps the
+    /// voice file's `intonation` keyword; `Some(v)` applies C's SetParameter
+    /// semantics after the voice is loaded.
+    intonation: Option<i32>,
     /// A `pitch <base> <range>` taken from a voice *file* rather than from the
     /// data directory (`--load`).  `None` = look the language's up as usual.
     voice_pitch: Option<(i32, i32)>,
@@ -434,6 +443,7 @@ impl EspeakNg {
             markup:     false,
             phoneme_events: 0,
             ssml_break: 100,
+            intonation: None,
             voice_pitch: None,
             voice_file: None,
             post_tempo: 1.0,
@@ -573,6 +583,7 @@ impl EspeakNg {
             }
             Parameter::Capitals => self.capitals = value.clamp(0, 255) as u8,
             Parameter::SsmlBreak => self.ssml_break = value.clamp(0, 10_000) as u32,
+            Parameter::Intonation => self.intonation = Some(value),
         }
     }
 
@@ -597,6 +608,7 @@ impl EspeakNg {
             Parameter::Punctuation => self.punct.is_some() as i32,
             Parameter::Capitals    => self.capitals as i32,
             Parameter::SsmlBreak   => self.ssml_break as i32,
+            Parameter::Intonation  => self.intonation.unwrap_or(0),
         }
     }
 
@@ -1662,14 +1674,15 @@ impl EspeakNg {
             klatt,
             // `intonation <n>` from the language's voice file, when it sets one
             // (upstream #1466: read the language configuration from data).
-            // `intonation <n>` from the language's voice file, when it sets one
-            // (upstream #1466: read the language configuration from data).
-            intonation_group: crate::voices::voice_intonation(
-                &self.data_dir,
-                spec.effective_lang(),
-            )
-            .map(usize::from)
-            .unwrap_or(1),
+            // `espeak_SetParameter(espeakINTONATION)` overrides the low byte when
+            // set (C's SetParameter in setlengths.c).
+            intonation_group: match self.intonation {
+                Some(v) if v & 0xff != 0 => (v & 0xff) as usize,
+                _ => crate::voices::voice_intonation(&self.data_dir, spec.effective_lang())
+                    .map(usize::from)
+                    .unwrap_or(1),
+            },
+            intonation_param: self.intonation,
             tone_adjust,
             formant_freq_pct,
             formant_height_pct,

@@ -23,6 +23,7 @@ pub const PARAM_RANGE: usize = 4;
 pub const PARAM_PUNCTUATION: usize = 5;
 pub const PARAM_CAPITALS: usize = 6;
 pub const PARAM_WORDGAP: usize = 7;
+pub const PARAM_INTONATION: usize = 9;
 pub const PARAM_SSML_BREAK: usize = 10;
 
 #[derive(Clone)]
@@ -76,7 +77,7 @@ impl Settings {
             _ => value,
         };
         self.params[index] = new_value;
-        matches!(index, PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | 9 | PARAM_SSML_BREAK)
+        matches!(index, PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | PARAM_INTONATION | PARAM_SSML_BREAK)
     }
 
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
@@ -90,6 +91,13 @@ impl Settings {
         engine.set_parameter(Parameter::Capitals, p[PARAM_CAPITALS]);
         engine.set_parameter(Parameter::WordGap, p[PARAM_WORDGAP]);
         engine.set_parameter(Parameter::SsmlBreak, p[PARAM_SSML_BREAK]);
+        // C's Initialize does not call SetParameter(espeakINTONATION); the default
+        // 0 would clear a voice file's option_tone_flags.  Only an explicit value
+        // (anything other than the param default) is applied, as C does when the
+        // caller sets it.
+        if p[PARAM_INTONATION] != PARAM_DEFAULTS[PARAM_INTONATION] {
+            engine.set_parameter(Parameter::Intonation, p[PARAM_INTONATION]);
+        }
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
         engine.set_voice_file(self.voice_file.clone());
@@ -133,5 +141,64 @@ mod tests {
         let mut s = Settings::new(PathBuf::from("."));
         assert!(!s.set_param(PARAM_PUNCTUATION, 1, false));
         assert_eq!(s.params[PARAM_PUNCTUATION], 1);
+    }
+
+    #[test]
+    fn default_intonation_is_not_forced_onto_the_engine() {
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
+        if !data.join("en_dict").exists() {
+            return;
+        }
+        let s = Settings::new(data);
+        let engine = s.build_engine().expect("engine");
+        // Default param 0 must not call SetParameter: get returns 0 with no override stored.
+        assert_eq!(engine.get_parameter(Parameter::Intonation), 0);
+    }
+
+    #[test]
+    fn build_engine_applies_intonation_like_c() {
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
+        if !data.join("en_dict").exists() {
+            return;
+        }
+        let mut s = Settings::new(data);
+        assert!(s.set_param(PARAM_INTONATION, 2, false));
+        let engine = s.build_engine().expect("engine");
+        assert_eq!(engine.get_parameter(Parameter::Intonation), 2);
+    }
+
+    /// Sample-count deltas vs an unset intonation, from espeak-ng 1.52.0 with
+    /// `espeak_ng_SetRandSeed(1)`, voice `en`, text below.  Absolute PCM still
+    /// differs from C; the deltas match.
+    #[test]
+    fn intonation_values_match_c_sample_deltas() {
+        const TEXT: &str = "Hello world. How are you today?";
+        // C: default 41509, tone1 41748 (+239), tone2 41659 (+150).
+        const C_DELTA_1: isize = 239;
+        const C_DELTA_2: isize = 150;
+
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
+        if !data.join("en_dict").exists() {
+            return;
+        }
+
+        let samples = |tone: Option<i32>| -> usize {
+            let mut s = Settings::new(data.clone());
+            s.voice = "en".into();
+            if let Some(t) = tone {
+                assert!(s.set_param(PARAM_INTONATION, t, false));
+            }
+            let mut engine = s.build_engine().expect("engine");
+            engine.set_rand_seed(1);
+            engine.globals().restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
+            engine.synth(TEXT).expect("synth").0.len()
+        };
+
+        let base = samples(None) as isize;
+        let t1 = samples(Some(1)) as isize;
+        let t2 = samples(Some(2)) as isize;
+        assert_ne!(t1, t2, "intonation 1 and 2 must change the audio");
+        assert_eq!(t1 - base, C_DELTA_1, "intonation=1 delta vs C");
+        assert_eq!(t2 - base, C_DELTA_2, "intonation=2 delta vs C");
     }
 }

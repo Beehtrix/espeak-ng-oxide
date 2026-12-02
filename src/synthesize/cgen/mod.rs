@@ -324,10 +324,22 @@ impl SynthGlobals {
     }
 }
 
+/// C's `SetParameter(espeakINTONATION)`: low byte updates `intonation_group`
+/// when non-zero; the full value becomes `option_tone_flags`.
+fn apply_intonation_param(tr: &mut LangSynth, value: i32) {
+    if value & 0xff != 0 {
+        tr.intonation_group = (value & 0xff) as usize;
+    }
+    tr.option_tone_flags = value;
+}
+
 impl<'a> Renderer<'a> {
     pub fn new(phdata: &'a PhonemeData, data_dir: &Path, params: &VoiceParams) -> Self {
         let tunes = parse_tunes(&phdata.intonations);
-        let (tr, voice) = load_voice(data_dir, params, &tunes);
+        let (mut tr, voice) = load_voice(data_dir, params, &tunes);
+        if let Some(v) = params.intonation_param {
+            apply_intonation_param(&mut tr, v);
+        }
         let mut ev: [i32; N_EMBEDDED_VALUES] = EMBEDDED_DEFAULT;
         let rate = params.user_rate_wpm as i32;
         ev[EMBED_S] = rate;
@@ -467,9 +479,12 @@ impl<'a> Renderer<'a> {
         pcm
     }
 
-    fn install_voice(&mut self, params: &VoiceParams, (tr, voice): (LangSynth, WVoice)) {
+    fn install_voice(&mut self, params: &VoiceParams, (mut tr, voice): (LangSynth, WVoice)) {
         let sets_speed = voice.speed_percent != WVoice::default().speed_percent;
         self.select_table(&params.lang);
+        if let Some(v) = params.intonation_param {
+            apply_intonation_param(&mut tr, v);
+        }
         self.tr = tr;
         self.voice = voice;
         if sets_speed {
