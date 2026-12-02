@@ -47,7 +47,7 @@ pub fn profile_dir() -> &'static PathBuf {
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let mut build = Command::new(cargo);
         build
-            .args(["build", "-p", "espeak-ng-capi", "--target-dir"])
+            .args(["build", "-p", "espeak-ng-oxide-capi", "--target-dir"])
             .arg(target)
             .arg("--manifest-path")
             .arg(manifest_dir().join("Cargo.toml"));

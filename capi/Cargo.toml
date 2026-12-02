@@ -1,6 +1,6 @@
 [package]
-name        = "espeak-ng-capi"
-version     = "0.2.0"
+name        = "espeak-ng-oxide-capi"
+version.workspace = true
 edition     = "2021"
 description = "C ABI for the pure Rust eSpeak NG port: a drop-in libespeak-ng"
 license     = "GPL-3.0-or-later"
@@ -16,4 +16,4 @@ path       = "src/lib.rs"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-espeak-ng = { path = "..", default-features = false }
+espeak-ng = { package = "espeak-ng-oxide", path = "..", default-features = false }

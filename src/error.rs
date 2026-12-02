@@ -1,9 +1,9 @@
-//! Error types for the espeak-ng-rs library.
+//! Error types for the espeak-ng-oxide library.
 #![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use crate::phoneme::PhonemeFeature;
 
-/// All errors that can be produced by the espeak-ng-rs library.
+/// All errors that can be produced by the espeak-ng-oxide library.
 ///
 /// Variants that start with a capital letter directly correspond to
 /// `espeak_ng_STATUS` codes in `espeak_ng.h`.  Variants in `snake_case`

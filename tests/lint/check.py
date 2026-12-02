@@ -23,7 +23,7 @@ CEILINGS = HERE / "ceilings.json"
 
 
 def clippy_command(lints):
-    base = ["cargo", "clippy", "--locked", "-p", "espeak-ng", "--lib", "--bins",
+    base = ["cargo", "clippy", "--locked", "-p", "espeak-ng-oxide", "--lib", "--bins",
             "--message-format=json", "--"]
     return base + [flag for lint in sorted(lints) for flag in ("-W", lint)]
 

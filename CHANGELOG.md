@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `tests/parity/parity.py` builds two versions of the port, runs seeded and known inputs through both and through C espeak-ng, and reports what the newer version breaks.
+- `scripts/publish.sh --max-runtime SECS` stops before a publish overruns the budget and exits 75. `release.yaml` publishes through five chained `publish-crates.yaml` chunks, so the first release of 126 new crates fits the 6-hour job cap (#75).
+- Every data crate ships a `README.md`, so its crates.io page has content. `scripts/generate_dict_crates.py` writes them for the generated crates.
+- Documentation site at <https://zirekhq.github.io>, built from `docs/` (Antora component `espeak-ng-oxide`). The `Notify docs site` workflow rebuilds it on `docs/**` changes and on release; `espeak-ng-oxide` logo.
+- The `Zizmor` workflow audits the GitHub Actions workflows on every PR, forks included, and fails on findings.
+- The workflows pin `dtolnay/rust-toolchain` to `v1`; the previous commit had left the action's history and could be garbage-collected.
+
+### Changed
+
+- The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
+- macOS tests run in the nightly `macOS nightly` workflow instead of on every push and pull request, because hosted macOS runners often never pick up the job (#92).
+
+## [0.3.0] - 2026-12-01
+
+### Added
+
+- **Crates are renamed to `espeak-ng-oxide`** so they no longer collide with the upstream project's crates.io names: `espeak-ng` → `espeak-ng-oxide`, `espeak-ng-capi` → `espeak-ng-oxide-capi`, `espeak-ng-data-*` → `espeak-ng-oxide-data-*`. The library is still imported as `espeak_ng`, and the binaries keep their names.
+- `espeak-ng-oxide-capi` is versioned with the library from 0.3.0 and released with
+  it: the release workflow sets both to the same number.
 - `EspeakNg::set_phoneme_events(enable, ipa)` (C `espeak_ng_SetPhonemeEvents`)
   turns on one `EventKind::Phoneme` per phoneme, plain text and SSML alike. The
   name is the mnemonic with `,`/`'` stress, or the IPA name the phoneme's
@@ -18,8 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `PHONEME`, `MARK`, `SAMPLERATE` after a voice change, ...), grouped into 60 ms
   buffers by sample. `espeak_Initialize` options and `espeak_ng_SetPhonemeEvents`
   enable phoneme events; `espeak_SetPhonemeTrace` and `espeak_SetPhonemeCallback`
-  receive one phoneme string per clause of plain-text requests (SSML requests
-  produce none).
+  receive one phoneme string per clause of plain-text and SSML requests.
 
 ### Changed
 

@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 
 [dependencies.espeak-ng]
+package = "espeak-ng-oxide"
 path = ".."
 
 [workspace]

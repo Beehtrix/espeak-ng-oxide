@@ -1,12 +1,12 @@
 [package]
-name        = "espeak-ng-data-dicts"
-version     = "0.2.0"
+name        = "espeak-ng-oxide-data-dicts"
+version.workspace = true
 edition     = "2021"
 description = "Language dictionaries for eSpeak NG (120 languages) — embedded data for espeak-ng-rs"
 license     = "GPL-3.0-or-later"
 authors     = ["Eugene Hauptmann"]
-repository  = "https://github.com/eugenehp/espeak-ng-rs"
-homepage    = "https://github.com/eugenehp/espeak-ng-rs"
+repository  = "https://github.com/ZirekHQ/espeak-ng-oxide"
+homepage    = "https://zirekhq.github.io/"
 
 keywords    = ["espeak", "tts", "speech", "dictionary", "data"]
 categories  = ["multimedia::audio", "accessibility"]

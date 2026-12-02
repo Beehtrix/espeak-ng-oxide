@@ -1,8 +1,10 @@
-# espeak-ng-rs
+# espeak-ng-oxide
 
-[![crates.io](https://img.shields.io/crates/v/espeak-ng.svg)](https://crates.io/crates/espeak-ng)
-[![docs.rs](https://docs.rs/espeak-ng/badge.svg)](https://docs.rs/espeak-ng)
+[![crates.io](https://img.shields.io/crates/v/espeak-ng-oxide.svg)](https://crates.io/crates/espeak-ng-oxide)
+[![docs.rs](https://docs.rs/espeak-ng-oxide/badge.svg)](https://docs.rs/espeak-ng-oxide)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
+
+**Documentation:** <https://zirekhq.github.io> (source in `docs/`).
 
 A pure-Rust port of [eSpeak NG](https://github.com/espeak-ng/espeak-ng) text-to-speech,
 built with a test-first, bottom-up approach.
@@ -56,14 +58,14 @@ Installing from crates.io puts executables in `~/.cargo/bin` (or `$CARGO_HOME/bi
 ```bash
 # Default: install both names — `espeak-ng` from this crate may run instead of the C tool
 # when ~/.cargo/bin appears first on your PATH.
-cargo install espeak-ng
+cargo install espeak-ng-oxide
 
 # Only the Rust port under a distinct name (system `espeak-ng` stays first on PATH).
-cargo install espeak-ng --no-default-features
+cargo install espeak-ng-oxide --no-default-features
 
 # Or install just one binary explicitly:
-cargo install espeak-ng --bin espeak-ng-rs
-cargo install espeak-ng --features install-espeak-ng-shim --bin espeak-ng
+cargo install espeak-ng-oxide --bin espeak-ng-rs
+cargo install espeak-ng-oxide --features install-espeak-ng-shim --bin espeak-ng
 ```
 
 After installation:
@@ -258,7 +260,7 @@ preflight while any snapshot differs from `espeak-ng-data/`.
 
 ```bash
 # Use bundled data explicitly
-ESPEAK_DATA_PATH=/path/to/espeak-ng-rs/espeak-ng-data cargo test
+ESPEAK_DATA_PATH=/path/to/espeak-ng-oxide/espeak-ng-data cargo test
 ```
 
 ---
@@ -373,7 +375,7 @@ Benchmark groups:
 ## Project layout
 
 ```
-espeak-ng-rs/
+espeak-ng-oxide/
 ├── src/
 │   ├── bin/
 │   │   ├── espeak_cli.rs   shared CLI implementation (`include!`d by both binaries)
@@ -429,7 +431,7 @@ espeak-ng-rs/
 
 ## Known limitations
 
-- **CLI** (`espeak-ng` / `espeak-ng-rs`): Cargo publishes **`espeak-ng-rs`** under a dedicated name. The **`espeak-ng`** executable is optional (crate feature `install-espeak-ng-shim`, on by default); turn it off with `cargo install espeak-ng --no-default-features` if the C program must stay first on your PATH. There is no device playback, only WAV via **`-w`** / **`--stdout`**.
+- **CLI** (`espeak-ng` / `espeak-ng-rs`): the Cargo package is **`espeak-ng-oxide`**; the always-built executable is **`espeak-ng-rs`**. The **`espeak-ng`** executable is optional (crate feature `install-espeak-ng-shim`, on by default); turn it off with `cargo install espeak-ng-oxide --no-default-features` if the C program must stay first on your PATH. There is no device playback, only WAV via **`-w`** / **`--stdout`**.
 - **Number translation** uses typed per-language grammar plus grouped scale composition through billions, but it still does not cover every `numbers.c` feature and format.
 - **Ordinal numbers** are supported via `_#<suffix>` dict entries (English "1st", Spanish "1º", …), language ordinal indicators (Dutch "1e"), and ordinal-dot languages (German "3.").
 - **Prefix stripping** not yet implemented (very rare in English).
@@ -464,5 +466,5 @@ closely, so it is a derivative work of eSpeak NG (Copyright © Jonathan Duddingt
 and the eSpeak NG contributors). It is licensed under the same terms: [GPL-3.0-or-later](https://www.gnu.org/licenses/gpl-3.0.html). Keep
 these notices when you copy or modify the code.
 
-Sources: <https://github.com/eugenehp/espeak-ng-rs> (upstream) and
-<https://github.com/austek/espeak-ng-rs> (`dengjen` branch)
+Sources: <https://github.com/eugenehp/espeak-ng-rs> (the original Rust port this fork derives from) and
+<https://github.com/ZirekHQ/espeak-ng-oxide> (this repository)

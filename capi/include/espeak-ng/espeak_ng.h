@@ -2,7 +2,7 @@
 #define ESPEAK_NG_API_H
 
 /* Declarations of the eSpeak NG C API (espeak_ng.h) implemented by the
- * espeak-ng-capi library.  Names, types and values match upstream's header. */
+ * espeak-ng-oxide-capi library.  Names, types and values match upstream's header. */
 
 #include <stdio.h>
 #include <stddef.h>

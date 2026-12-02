@@ -1,4 +1,4 @@
-//! # espeak-ng-rs
+//! # espeak-ng-oxide
 //!
 //! A pure-Rust port of [eSpeak NG](https://github.com/espeak-ng/espeak-ng)
 //! text-to-speech.
@@ -42,7 +42,7 @@
 //! - **`espeak-ng-rs`** — always built; use this name when the system `espeak-ng` must stay
 //!   first on your `PATH`.
 //! - **`espeak-ng`** — built when the default `install-espeak-ng-shim` feature is enabled;
-//!   omit with `cargo install espeak-ng --no-default-features` to avoid installing this
+//!   omit with `cargo install espeak-ng-oxide --no-default-features` to avoid installing this
 //!   name. Run **`espeak-ng-rs --help`** or **`espeak-ng --help`** after installation.
 //!
 //! ## Convenience functions

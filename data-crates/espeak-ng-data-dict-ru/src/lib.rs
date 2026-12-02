@@ -9,7 +9,7 @@
 //! use std::path::Path;
 //!
 //! let data_dir = Path::new("/tmp/espeak-data");
-//! espeak_ng_data_dict_ru::install(data_dir).unwrap();
+//! espeak_ng_oxide_data_dict_ru::install(data_dir).unwrap();
 //! ```
 
 include!(concat!(env!("OUT_DIR"), "/files.rs"));

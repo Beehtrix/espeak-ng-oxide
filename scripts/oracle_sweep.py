@@ -27,7 +27,6 @@ import argparse
 import os
 import re
 import subprocess
-import sys
 from collections import Counter
 
 EXTRA_LANGS = ['en', 'de', 'fr', 'es', 'it', 'nl', 'ru', 'hu', 'pl', 'tr', 'cs', 'sv',
@@ -45,7 +44,7 @@ SPOT_CASES = [
 ]
 
 
-def corpus(upstream):
+def corpus(upstream: str) -> list[tuple[str, str]]:
     """(lang, text) pairs: upstream's test corpus plus the extra cases."""
     pairs = []
     test_file = os.path.join(upstream, 'tests', 'language-pronunciation.test')
@@ -58,7 +57,7 @@ def corpus(upstream):
     return pairs
 
 
-def record(args):
+def record(args: argparse.Namespace) -> None:
     if args.oracle:
         binary = os.path.join(args.upstream, 'build', 'src', 'espeak-ng')
         base = [binary, '-q', '-x']
@@ -79,7 +78,7 @@ def record(args):
     print(f'{len(pairs)} cases -> {args.out}')
 
 
-def load(path):
+def load(path: str) -> dict[tuple[str, str], str]:
     out = {}
     for line in open(path, encoding='utf-8'):
         lang, text, phonemes = line.rstrip('\n').split('\t')
@@ -87,7 +86,7 @@ def load(path):
     return out
 
 
-def classify(got, want):
+def classify(got: str, want: str) -> str:
     if got == '':
         return 'port silent'
     if want == '':
@@ -102,7 +101,7 @@ def classify(got, want):
     return 'phoneme differences'
 
 
-def compare(args):
+def compare(args: argparse.Namespace) -> None:
     port, oracle = load(args.port), load(args.oracle)
     keys = [k for k in port if k in oracle]
     same = [k for k in keys if port[k] == oracle[k]]
@@ -124,7 +123,7 @@ def compare(args):
             print(f'{k[0]:>5} {k[1][:40]!r}\n    port[{port[k]}]\n    C   [{oracle[k]}]')
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--upstream', default='/tmp/espeak-up',
@@ -146,4 +145,4 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    main()

@@ -13,8 +13,9 @@ in order, the frame counts and each frame's length/rms/formants so divergences
 (missing onset/body split, wrong formant targets, wrong lengths) are visible.
 """
 import sys, re
+from typing import Any
 
-def parse(path):
+def parse(path: str) -> list[dict[str, Any]]:
     blocks = []
     cur = None
     for line in open(path):
@@ -29,14 +30,14 @@ def parse(path):
                                       [int(x) for x in fm.group(3).split(",") if x != ""]))
     return blocks
 
-def fmt(b):
+def fmt(b: dict[str, Any]) -> list[str]:
     w = f" which={b['which']}" if b["which"] else ""
     out = [f"PH {b['ph']}{w} nf={len(b['frames'])}"]
     for (ln, rms, ff) in b["frames"]:
         out.append(f"    len={ln:<3} rms={rms:<3} F1-3={ff[1]:>4},{ff[2]:>4},{ff[3]:>4}")
     return out
 
-def main():
+def main() -> None:
     if len(sys.argv) != 3:
         print("usage: compare_frames.py <c.txt> <rust.txt>"); sys.exit(2)
     c, r = parse(sys.argv[1]), parse(sys.argv[2])
