@@ -22,6 +22,7 @@ Pure Rust port of eSpeak NG. C `espeak-ng` is the oracle; match its output byte 
 - `python3 -I tests/lint/check.py`
 - `cargo test --release --no-fail-fast -p espeak-ng-oxide` and `cargo test --locked --release -p espeak-ng-oxide-capi`
 - Behaviour changes: `python3 -I tests/golden/check.py` and `tests/golden/wav_events.py` (see `tests/golden/README.md`). Ceilings only go down.
+- Behaviour changes also run `python3 -I tests/parity/parity.py run --base origin/main --new HEAD --gates` (see `tests/parity/README.md`); use `--new .` for uncommitted changes. Any `regression` fails the change.
 - Never edit a test to make it pass.
 
 # Docs

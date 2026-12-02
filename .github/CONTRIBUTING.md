@@ -29,6 +29,11 @@ Behaviour changes also run the golden ratchets (`tests/golden/README.md`):
     python3 -I tests/golden/check.py
     python3 -I tests/golden/wav_events.py
 
+To see what a change breaks against its base and C, run the parity recheck
+(`tests/parity/README.md`):
+
+    python3 -I tests/parity/parity.py run --base origin/main --new HEAD --gates
+
 ## Ratchets only go down
 
 The panic-lint ceilings (`tests/lint/ceilings.json`) and the golden ceilings
