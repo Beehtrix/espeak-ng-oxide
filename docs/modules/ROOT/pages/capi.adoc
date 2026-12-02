@@ -15,7 +15,7 @@ Cargo rejects hyphens in library names, so the build produces `libespeak_ng_capi
 * `AUDIO_OUTPUT_PLAYBACK` and `AUDIO_OUTPUT_SYNCH_PLAYBACK` fail: `espeak_Initialize` returns -1 and `espeak_ng_InitializeOutput` returns `ENS_AUDIO_ERROR`.
 * `AUDIO_OUTPUT_RETRIEVAL` synthesizes inside `espeak_Synth` on the calling thread. The callback fires before the call returns, so `espeak_Synchronize` and `espeak_IsPlaying` are trivial.
 * Initialization never calls `exit`. A missing data directory returns -1.
-* `SAMPLERATE`, `SENTENCE`, `WORD`, `MARK` and `END` events follow C. Word positions can drift where a token expands to several words.
+* `SAMPLERATE`, `SENTENCE`, `WORD`, `MARK` and `END` events follow C. Word positions can drift where a token expands to several words, and `audio_position` can differ from C by a few ms.
 * `espeak_Synth` honours character, word and sentence start positions and ignores `end_position`.
 * `espeak_ng_SetOutputHooks`, `SetConstF0`, `SetRandSeed` and every `espeak_ng_Compile*` function except `CompileDictionary` return `ENS_NOT_SUPPORTED`.
 * With `espeak_SetPhonemeTrace` bit 3 set, SSML requests print no `Replace:` lines.

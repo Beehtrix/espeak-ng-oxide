@@ -135,6 +135,7 @@ jobs:
           version="${VERSION}"
           name="libespeak-ng-${version}-x86_64-linux"
           bash capi/scripts/package.sh "$RUNNER_TEMP/$name"
+          PKG_CONFIG_PATH="$RUNNER_TEMP/$name/lib/pkgconfig" pkg-config --atleast-version=1.50 espeak-ng
           mkdir -p out
           tar -czf "out/${name}.tar.gz" -C "$RUNNER_TEMP" "$name"
           (cd out && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
