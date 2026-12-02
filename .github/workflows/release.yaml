@@ -1,0 +1,188 @@
+name: Release
+
+# No gate of its own: prepare-release.yaml is the entry point. Runs on every push to main but only
+# tags when the head commit starts with "chore: bump version to " (the bump PR title set in
+# prepare-release.yaml), or when its override path calls it (workflow_call).
+on:
+  push:
+    branches:
+      - main
+  workflow_call:
+    inputs:
+      new_tag:
+        required: false
+        type: string
+      dry_run:
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      CARGO_REGISTRY_TOKEN:
+        required: false
+
+permissions: {}
+
+jobs:
+  tag-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # github.event_name keeps the top-level caller's event through workflow_call, so the override
+    # path is detected by inputs.new_tag instead.
+    if: >-
+      inputs.new_tag != '' ||
+      startsWith(github.event.head_commit.message, 'chore: bump version to ')
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+
+      - name: Resolve library version
+        id: version
+        env:
+          NEW_TAG: ${{ inputs.new_tag }}
+        run: |
+          set -euo pipefail
+          cargo_version="$(awk '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f && /^version *= /{gsub(/version *= *"|"/,""); print; exit}' Cargo.toml)"
+          if [ -n "${NEW_TAG:-}" ]; then
+            version="${NEW_TAG#v}"
+            if ! echo "$version" | grep -qE '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+              echo "::error::new_tag '${NEW_TAG}' doesn't look like a vX.Y.Z tag" >&2
+              exit 1
+            fi
+            if [ "$version" != "$cargo_version" ]; then
+              echo "::error::new_tag '${NEW_TAG}' (${version}) doesn't match Cargo.toml's version (${cargo_version}) -- crates.io publishes from this checkout, not the tag" >&2
+              exit 1
+            fi
+          else
+            version="$cargo_version"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Push release tag
+        if: inputs.dry_run != true
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        # Checked against origin: a shallow checkout wouldn't reliably show a tag pushed earlier.
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          existing="$(git ls-remote origin "refs/tags/v${VERSION}" | cut -f1)"
+          if [ -n "$existing" ]; then
+            if [ "$existing" != "$GITHUB_SHA" ]; then
+              echo "::error::v${VERSION} already exists on origin and points at ${existing}, not this commit (${GITHUB_SHA})" >&2
+              exit 1
+            fi
+            echo "v${VERSION} already exists on origin and points at this commit -- reusing it"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            git tag "v${VERSION}"
+            git push origin "v${VERSION}"
+          else
+            echo "::error::Refusing to create v${VERSION} from ${GITHUB_REF} -- release tags are only created from main" >&2
+            exit 1
+          fi
+
+  # Packages every crate before anything is published, so a crate that would fail to publish
+  # stops the release while the same version can still be re-run.
+  crates-check:
+    name: crates.io (package check)
+    needs: tag-and-release
+    if: "!cancelled() && needs.tag-and-release.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - run: bash scripts/publish.sh package --yes
+
+  capi:
+    name: C library (espeak-ng-capi)
+    needs: tag-and-release
+    if: "!cancelled() && needs.tag-and-release.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config
+      - run: cargo build --locked --release -p espeak-ng-oxide-capi
+      - name: Package libespeak-ng
+        env:
+          VERSION: ${{ needs.tag-and-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="${VERSION}"
+          name="libespeak-ng-${version}-x86_64-linux"
+          bash capi/scripts/package.sh "$RUNNER_TEMP/$name"
+          mkdir -p out
+          tar -czf "out/${name}.tar.gz" -C "$RUNNER_TEMP" "$name"
+          (cd out && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: capi
+          path: out/*
+          if-no-files-found: error
+
+  # Irreversible. Waits for every check.
+  crates:
+    name: crates.io
+    needs: [tag-and-release, crates-check, capi]
+    if: >-
+      !cancelled() && inputs.dry_run != true &&
+      needs.crates-check.result == 'success' && needs.capi.result == 'success'
+    runs-on: ubuntu-latest
+    # publish.sh paces itself to crates.io's rate limits. The first release of ~126 new names needs
+    # ~19 hours and exceeds this cap (#75); later releases of existing names are quick.
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: bash scripts/publish.sh publish --yes
+
+  github-release:
+    name: GitHub Release
+    needs: [tag-and-release, crates, capi]
+    if: >-
+      !cancelled() && inputs.dry_run != true &&
+      needs.crates.result == 'success' && needs.capi.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: capi
+          path: capi
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.tag-and-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          if gh release view "v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "v${VERSION}" capi/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "v${VERSION}" capi/* --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "v${VERSION}" --generate-notes
+          fi

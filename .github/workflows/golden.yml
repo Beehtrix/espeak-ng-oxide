@@ -399,7 +399,7 @@ jobs:
       - name: C ABI tests
         run: |
           sudo apt-get install -y pkg-config
-          cargo test --locked --release -p espeak-ng-capi
+          cargo test --locked --release -p espeak-ng-oxide-capi
       - name: Switch closing tag tests
         run: cargo test --locked --release --test switch_closing_tag -- --ignored
         env:

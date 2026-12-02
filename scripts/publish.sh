@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# publish.sh - publish the espeak-ng-rs workspace to crates.io.
+# publish.sh - publish the espeak-ng-oxide workspace to crates.io.
 #
 # The workspace is ~126 crates, which is far more than crates.io's rate
 # limiter allows in one burst, so this script paces itself:
@@ -76,7 +76,7 @@ Selection:
   --exclude REGEX    skip crates whose name matches
   --from NAME        start at NAME in the publish order (resume by hand)
   --limit N          stop after N publishes this run
-  --no-main          do not publish the espeak-ng crate itself
+  --no-main          do not publish the espeak-ng-oxide crate itself
 
 Behaviour:
   -y, --yes          do not prompt for confirmation
@@ -177,21 +177,21 @@ crate_list() {
     cargo metadata --format-version 1 --no-deps 2>/dev/null </dev/null \
         | python3 -c '
 import json, sys
-pkgs = {p["name"]: p["version"] for p in json.load(sys.stdin)["packages"]}
+pkgs = {p["name"]: p["version"] for p in json.load(sys.stdin)["packages"] if p["publish"] != []}
 versions = dict(pkgs)
 order = []
 def take(name):
     if name in pkgs:
         order.append(name)
         del pkgs[name]
-take("espeak-ng-data-phonemes")
-for name in sorted(k for k in pkgs if k.startswith("espeak-ng-data-dict-")):
+take("espeak-ng-oxide-data-phonemes")
+for name in sorted(k for k in pkgs if k.startswith("espeak-ng-oxide-data-dict-")):
     take(name)
-take("espeak-ng-data-dicts")
-main = pkgs.pop("espeak-ng", None)
+take("espeak-ng-oxide-data-dicts")
+main = pkgs.pop("espeak-ng-oxide", None)
 order.extend(sorted(pkgs))          # anything unforeseen, before the library
 if main is not None:
-    order.append("espeak-ng")
+    order.append("espeak-ng-oxide")
 for name in order:
     print("%s\t%s" % (name, versions[name]))
 ' || die "cargo metadata failed"
@@ -570,7 +570,7 @@ if [ "$MODE" = publish ]; then
     LOG_FILE="$ROOT/target/publish-logs/$(date -u +%Y%m%dT%H%M%SZ).log"
 fi
 
-log "${B}espeak-ng-rs publish${R}  (mode: $MODE)"
+log "${B}espeak-ng-oxide publish${R}  (mode: $MODE)"
 log ""
 log "${B}Preflight${R}"
 check_git
@@ -593,7 +593,7 @@ started=0
 
 while IFS=$'\t' read -r name version; do
     [ -z "$name" ] && continue
-    [ "$NO_MAIN" -eq 1 ] && [ "$name" = espeak-ng ] && continue
+    [ "$NO_MAIN" -eq 1 ] && [ "$name" = espeak-ng-oxide ] && continue
     [ -n "$ONLY" ] && ! printf '%s' "$name" | grep -qE "$ONLY" && continue
     [ -n "$EXCLUDE" ] && printf '%s' "$name" | grep -qE "$EXCLUDE" && continue
     if [ -n "$FROM" ] && [ "$started" -eq 0 ]; then

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -11,6 +12,12 @@ SOURCE_DATA_DIR = ROOT / "espeak-ng-data"
 TARGET_ROOT = ROOT / "data-crates"
 ROOT_CARGO_TOML = ROOT / "Cargo.toml"
 ROOT_BUNDLED_DATA_RS = ROOT / "src" / "bundled_data_generated.rs"
+
+
+def workspace_version() -> str:
+    text = ROOT_CARGO_TOML.read_text()
+    section = text.split("[workspace.package]", 1)[1]
+    return re.search(r'(?m)^version\s*=\s*"([^"]+)"', section).group(1)
 BUILD_RS = """// build.rs — generates `files.rs` in OUT_DIR.
 //
 // The generated file contains:
@@ -82,12 +89,15 @@ CARGO_DEPS_END = "# END generated per-language dependencies"
 
 def cargo_toml(crate_name: str, dict_name: str, lang: str) -> str:
     return f"""[package]
-name        = \"{crate_name}\"
-version     = \"0.2.0\"
+name        = \"{crate_name.replace('espeak-ng-', 'espeak-ng-oxide-', 1)}\"
+version.workspace = true
 edition     = \"2021\"
 description = \"eSpeak NG dictionary data for {dict_name}\"
 license     = \"GPL-3.0-or-later\"
-keywords    = [\"espeak\", \"tts\", \"{lang}\", \"dictionary\", \"data\"]
+authors     = [\"Eugene Hauptmann\"]
+repository  = \"https://github.com/ZirekHQ/espeak-ng-oxide\"
+
+keywords   = [\"espeak\", \"tts\", \"{lang}\", \"dictionary\", \"data\"]
 categories  = [\"multimedia::audio\", \"accessibility\"]
 
 include = [
@@ -107,7 +117,7 @@ def lib_rs(crate_name: str, dict_name: str) -> str:
 //! use std::path::Path;
 //!
 //! let data_dir = Path::new(\"/tmp/espeak-data\");
-//! {crate_name.replace('-', '_')}::install(data_dir).unwrap();
+//! {crate_name.replace('espeak-ng-', 'espeak-ng-oxide-', 1).replace('-', '_')}::install(data_dir).unwrap();
 //! ```
 
 include!(concat!(env!(\"OUT_DIR\"), \"/files.rs\"));
@@ -165,12 +175,13 @@ def generate_root_feature_block(langs: list[str]) -> str:
 
 def generate_root_dependency_block(langs: list[str]) -> str:
     lines = []
+    version = workspace_version()
     for lang in langs:
         if lang == "ru":
             continue
         dep_name = root_dependency_name(lang)
         lines.append(
-            f'{dep_name} = {{ version = "0.2.0", path = "data-crates/{dep_name}", optional = true }}'
+            f'{dep_name} = {{ version = "{version}", package = "{dep_name.replace("espeak-ng-", "espeak-ng-oxide-", 1)}", path = "data-crates/{dep_name}", optional = true }}'
         )
     return "\n".join(lines)
 

@@ -1,10 +1,10 @@
-# espeak-ng-capi
+# espeak-ng-oxide-capi
 
 C ABI for the pure Rust eSpeak NG port: `libespeak-ng.so.1` / `libespeak-ng.a`
 with the symbols of upstream's `speak_lib.h` and `espeak_ng.h`.
 
 ```sh
-cargo build --release -p espeak-ng-capi
+cargo build --release -p espeak-ng-oxide-capi
 capi/scripts/package.sh /usr/local          # lib, headers, espeak-ng.pc
 ```
 

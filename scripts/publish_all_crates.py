@@ -45,24 +45,24 @@ def ordered_publish_list(crate_names: list[str], include_main: bool) -> list[str
         if name in names and name not in ordered:
             ordered.append(name)
 
-    add_if_present("espeak-ng-data-phonemes")
+    add_if_present("espeak-ng-oxide-data-phonemes")
 
     dict_crates = sorted(
         name
         for name in names
-        if name.startswith("espeak-ng-data-dict-")
+        if name.startswith("espeak-ng-oxide-data-dict-")
     )
-    if "espeak-ng-data-dict-ru" in dict_crates:
-        ordered.append("espeak-ng-data-dict-ru")
-    ordered.extend(name for name in dict_crates if name != "espeak-ng-data-dict-ru")
+    if "espeak-ng-oxide-data-dict-ru" in dict_crates:
+        ordered.append("espeak-ng-oxide-data-dict-ru")
+    ordered.extend(name for name in dict_crates if name != "espeak-ng-oxide-data-dict-ru")
 
-    add_if_present("espeak-ng-data-dicts")
+    add_if_present("espeak-ng-oxide-data-dicts")
 
     if include_main:
-        add_if_present("espeak-ng")
+        add_if_present("espeak-ng-oxide")
 
     for name in sorted(names):
-        if not include_main and name == "espeak-ng":
+        if not include_main and name == "espeak-ng-oxide":
             continue
         if name not in ordered:
             ordered.append(name)
@@ -247,12 +247,12 @@ def main() -> int:
     parser.add_argument(
         "--no-main",
         action="store_true",
-        help="Do not publish the main crate (espeak-ng).",
+        help="Do not publish the main crate (espeak-ng-oxide).",
     )
     parser.add_argument(
         "--allow-patch-main",
         action="store_true",
-        help="Allow publishing espeak-ng even if [patch.crates-io] exists in root Cargo.toml.",
+        help="Allow publishing espeak-ng-oxide even if [patch.crates-io] exists in root Cargo.toml.",
     )
     parser.add_argument(
         "--allow-dirty",
@@ -282,19 +282,19 @@ def main() -> int:
     crate_names = workspace_crate_names()
     ordered = ordered_publish_list(crate_names, include_main=include_main)
 
-    if include_main and "espeak-ng" in ordered and has_patch_crates_io() and not args.allow_patch_main:
+    if include_main and "espeak-ng-oxide" in ordered and has_patch_crates_io() and not args.allow_patch_main:
         # --dry-run never pushes to crates.io, so the local [patch] section
         # is harmless; allow it through automatically.
         if args.execute and not args.dry_run:
             print(
                 "error: [patch.crates-io] is present in Cargo.toml; "
-                "remove it before publishing espeak-ng, or pass --allow-patch-main",
+                "remove it before publishing espeak-ng-oxide, or pass --allow-patch-main",
                 file=sys.stderr,
             )
             return 2
         elif not args.execute:
             print(
-                "note: [patch.crates-io] is present; execute mode would block publishing espeak-ng "
+                "note: [patch.crates-io] is present; execute mode would block publishing espeak-ng-oxide "
                 "unless --allow-patch-main is set",
                 file=sys.stderr,
             )
@@ -332,10 +332,10 @@ def main() -> int:
             # `cargo publish --dry-run` hits the registry API even in dry-run
             # mode and will hang or fail without credentials.
             #
-            # Exception: `espeak-ng` with [patch.crates-io] present cannot be
+            # Exception: `espeak-ng-oxide` with [patch.crates-io] present cannot be
             # packaged until its data-crate dependencies are live on crates.io.
             # Use `cargo check` instead, which respects the local patches.
-            if crate == "espeak-ng" and has_patch_crates_io() and not args.allow_patch_main:
+            if crate == "espeak-ng-oxide" and has_patch_crates_io() and not args.allow_patch_main:
                 cmd = ["cargo", "check", "-p", crate]
             else:
                 cmd = ["cargo", "package", "-p", crate]

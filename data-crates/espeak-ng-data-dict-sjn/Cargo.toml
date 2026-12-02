@@ -1,14 +1,13 @@
 [package]
-name        = "espeak-ng-data-dict-sjn"
-version     = "0.2.0"
+name        = "espeak-ng-oxide-data-dict-sjn"
+version.workspace = true
 edition     = "2021"
 description = "eSpeak NG dictionary data for sjn_dict"
 license     = "GPL-3.0-or-later"
 authors     = ["Eugene Hauptmann"]
-repository  = "https://github.com/eugenehp/espeak-ng-rs"
-homepage    = "https://github.com/eugenehp/espeak-ng-rs"
+repository  = "https://github.com/ZirekHQ/espeak-ng-oxide"
 
-keywords    = ["espeak", "tts", "sjn", "dictionary", "data"]
+keywords   = ["espeak", "tts", "sjn", "dictionary", "data"]
 categories  = ["multimedia::audio", "accessibility"]
 
 include = [

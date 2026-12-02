@@ -1,9 +1,9 @@
 # Publishing to crates.io
 
 This workspace contains the main library, the aggregate data crates, and
-optional per-language dictionary crates named `espeak-ng-data-dict-<lang>`.
+optional per-language dictionary crates named `espeak-ng-oxide-data-dict-<lang>`.
 Because the main library has optional dependencies on the aggregate data
-crates, those aggregate crates must be published before `espeak-ng`.
+crates, those aggregate crates must be published before `espeak-ng-oxide`.
 
 ## Publish order
 
@@ -11,10 +11,10 @@ The workspace is ~126 crates, which is far past what crates.io will accept in
 one sitting, so publishing is driven by `scripts/publish.sh` rather than by
 hand. It resolves the order from `cargo metadata`:
 
-1. `espeak-ng-data-phonemes` — phoneme tables, language and voice definitions
-2. `espeak-ng-data-dict-<lang>` — the per-language dictionaries
-3. `espeak-ng-data-dicts` — the aggregate of all non-Russian dictionaries
-4. `espeak-ng` — the library, last, once its dependencies resolve
+1. `espeak-ng-oxide-data-phonemes` — phoneme tables, language and voice definitions
+2. `espeak-ng-oxide-data-dict-<lang>` — the per-language dictionaries
+3. `espeak-ng-oxide-data-dicts` — the aggregate of all non-Russian dictionaries
+4. `espeak-ng-oxide` — the library, last, once its dependencies resolve
 
 ```bash
 ./scripts/publish.sh                  # plan: preflight, order, ETA. No writes.
@@ -58,7 +58,7 @@ just published.
 A failed crate stops the run and prints the exact resume command:
 
 ```bash
-./scripts/publish.sh publish --from espeak-ng-data-dict-fr
+./scripts/publish.sh publish --from espeak-ng-oxide-data-dict-fr
 ```
 
 Progress is appended to `target/publish-state.tsv` and the full cargo output to
@@ -106,15 +106,47 @@ is kept for reference; prefer the shell script.
 1. Remove the `[patch.crates-io]` section from the root `Cargo.toml`.
 2. Confirm the `version` numbers in `[dependencies]` for the data crates
    match the versions just published.
-3. Run `cargo package -p espeak-ng` to verify the package is valid.
+3. Run `cargo package -p espeak-ng-oxide` to verify the package is valid.
 
 ## Versioning
 
-Every crate in the workspace - the library and all 125 data crates - carries
-the same version and is released together. Publishing a data crate whose bytes
-changed under a version that is already on crates.io is impossible, and letting
-the versions drift apart made it easy to miss that a crate needed a bump at
-all. One number for the whole workspace removes the question.
+The library (`espeak-ng-oxide`) and all data crates carry the same version and are
+released together. Publishing a data crate whose bytes changed under a version
+that is already on crates.io is impossible, and letting the versions drift
+apart made it easy to miss that a crate needed a bump at all. One number for
+the library and the data crates removes the question.
+
+The number lives in one place, `[workspace.package].version` in the root
+`Cargo.toml`; every crate, `espeak-ng-oxide-capi` included, inherits it with
+`version.workspace = true`. `espeak-ng-oxide-capi` is `publish = false`: it ships as
+the `libespeak-ng` tarball on the GitHub Release, not on crates.io.
+`scripts/bump-version.sh` sets the number, rewrites the `version` on the data-crate
+path dependencies (crates.io requires a literal there) and dates the
+`[Unreleased]` section of `CHANGELOG.md`; never edit these by hand for a release.
+
+## Releasing
+
+Releases run from GitHub Actions, in two workflows:
+
+1. **Prepare release** (`prepare-release.yaml`, run manually) reads the
+   Conventional Commit subjects since the last `vX.Y.Z` tag, computes the next
+   version (`scripts/next-version.sh`; while the major is 0 a breaking change
+   bumps the minor and a feature bumps the patch), runs
+   `scripts/bump-version.sh` and opens a `chore: bump version to X.Y.Z NO_ISSUE`
+   PR. Merging that PR is the release decision.
+2. **Release** (`release.yaml`) runs when the bump commit lands on `main`. It
+   tags `vX.Y.Z`, runs `scripts/publish.sh package` for every crate and builds
+   the C library, then publishes to crates.io with `scripts/publish.sh publish`
+   and creates the GitHub Release with the `libespeak-ng` tarball.
+
+To release a version already in `Cargo.toml` (no bump PR), run **Prepare
+release** with `new_tag=vX.Y.Z`. That path needs approval on the `release`
+environment and honours `dry_run`.
+
+The repository needs a `CARGO_REGISTRY_TOKEN` secret and a `release`
+environment. A crates.io Trusted Publishing token would expire during the
+~1 hour publish, so the workflow uses a token. `RELEASE_PR_TOKEN` (a PAT or App
+token) is optional; without it the bump PR gets no CI run.
 
 ## Crate sizes (compressed `.crate` files)
 
@@ -123,11 +155,11 @@ dictionaries are split up.
 
 | Crate | Files | Compressed |
 |-------|-------|------------|
-| `espeak-ng-data-phonemes` | 409 | 0.39 MB |
-| `espeak-ng-data-dicts` (120 languages) | 126 | 4.80 MB |
-| `espeak-ng-data-dict-ru` | 7 | 4.82 MB |
-| `espeak-ng-data-dict-fo` | 7 | 2.86 MB |
-| `espeak-ng-data-dict-ps` | 7 | 1.15 MB |
+| `espeak-ng-oxide-data-phonemes` | 409 | 0.39 MB |
+| `espeak-ng-oxide-data-dicts` (120 languages) | 126 | 4.80 MB |
+| `espeak-ng-oxide-data-dict-ru` | 7 | 4.82 MB |
+| `espeak-ng-oxide-data-dict-fo` | 7 | 2.86 MB |
+| `espeak-ng-oxide-data-dict-ps` | 7 | 1.15 MB |
 
 Russian, Faroese and Pashto stay out of the aggregate for size alone — folding
 all three back in takes it to 8.9 MB, close enough to the limit that the next
@@ -148,28 +180,28 @@ After publication, users add to their `Cargo.toml`:
 ```toml
 [dependencies]
 # Core library (text → IPA + synthesis)
-espeak-ng = "0.2"
+espeak-ng-oxide = "0.3"
 
 # Optional: embed all data in the binary — no system eSpeak NG needed
-espeak-ng = { version = "0.2", features = ["bundled-data"] }
+espeak-ng-oxide = { version = "0.3", features = ["bundled-data"] }
 ```
 
 Or, for the split approach (pick only the languages you need):
 
 ```toml
 [dependencies]
-espeak-ng               = "0.2"
-espeak-ng-data-phonemes = "0.2"   # required for any language
-espeak-ng-data-dict-en  = "0.2"
-espeak-ng-data-dict-uk  = "0.2"
-# espeak-ng-data-dict-ru = "0.2"  # add Russian if needed
+espeak-ng-oxide = "0.3"
+espeak-ng-oxide-data-phonemes = "0.3"   # required for any language
+espeak-ng-oxide-data-dict-en  = "0.3"
+espeak-ng-oxide-data-dict-uk  = "0.3"
+# espeak-ng-oxide-data-dict-ru = "0.3"  # add Russian if needed
 ```
 
 Or enable the generated selective features on the main crate:
 
 ```toml
 [dependencies]
-espeak-ng = { version = "0.2", features = ["bundled-data-en", "bundled-data-uk"] }
+espeak-ng-oxide = { version = "0.3", features = ["bundled-data-en", "bundled-data-uk"] }
 ```
 
 Then in code:
@@ -181,9 +213,9 @@ let data_dir = PathBuf::from("/tmp/my-espeak");
 std::fs::create_dir_all(&data_dir)?;
 
 // Install the embedded data files once at startup:
-espeak_ng_data_phonemes::install(&data_dir)?;
-espeak_ng_data_dict_en::install(&data_dir)?;
-espeak_ng_data_dict_uk::install(&data_dir)?;
+espeak_ng_oxide_data_phonemes::install(&data_dir)?;
+espeak_ng_oxide_data_dict_en::install(&data_dir)?;
+espeak_ng_oxide_data_dict_uk::install(&data_dir)?;
 
 // Or use selective helpers from the main crate:
 espeak_ng::install_bundled_languages(&data_dir, &["en", "uk"])?;

@@ -59,10 +59,21 @@ jobs:
       - name: resolve baseline tag
         id: baseline
         run: |
-          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+          tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)
+          if [[ -z "$tag" ]]; then
+            echo "::notice::No release tag to compare against -- skipping semver-checks"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git worktree add "$RUNNER_TEMP/baseline" "$tag"
+          if ! grep -qE '^name *= *"espeak-ng-oxide"' "$RUNNER_TEMP/baseline/Cargo.toml"; then
+            echo "::notice::${tag} predates the espeak-ng-oxide rename -- skipping semver-checks"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           echo "root=$RUNNER_TEMP/baseline" >> "$GITHUB_OUTPUT"
       - name: cargo semver-checks
+        if: steps.baseline.outputs.skip != 'true'
         uses: obi1kenobi/cargo-semver-checks-action@6b69fcf40e9b5fb17adeb57e4b6ecd020649a239 # v2.9
         with:
           rust-toolchain: manual

@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
 ### Added
 
+- **Crates are renamed to `espeak-ng-oxide`** so they no longer collide with the upstream project's crates.io names: `espeak-ng` → `espeak-ng-oxide`, `espeak-ng-capi` → `espeak-ng-oxide-capi`, `espeak-ng-data-*` → `espeak-ng-oxide-data-*`. The library is still imported as `espeak_ng`, and the binaries keep their names.
+- `espeak-ng-oxide-capi` is versioned with the library from 0.3.0 and released with
+  it: the release workflow sets both to the same number.
 - `EspeakNg::set_phoneme_events(enable, ipa)` (C `espeak_ng_SetPhonemeEvents`)
   turns on one `EventKind::Phoneme` per phoneme, plain text and SSML alike. The
   name is the mnemonic with `,`/`'` stress, or the IPA name the phoneme's
