@@ -2,31 +2,5 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>austek/renovate-config"
-  ],
-  "customManagers": [
-    {
-      "customType": "regex",
-      "managerFilePatterns": [
-        "/^\\.github/workflows/.+\\.ya?ml$/"
-      ],
-      "matchStrings": [
-        "dtolnay/rust-toolchain@(?<currentDigest>[a-f0-9]{40}) # (?<currentValue>stable|nightly)"
-      ],
-      "depNameTemplate": "dtolnay/rust-toolchain",
-      "packageNameTemplate": "https://github.com/dtolnay/rust-toolchain",
-      "datasourceTemplate": "git-refs"
-    }
-  ],
-  "packageRules": [
-    {
-      "description": "dtolnay/rust-toolchain pins a rolling branch, which the git-refs custom manager tracks",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchDepNames": [
-        "dtolnay/rust-toolchain"
-      ],
-      "enabled": false
-    }
   ]
 }
