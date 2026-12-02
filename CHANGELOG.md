@@ -18,10 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
+- The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
 - `espeak_SetParameter(espeakINTONATION)` and `Parameter::Intonation` change synthesis as in C: a non-zero low byte sets the current voice's intonation group, which a later voice selection drops; the full value is `option_tone_flags`, which outlives voice changes until a voice with an `intonation` keyword overwrites it. Bit `0x100` emphasizes words in capitals and `0x200` moves the emphasis to the penultimate stressed syllable. An explicit `0` clears a voice's tone flags (#50).
 
 ### Changed
 
+- `--max-runtime` holds back a verify build and the index wait (`VERIFY_MARGIN_SECS`, `INDEX_TIMEOUT`) before it starts a publish. A release chunk reports `remaining`, and `release.yaml` skips the chunks after the one that finished; `tests/publish/budget.sh` runs in CI against stub `cargo` and `curl`.
 - The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
 - macOS tests run in the nightly `macOS nightly` workflow instead of on every push and pull request, because hosted macOS runners often never pick up the job (#92).
 

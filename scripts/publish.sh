@@ -45,7 +45,8 @@ ASSUME_FULL=1
 MAX_WAIT=${MAX_WAIT:-5400}      # refuse to sleep longer than this on a 429
 MAX_RETRIES=${MAX_RETRIES:-6}
 INDEX_TIMEOUT=${INDEX_TIMEOUT:-300}
-EST_PUBLISH_SECS=25             # rough per-crate build+upload, for the ETA only
+EST_PUBLISH_SECS=25             # rough per-crate build+upload, for the ETA and the --max-runtime check
+VERIFY_MARGIN_SECS=${VERIFY_MARGIN_SECS:-600}   # cold verify build, held back from --max-runtime
 
 ONLY=""
 EXCLUDE=""
@@ -302,10 +303,11 @@ next_slot() {
 }
 
 # out_of_time EPOCH - true when starting a publish at EPOCH would overrun
-# --max-runtime. Always false without a runtime budget.
+# --max-runtime. The budget also holds back a cold verify build and the
+# index wait that follows the publish. Always false without a runtime budget.
 out_of_time() {
     local epoch=$1
-    [[ "$DEADLINE" -gt 0 && $((epoch + EST_PUBLISH_SECS)) -gt "$DEADLINE" ]]
+    [[ "$DEADLINE" -gt 0 && $((epoch + EST_PUBLISH_SECS + VERIFY_MARGIN_SECS + INDEX_TIMEOUT)) -gt "$DEADLINE" ]]
 }
 
 # throttle new|existing - block until the bucket allows one more publish.

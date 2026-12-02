@@ -10,7 +10,8 @@ set -eu
 prefix=${1:?usage: package.sh <prefix> [profile-dir]}
 here=$(cd "$(dirname "$0")/.." && pwd)
 profile=${2:-"$here/../target/release"}
-version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$here/Cargo.toml" | head -n 1)
+version=$(sed -n 's/^pub const VERSION: &str = "\(.*\)";/\1/p' "$here/src/ops.rs")
+[[ -n "$version" ]] || { echo "package.sh: no VERSION in capi/src/ops.rs" >&2; exit 1; }
 
 mkdir -p "$prefix/lib/pkgconfig" "$prefix/include/espeak-ng" "$prefix/include/espeak"
 cp "$profile/libespeak_ng_capi.so" "$prefix/lib/libespeak-ng.so.1"
