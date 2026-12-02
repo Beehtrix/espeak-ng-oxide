@@ -4,6 +4,8 @@
 [![docs.rs](https://docs.rs/espeak-ng-oxide/badge.svg)](https://docs.rs/espeak-ng-oxide)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](https://www.gnu.org/licenses/gpl-3.0.html)
 
+**Documentation:** <https://zirekhq.github.io> (source in `docs/`).
+
 A pure-Rust port of [eSpeak NG](https://github.com/espeak-ng/espeak-ng) text-to-speech,
 built with a test-first, bottom-up approach.
 

@@ -1,0 +1,38 @@
+= Rust library
+
+NOTE: The code samples on this page are not run in CI. The IPA strings come from the oracle tests; the API reference is on https://docs.rs/espeak-ng-oxide[docs.rs].
+
+== Text to IPA
+
+[source,rust]
+----
+let ipa = espeak_ng::text_to_ipa("en", "hello world")?;
+assert_eq!(ipa, "həlˈəʊ wˈɜːld");
+let de = espeak_ng::text_to_ipa("de", "schön")?; // "ʃˈøːn"
+----
+
+== Text to PCM
+
+[source,rust]
+----
+let (samples, rate) = espeak_ng::text_to_pcm("en", "hello world")?;
+assert_eq!(rate, 22050);
+----
+
+The samples are mono, 16-bit.
+
+== Synthesis paths
+
+[cols="2,3,3"]
+|===
+| Call | Input | Needs
+
+| `Synthesizer::synthesize(ipa)` | IPA text, three-formant cascade | Nothing; generic voice.
+| `Synthesizer::synthesize_codes(codes, phdata)` | Phoneme bytecodes | eSpeak NG data files; authentic voice.
+|===
+
+== Modules
+
+`encoding`, `phoneme`, `dictionary`, `translate` and `synthesize` are complete. The pipeline mirrors the C function boundaries, so a C function name finds its Rust counterpart.
+
+Every fallible call returns `Result`. No reachable path panics.

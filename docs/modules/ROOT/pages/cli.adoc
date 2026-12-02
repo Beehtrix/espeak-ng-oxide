@@ -1,0 +1,44 @@
+= Command line
+
+`espeak-ng-rs` and the `espeak-ng` shim take the same options.
+
+[source,bash]
+----
+espeak-ng-rs -q --ipa -v en-us -- "When choices cease"
+espeak-ng-rs -q -x -v en --sep=_ "hello world"
+espeak-ng-rs -w out.wav "hello"
+espeak-ng-rs --path=/path/to/espeak-ng-data --ipa -v de "schön"
+----
+
+== Options
+
+[cols="1,4"]
+|===
+| Option | Meaning
+
+| `-v` | Voice or language.
+| `-q` | No audio output.
+| `--ipa` | Print IPA phonemes.
+| `-x` | Print eSpeak phoneme mnemonics.
+| `--sep` | Separator between phonemes.
+| `--path` | Data directory.
+| `--phonout` | Write the phoneme output to a file.
+| `-w`, `--stdout` | Write a WAV file or stream it to standard output.
+| `--stdin` | Read the text from standard input.
+| `-s`, `-p`, `-P`, `-a` | Speed, pitch, pitch range, amplitude.
+| `--` | End of options.
+|===
+
+== Limits
+
+* System audio playback does not exist. Use `-w` or `--stdout`.
+* `--ipa` matches the C CLI on the same data. `-x` can differ in a few stress edge cases.
+
+== Data directory
+
+The data directory comes from the first match of:
+
+. `ESPEAK_DATA_PATH`
+. `espeak-ng-data/` next to the executable
+. `espeak-ng-data/` in the current directory
+. `/usr/share/espeak-ng-data`

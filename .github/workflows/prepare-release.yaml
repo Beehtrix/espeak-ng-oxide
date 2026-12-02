@@ -82,7 +82,7 @@ jobs:
           git commit -m "$title"
           git push -u origin "$branch"
           gh pr create --title "$title" \
-            --body "Computed by \`prepare-release.yaml\` from Conventional Commit subjects since the last tag (\`scripts/next-version.sh\`). **Merging this releases v${VERSION}**: \`release.yaml\` tags the merge commit, publishes the library and data crates to crates.io and attaches the C library (\`espeak-ng-capi\`) to the GitHub Release. This PR sets \`espeak-ng-capi\` to the same version and dates the changelog. Review the version and the diff before merging." \
+            --body "Computed by \`prepare-release.yaml\` from Conventional Commit subjects since the last tag (\`scripts/next-version.sh\`). **Merging this releases v${VERSION}**: \`release.yaml\` tags the merge commit, publishes the library and data crates to crates.io and attaches the C library (\`espeak-ng-oxide-capi\`) to the GitHub Release. This PR sets \`espeak-ng-oxide-capi\` to the same version and dates the changelog. Review the version and the diff before merging." \
             --base main --head "$branch"
 
   # The only path with no PR review, so the only one that needs a human gate.
@@ -101,6 +101,8 @@ jobs:
     uses: ./.github/workflows/release.yaml # zizmor: ignore[self-repository]
     secrets:
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      DOCS_APP_CLIENT_ID: ${{ secrets.DOCS_APP_CLIENT_ID }}
+      DOCS_APP_PRIVATE_KEY: ${{ secrets.DOCS_APP_PRIVATE_KEY }}
     with:
       new_tag: ${{ inputs.new_tag }}
       dry_run: ${{ inputs.dry_run == true }}

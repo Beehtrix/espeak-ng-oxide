@@ -1,0 +1,31 @@
+= Bundled data
+
+The repository holds a compiled copy of the eSpeak NG data in `espeak-ng-data/`, built from upstream `master` (`f0fb11a8`, 1.53.0). It contains:
+
+* 123 compiled dictionaries (`*_dict`)
+* 151 language definition files (`lang/`)
+* MBROLA voice definitions (`voices/mb/`) and phoneme translation tables (`mbrola_ph/`)
+* The binary phoneme data: `phondata`, `phonindex`, `phontab`, `intonations`
+
+== Data crates
+
+`data-crates/` holds 125 generated crates, published as `espeak-ng-oxide-data-*`: the phoneme data, one dictionary crate per language, and an aggregate `espeak-ng-oxide-data-dicts`. `scripts/generate_dict_crates.py` regenerates them; never edit them by hand.
+
+== Embedding
+
+[source,bash]
+----
+cargo test --features bundled-data
+cargo test --features bundled-data-en,bundled-data-uk
+----
+
+Helpers on the main crate:
+
+* `espeak_ng::bundled_languages()`
+* `espeak_ng::has_bundled_language("uk")`
+* `espeak_ng::install_bundled_language(&data_dir, "uk")`
+* `espeak_ng::install_bundled_languages(&data_dir, &["en", "uk"])`
+
+== Refreshing the bundle
+
+Build upstream eSpeak NG and copy the files that differ from its `espeak-ng-data/` over the bundled ones. Keep `mbrola_ph/` and `voices/mb/`, which upstream does not build. Then copy each changed file into the matching `data-crates/*/data/` snapshot. `scripts/publish.sh` fails preflight while any snapshot differs.

@@ -26,6 +26,7 @@ Pure Rust port of eSpeak NG. C `espeak-ng` is the oracle; match its output byte 
 
 # Docs
 - Keep docs current in the same change as the code: `README.md`, `PUBLISHING.md`, `CHANGELOG.md`, `CLAUDE.md`, `AGENTS.md`, `.github/CONTRIBUTING.md` and doc comments. Renamed crates, features, flags, commands or workflows are updated everywhere they appear.
+- The site source is `docs/` (Antora component `espeak-ng-oxide`, published at zirekhq.github.io). Pages that change with a feature, flag or command live in `docs/modules/ROOT/pages/`; pushes to `main` touching `docs/**` rebuild the site.
 - Verify docs after editing: `cargo test --doc -p espeak-ng-oxide`, and grep for stale names and dead links.
 
 # Git

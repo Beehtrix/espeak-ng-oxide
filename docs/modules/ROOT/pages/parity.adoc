@@ -1,0 +1,30 @@
+= Parity ratchets
+
+The port is not bit-identical to C yet. Each ratchet caps the number of differing rows at a ceiling, so a change can fix rows but must not break matching ones. Ceilings only go down.
+
+[cols="2,3,3"]
+|===
+| Ratchet | Compares | Run
+
+| Golden | `--ipa` and `-x` output on 151 corpora (55863 inputs) | `python3 -I tests/golden/check.py`
+| WAV and events | WAV md5 and synthesis events on 6040 sampled rows | `python3 -I tests/golden/wav_events.py`
+| Panic lint | Reachable `unwrap`, `expect` and panics | `python3 -I tests/lint/check.py`
+|===
+
+Build first with `cargo build --release`. The baselines come from C eSpeak NG at `f0fb11a8`; `tests/golden/README.md` in the repository describes how to capture them.
+
+== Lowering a ceiling
+
+When a run prints `LOWER THE CEILING`, run the script with `--write-ceilings` and commit the changed `ceilings.json` or `wav_ceilings.json`. Raising a ceiling needs a stated reason in the commit.
+
+== Other gates
+
+[source,bash]
+----
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --release --no-fail-fast -p espeak-ng-oxide
+cargo test --locked --release -p espeak-ng-oxide-capi
+----
+
+`cargo semver-checks` compares the public API with the latest `v*` release tag.

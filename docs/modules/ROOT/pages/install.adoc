@@ -1,0 +1,57 @@
+= Install
+
+== From crates.io
+
+[source,bash]
+----
+cargo install espeak-ng-oxide
+----
+
+This installs `espeak-ng-rs` and an `espeak-ng` shim into `~/.cargo/bin`. When that directory comes first on `PATH`, the shim runs instead of a system `espeak-ng`. To keep the C tool first, install only the distinct name:
+
+[source,bash]
+----
+cargo install espeak-ng-oxide --no-default-features
+----
+
+To install one binary:
+
+[source,bash]
+----
+cargo install espeak-ng-oxide --bin espeak-ng-rs
+cargo install espeak-ng-oxide --features install-espeak-ng-shim --bin espeak-ng
+----
+
+NOTE: The crates are not on crates.io before the first release. Build from source until then.
+
+== As a dependency
+
+[source,toml]
+----
+[dependencies]
+espeak-ng-oxide = "0.3"
+----
+
+The library name is `espeak_ng`.
+
+== From source
+
+[source,bash]
+----
+git clone https://github.com/ZirekHQ/espeak-ng-oxide
+cd espeak-ng-oxide
+cargo build --release
+----
+
+== Features
+
+[cols="2,5"]
+|===
+| Feature | Effect
+
+| `install-espeak-ng-shim` (default) | Builds the `espeak-ng` executable next to `espeak-ng-rs`.
+| `c-oracle` | Links `libespeak-ng` through FFI and enables the `oracle` module for comparison tests. Needs `pkg-config` to find `espeak-ng`.
+| `bundled-data` | Embeds the full eSpeak NG data set.
+| `bundled-data-<lang>` | Embeds the phoneme data and one language dictionary.
+| `bundled-espeak` | Downloads and builds eSpeak NG 1.52.0 with CMake for benchmarks. Needs `cmake`, a C compiler, `curl` or `wget`, and `tar`.
+|===

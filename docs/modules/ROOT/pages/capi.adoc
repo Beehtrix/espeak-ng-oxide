@@ -1,0 +1,22 @@
+= C API
+
+`espeak-ng-oxide-capi` builds `libespeak-ng.so.1` and `libespeak-ng.a` with the symbols of upstream's `speak_lib.h` and `espeak_ng.h`.
+
+[source,bash]
+----
+cargo build --release -p espeak-ng-oxide-capi
+capi/scripts/package.sh /usr/local   # library, headers, espeak-ng.pc
+----
+
+Cargo rejects hyphens in library names, so the build produces `libespeak_ng_capi.{so,a}`. `package.sh` installs them under the C names (SONAME `libespeak-ng.so.1`). The headers are hand-written copies of the C declarations.
+
+== Differences from the C library
+
+* `AUDIO_OUTPUT_PLAYBACK` and `AUDIO_OUTPUT_SYNCH_PLAYBACK` fail: `espeak_Initialize` returns -1 and `espeak_ng_InitializeOutput` returns `ENS_AUDIO_ERROR`.
+* `AUDIO_OUTPUT_RETRIEVAL` synthesizes inside `espeak_Synth` on the calling thread. The callback fires before the call returns, so `espeak_Synchronize` and `espeak_IsPlaying` are trivial.
+* Initialization never calls `exit`. A missing data directory returns -1.
+* `SAMPLERATE`, `SENTENCE`, `WORD`, `MARK` and `END` events follow C. Word positions can drift where a token expands to several words. `PLAY` and `PHONEME` events are not produced.
+* `espeak_Synth` honours character, word and sentence start positions and ignores `end_position`.
+* `espeak_SetPhonemeTrace` stores the mode and writes nothing.
+* The `espeak_ng_Compile*` functions other than `CompileDictionary`, `SetOutputHooks`, `SetConstF0` and `SetRandSeed` return `ENS_NOT_SUPPORTED`.
+* Invalid pointers are not detected. Null pointers return error codes.

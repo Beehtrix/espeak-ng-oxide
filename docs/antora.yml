@@ -1,0 +1,5 @@
+name: espeak-ng-oxide
+title: espeak-ng-oxide
+version: true
+nav:
+  - modules/ROOT/nav.adoc
