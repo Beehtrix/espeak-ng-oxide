@@ -106,8 +106,10 @@ pub enum Parameter {
     SsmlBreak,
     /// Intonation group / tone flags (`espeakINTONATION`).
     ///
-    /// The low byte selects `langopts.intonation_group` when non-zero; the full
-    /// value is C's `option_tone_flags` (penultimate emphasis etc.).
+    /// A non-zero low byte selects the current voice's intonation group; a voice
+    /// selected later takes its own.  The full value is C's `option_tone_flags`:
+    /// `0x100` emphasizes words in capitals, `0x200` moves the emphasis to the
+    /// penultimate stressed syllable.
     Intonation,
 }
 
@@ -361,10 +363,9 @@ pub struct EspeakNg {
     /// `espeakSSML_BREAK_MUL` (`--ssml-break`) as a percentage: scales every
     /// SSML `<break time=…>`.  100 = the duration as written.
     ssml_break: u32,
-    /// `espeak_SetParameter(espeakINTONATION)` override.  `None` keeps the
-    /// voice file's `intonation` keyword; `Some(v)` applies C's SetParameter
-    /// semantics after the voice is loaded.
-    intonation: Option<i32>,
+    /// `espeak_SetParameter(espeakINTONATION)`.  `None` keeps the voice
+    /// file's `intonation` keyword.
+    intonation: Option<crate::synthesize::IntonationParam>,
     /// A `pitch <base> <range>` taken from a voice *file* rather than from the
     /// data directory (`--load`).  `None` = look the language's up as usual.
     voice_pitch: Option<(i32, i32)>,
@@ -528,12 +529,22 @@ impl EspeakNg {
         self.data_dir.join("soundicons")
     }
 
+    /// C's `DoVoiceChange`: queue the voice for the wave generator, and give it a new
+    /// translator, which keeps no intonation group set for the previous voice.
+    fn voice_selected(&mut self) {
+        self.globals.mark_voice_changed();
+        if let Some(p) = &mut self.intonation {
+            p.group = None;
+            p.voice_after = true;
+        }
+    }
+
     /// Select a voice by language code or voice name.
     ///
     /// Equivalent to `espeak_ng_SetVoiceByName(name)`.
     pub fn set_voice(&mut self, lang: &str) {
         self.voice_spec = VoiceSpec::by_name(lang);
-        self.globals.mark_voice_changed();
+        self.voice_selected();
     }
 
     /// Select a voice by detailed criteria.
@@ -541,7 +552,7 @@ impl EspeakNg {
     /// Equivalent to `espeak_ng_SetVoiceByProperties(voice_selector)`.
     pub fn set_voice_by_spec(&mut self, spec: VoiceSpec) {
         self.voice_spec = spec;
-        self.globals.mark_voice_changed();
+        self.voice_selected();
     }
 
     /// Select the best-matching installed voice for a property query (language /
@@ -556,7 +567,7 @@ impl EspeakNg {
         match crate::voices::find_voice(&voices, query) {
             Some(v) => {
                 self.voice_spec = VoiceSpec::by_name(&v.language);
-                self.globals.mark_voice_changed();
+                self.voice_selected();
                 true
             }
             None => false,
@@ -583,7 +594,13 @@ impl EspeakNg {
             }
             Parameter::Capitals => self.capitals = value.clamp(0, 255) as u8,
             Parameter::SsmlBreak => self.ssml_break = value.clamp(0, 10_000) as u32,
-            Parameter::Intonation => self.intonation = Some(value),
+            Parameter::Intonation => {
+                let group = match value & 0xff {
+                    0 => self.intonation.and_then(|p| p.group),
+                    g => Some(g as usize),
+                };
+                self.intonation = Some(crate::synthesize::IntonationParam { group, tone_flags: value, voice_after: false });
+            }
         }
     }
 
@@ -608,7 +625,7 @@ impl EspeakNg {
             Parameter::Punctuation => self.punct.is_some() as i32,
             Parameter::Capitals    => self.capitals as i32,
             Parameter::SsmlBreak   => self.ssml_break as i32,
-            Parameter::Intonation  => self.intonation.unwrap_or(0),
+            Parameter::Intonation  => self.intonation.map_or(0, |p| p.tone_flags),
         }
     }
 
@@ -1472,6 +1489,7 @@ impl EspeakNg {
         // `-k` and `--punct` affect synthesis, not just `-x`/`--ipa`.
         t.options.word_gap = self.word_gap;
         t.options.capitals = self.capitals;
+        t.options.emphasize_allcaps = self.tone_flags().is_some_and(|f| f & 0x100 != 0);
         t.options.punct = self.punct.clone();
         if let Some(bits) = self.base_voice_entry().and_then(|v| v.apostrophe) {
             t.options.number_grammar.apostrophe = bits as u8;
@@ -1534,6 +1552,18 @@ impl EspeakNg {
             read(self.data_dir.join("voices").join("!v").join(crate::voices::variant_file_name(v)))
         });
         base.map(|b| std::iter::once(b).chain(variant).collect()).unwrap_or_default()
+    }
+
+    /// C's `option_tone_flags` from `espeak_SetParameter(espeakINTONATION)`, unless a voice
+    /// selected afterwards overwrote it with an `intonation` keyword of its own.
+    fn tone_flags(&self) -> Option<i32> {
+        let p = self.intonation?;
+        let overwritten = p.voice_after
+            && self
+                .voice_file_texts(&self.voice_spec, self.base_voice_entry().as_ref())
+                .iter()
+                .any(|text| text.lines().any(|l| l.split_whitespace().next() == Some("intonation")));
+        (!overwritten).then_some(p.tone_flags)
     }
 
     fn make_voice_params_levels(&self, rate: u32, pitch: u32, volume: u32) -> VoiceParams {
@@ -1676,9 +1706,9 @@ impl EspeakNg {
             // (upstream #1466: read the language configuration from data).
             // `espeak_SetParameter(espeakINTONATION)` overrides the low byte when
             // set (C's SetParameter in setlengths.c).
-            intonation_group: match self.intonation {
-                Some(v) if v & 0xff != 0 => (v & 0xff) as usize,
-                _ => crate::voices::voice_intonation(&self.data_dir, spec.effective_lang())
+            intonation_group: match self.intonation.and_then(|p| p.group) {
+                Some(g) => g,
+                None => crate::voices::voice_intonation(&self.data_dir, spec.effective_lang())
                     .map(usize::from)
                     .unwrap_or(1),
             },

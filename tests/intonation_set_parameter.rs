@@ -1,38 +1,65 @@
 //! `espeak_SetParameter(espeakINTONATION)` must change synthesis like C.
 //!
-//! Absolute PCM still differs from C, but the sample-count deltas from an
-//! unset intonation match espeak-ng 1.52.0 (`espeak_ng_SetRandSeed(1)`, voice
-//! `en`, text below): tone 1 → +239, tone 2 → +150.
+//! Expected sample counts are from espeak-ng 1.52.0 through its C API, with
+//! `espeak_ng_SetRandSeed(1)`, no `espeakENDPAUSE` and a fresh process per row.
 
 use espeak_ng::{EspeakNg, Parameter};
 
-const TEXT: &str = "Hello world. How are you today?";
-const C_DELTA_1: isize = 239;
-const C_DELTA_2: isize = 150;
+const HELLO: &str = "Hello world. How are you today?";
+const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
 
-fn samples(tone: Option<i32>) -> Option<usize> {
+enum Op {
+    Voice(&'static str),
+    Intonation(i32),
+}
+
+fn samples(ops: &[Op], text: &str) -> Option<usize> {
     let mut e = EspeakNg::new("en").ok()?;
     if e.synth("x").map(|(s, _)| s.is_empty()).unwrap_or(true) {
         return None;
     }
     e.set_rand_seed(1);
-    if let Some(t) = tone {
-        e.set_parameter(Parameter::Intonation, t);
+    e.set_no_final_pause(true);
+    for op in ops {
+        match op {
+            Op::Voice(v) => e.set_voice(v),
+            Op::Intonation(v) => e.set_parameter(Parameter::Intonation, *v),
+        }
     }
-    e.globals().restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
-    Some(e.synth(TEXT).expect("synth").0.len())
+    e.globals()
+        .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
+    Some(e.synth(text).expect("synth").0.len())
 }
 
 #[test]
-fn intonation_parameter_matches_c_sample_deltas() {
-    let Some(base) = samples(None) else {
-        eprintln!("[SKIP] synthesis unavailable");
-        return;
-    };
-    let t1 = samples(Some(1)).unwrap() as isize;
-    let t2 = samples(Some(2)).unwrap() as isize;
-    let base = base as isize;
-    assert_ne!(t1, t2, "intonation 1 and 2 must change the audio");
-    assert_eq!(t1 - base, C_DELTA_1, "intonation=1 delta vs C");
-    assert_eq!(t2 - base, C_DELTA_2, "intonation=2 delta vs C");
+fn intonation_parameter_matches_c() {
+    use Op::{Intonation as I, Voice as V};
+    let rows: &[(&[Op], &str, usize)] = &[
+        (&[], HELLO, 41509),
+        (&[I(1)], HELLO, 41748),
+        (&[I(2)], HELLO, 41659),
+        // A zero low byte keeps the group the last value set.
+        (&[I(2), I(0x100)], HELLO, 41659),
+        (&[I(2), I(0)], HELLO, 41659),
+        (&[I(0x200)], HELLO, 41717),
+        // A voice selected later takes its own group; `de` has no `intonation`
+        // keyword, so the tone flags stay.
+        (&[I(3), V("de")], HELLO, 48325),
+        (&[I(0x200), V("de")], HELLO, 47930),
+        // `en+m5` has `intonation 2`, which also overwrites the tone flags.
+        (&[I(1), V("en+m5")], HELLO, 41659),
+        (&[I(0x200), V("en+m5")], HELLO, 41659),
+        // 0x100 emphasizes words in capitals.
+        (&[], CAPS, 55469),
+        (&[I(0x100)], CAPS, 58502),
+        (&[I(0x100), V("en+m5")], CAPS, 55377),
+        (&[V("de"), I(0x100)], CAPS, 64538),
+    ];
+    for (ops, text, want) in rows {
+        let Some(got) = samples(ops, text) else {
+            eprintln!("[SKIP] synthesis unavailable");
+            return;
+        };
+        assert_eq!(got, *want, "{text:?} after {} ops", ops.len());
+    }
 }

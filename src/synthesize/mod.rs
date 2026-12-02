@@ -176,6 +176,19 @@ impl Resonator {
 // Voice parameters
 // ---------------------------------------------------------------------------
 
+/// What C keeps of `espeak_SetParameter(espeakINTONATION)` (setlengths.c `SetParameter`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IntonationParam {
+    /// The current voice's `langopts.intonation_group`, from the last value with a non-zero
+    /// low byte.  A voice selected afterwards takes its own group, so selecting one clears it.
+    pub group: Option<usize>,
+    /// C's global `option_tone_flags`: the last value set.  It outlives voice changes, but a
+    /// voice selected afterwards whose files have an `intonation` keyword overwrites it.
+    pub tone_flags: i32,
+    /// A voice was selected after the value was set.
+    pub voice_after: bool,
+}
+
 /// Voice configuration.
 ///
 /// A subset of `voice_t` from voice.h; synthesis-relevant fields only.
@@ -198,9 +211,9 @@ pub struct VoiceParams {
     pub stress_lengths: Option<[u32; 8]>,
     /// `langopts.intonation_group` — selects a row of `punct_to_tone`.
     pub intonation_group: usize,
-    /// `espeak_SetParameter(espeakINTONATION)` override applied after the voice
-    /// file is loaded.  `None` keeps the voice file's `intonation` keyword.
-    pub intonation_param: Option<i32>,
+    /// `espeak_SetParameter(espeakINTONATION)`, applied after the voice file is
+    /// loaded.  `None` when it was never called.
+    pub intonation_param: Option<IntonationParam>,
     /// Formant frequency scale factor (100 = normal)
     pub formant_scale: u32,
     /// Sample rate in Hz (always 22050 for espeak-ng)

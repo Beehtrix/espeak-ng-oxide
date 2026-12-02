@@ -37,6 +37,20 @@ pub struct Settings {
     pub punct_list: Vec<char>,
     /// C's `option_phoneme_events`: bit 0 reports phoneme events, bit 1 names them in IPA.
     pub phoneme_events: u32,
+    /// The `espeak_SetParameter(espeakINTONATION)` calls since the last voice change, and the
+    /// last value before it if a voice was selected since; `None` before the first call.
+    pub intonation: Option<Intonation>,
+}
+
+/// What the engine must replay to reach C's state after `espeak_SetParameter(espeakINTONATION)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Intonation {
+    /// The value that set the current voice's group, when one has since the voice was selected.
+    pub group_value: Option<i32>,
+    /// The last value: C's `option_tone_flags`.
+    pub tone_flags: i32,
+    /// A voice was selected after `tone_flags` was set.
+    pub voice_after: bool,
 }
 
 pub const PHONEME_EVENTS: u32 = 1;
@@ -52,6 +66,7 @@ impl Settings {
             params: PARAM_DEFAULTS,
             punct_list: Vec::new(),
             phoneme_events: 0,
+            intonation: None,
         }
     }
 
@@ -77,11 +92,35 @@ impl Settings {
             _ => value,
         };
         self.params[index] = new_value;
+        if index == PARAM_INTONATION {
+            let group_value = match new_value & 0xff {
+                0 => self.intonation.and_then(|i| i.group_value),
+                _ => Some(new_value),
+            };
+            self.intonation = Some(Intonation { group_value, tone_flags: new_value, voice_after: false });
+        }
         matches!(index, PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | PARAM_INTONATION | PARAM_SSML_BREAK)
+    }
+
+    /// A voice was selected: C's new translator drops the intonation group.
+    pub fn voice_changed(&mut self) {
+        if let Some(i) = &mut self.intonation {
+            i.group_value = None;
+            i.voice_after = true;
+        }
     }
 
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
+        if let Some(i) = self.intonation {
+            if let Some(g) = i.group_value {
+                engine.set_parameter(Parameter::Intonation, g);
+            }
+            engine.set_parameter(Parameter::Intonation, i.tone_flags);
+            if i.voice_after {
+                engine.set_voice(&self.voice);
+            }
+        }
         engine.set_globals(process_globals());
         let p = &self.params;
         engine.set_parameter(Parameter::Rate, p[PARAM_RATE]);
@@ -91,13 +130,6 @@ impl Settings {
         engine.set_parameter(Parameter::Capitals, p[PARAM_CAPITALS]);
         engine.set_parameter(Parameter::WordGap, p[PARAM_WORDGAP]);
         engine.set_parameter(Parameter::SsmlBreak, p[PARAM_SSML_BREAK]);
-        // C's Initialize does not call SetParameter(espeakINTONATION); the default
-        // 0 would clear a voice file's option_tone_flags.  Only an explicit value
-        // (anything other than the param default) is applied, as C does when the
-        // caller sets it.
-        if p[PARAM_INTONATION] != PARAM_DEFAULTS[PARAM_INTONATION] {
-            engine.set_parameter(Parameter::Intonation, p[PARAM_INTONATION]);
-        }
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
         engine.set_voice_file(self.voice_file.clone());
@@ -144,18 +176,6 @@ mod tests {
     }
 
     #[test]
-    fn default_intonation_is_not_forced_onto_the_engine() {
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
-        if !data.join("en_dict").exists() {
-            return;
-        }
-        let s = Settings::new(data);
-        let engine = s.build_engine().expect("engine");
-        // Default param 0 must not call SetParameter: get returns 0 with no override stored.
-        assert_eq!(engine.get_parameter(Parameter::Intonation), 0);
-    }
-
-    #[test]
     fn build_engine_applies_intonation_like_c() {
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
         if !data.join("en_dict").exists() {
@@ -167,38 +187,59 @@ mod tests {
         assert_eq!(engine.get_parameter(Parameter::Intonation), 2);
     }
 
-    /// Sample-count deltas vs an unset intonation, from espeak-ng 1.52.0 with
-    /// `espeak_ng_SetRandSeed(1)`, voice `en`, text below.  Absolute PCM still
-    /// differs from C; the deltas match.
+    enum Op {
+        Voice(&'static str),
+        Intonation(i32),
+    }
+
+    /// Sample counts from espeak-ng 1.52.0 through its C API, with `espeak_ng_SetRandSeed(1)`,
+    /// no `espeakENDPAUSE` and a fresh process per row.  Each engine gets its own fresh state: the process-wide
+    /// one is shared with the other tests running at the same time.
     #[test]
-    fn intonation_values_match_c_sample_deltas() {
-        const TEXT: &str = "Hello world. How are you today?";
-        // C: default 41509, tone1 41748 (+239), tone2 41659 (+150).
-        const C_DELTA_1: isize = 239;
-        const C_DELTA_2: isize = 150;
+    fn intonation_calls_and_voice_changes_match_c() {
+        const HELLO: &str = "Hello world. How are you today?";
+        const ELEPHANT: &str = "The elephant was enormous!";
+        const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
+        use Op::{Intonation as I, Voice as V};
 
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
         if !data.join("en_dict").exists() {
             return;
         }
-
-        let samples = |tone: Option<i32>| -> usize {
+        let samples = |ops: &[Op], text: &str| -> usize {
             let mut s = Settings::new(data.clone());
-            s.voice = "en".into();
-            if let Some(t) = tone {
-                assert!(s.set_param(PARAM_INTONATION, t, false));
+            for op in ops {
+                match op {
+                    Op::Voice(v) => assert!(crate::ops::select_voice(&mut s, v), "{v}"),
+                    Op::Intonation(v) => assert!(s.set_param(PARAM_INTONATION, *v, false)),
+                }
             }
             let mut engine = s.build_engine().expect("engine");
+            engine.set_globals(SynthGlobals::default());
             engine.set_rand_seed(1);
-            engine.globals().restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
-            engine.synth(TEXT).expect("synth").0.len()
+            engine.set_no_final_pause(true);
+            engine.synth(text).expect("synth").0.len()
         };
-
-        let base = samples(None) as isize;
-        let t1 = samples(Some(1)) as isize;
-        let t2 = samples(Some(2)) as isize;
-        assert_ne!(t1, t2, "intonation 1 and 2 must change the audio");
-        assert_eq!(t1 - base, C_DELTA_1, "intonation=1 delta vs C");
-        assert_eq!(t2 - base, C_DELTA_2, "intonation=2 delta vs C");
+        let rows: &[(&[Op], &str, usize)] = &[
+            (&[V("en")], HELLO, 41509),
+            (&[V("en"), I(1)], HELLO, 41748),
+            (&[V("en"), I(2)], HELLO, 41659),
+            (&[V("en"), I(2), I(0x100)], HELLO, 41659),
+            (&[V("en"), I(0x202), I(0)], HELLO, 41659),
+            (&[V("en"), I(3), V("de")], HELLO, 48325),
+            (&[V("en"), I(1), V("en+m5")], HELLO, 41659),
+            (&[V("en"), I(0x200), V("en+m5")], HELLO, 41659),
+            // `robosoft2` sets `intonation -25`, whose tone flags an explicit 0 clears.
+            (&[V("en+robosoft2")], ELEPHANT, 25156),
+            (&[V("en+robosoft2"), I(0)], ELEPHANT, 25564),
+            (&[V("en"), I(0x100)], CAPS, 58502),
+            (&[V("en"), I(0x100), V("en+m5")], CAPS, 55377),
+            (&[V("en"), I(0x100)], "a BIG time fun", 22548),
+            (&[V("en"), I(0x100)], "a big-TIME fun", 22041),
+            (&[V("en"), I(0x100)], "Read VIII and XIV now.", 47497),
+        ];
+        for (ops, text, want) in rows {
+            assert_eq!(samples(ops, text), *want, "{text:?} after {} ops", ops.len());
+        }
     }
 }

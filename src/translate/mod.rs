@@ -406,6 +406,9 @@ pub struct LangOptions {
     /// (the `phonCAPITAL` phoneme, doubled for all-caps words), 2 = announce the
     /// word "capital".
     pub capitals: u8,
+    /// C's `option_tone_flags & OPTION_EMPHASIZE_ALLCAPS` (`espeakINTONATION` bit `0x100`):
+    /// a word in capitals is emphasized.
+    pub emphasize_allcaps: bool,
     /// Announce punctuation by name (`--punct`): `None` = off (default),
     /// `Some(empty)` = all punctuation, `Some(chars)` = only those characters.
     pub punct: Option<Vec<char>>,
@@ -1068,6 +1071,7 @@ impl Default for LangOptions {
             lang_word_gap: 0,
             stress_rule: 2, // STRESSPOSN_2R = penultimate
             capitals:    0,
+            emphasize_allcaps: false,
             punct:       None,
             number_grammar: NumberGrammar::default(),
             dict_condition: 0,
@@ -10169,9 +10173,12 @@ pub(crate) fn build_translate_entries(
     alts: &letters::AltLangs,
     spelled: &[Option<usize>],
     emphasized: &[bool],
-) -> (Vec<TranslateEntry>, Vec<bool>, Vec<Vec<String>>) {
+) -> (Vec<TranslateEntry>, Vec<bool>, Vec<Vec<String>>, Vec<bool>) {
     crate::dictionary::rules::clear_uncovered_brackets();
     let mut entries: Vec<TranslateEntry> = Vec::with_capacity(tokens.len());
+    // Words read as a Roman number or spelled as unpronounceable, which C does not emphasize
+    // for being in capitals.
+    let mut caps_blocked = vec![false; tokens.len()];
     let mut repeat = Max3Run::default();
     // Part-of-speech homograph selection: a verb-triggering function word ("to",
     // a modal) makes the next word take its `$verb` pronunciation ("to lˈɪv" not
@@ -10611,7 +10618,10 @@ pub(crate) fn build_translate_entries(
                     tokens[token_ix + 1..].iter().find(|t| !matches!(t, Token::Space | Token::Embedded(_))),
                     Some(Token::Punctuation('.'))
                 );
+                // C tries this only when the word is not emphasized for being in capitals.
+                let caps_emphasis = options.emphasize_allcaps && wr.dict_flags & crate::dictionary::FLAG_ABBREV == 0;
                 let mut short_caps_spelling = (expect.all_upper
+                    && !caps_emphasis
                     && !wr.found_in_list
                     && (2..4).contains(&word.chars().count())
                     && word.chars().next().is_some_and(char::is_alphabetic)
@@ -10652,6 +10662,9 @@ pub(crate) fn build_translate_entries(
                 // dictionary does not list (`vi`, `xii`) is read as one.
                 else if let Some(roman) = roman {
                     wr.phonemes = roman;
+                    if let Some(b) = caps_blocked.get_mut(token_ix) {
+                        *b = true;
+                    }
                 }
                 // A *short* all-capitals word the dictionary doesn't pronounce, in a
                 // predominantly lower-case clause, is read as an abbreviation; C tests
@@ -10707,6 +10720,9 @@ pub(crate) fn build_translate_entries(
                         }
                         spelled_with_switch = encoded && letters::has_switch(&letters::decode(&ph));
                         wr.phonemes = ph;
+                        if let Some(b) = caps_blocked.get_mut(token_ix) {
+                            *b = true;
+                        }
                     }
                 }
                 prev_word = Some(lower.clone());
@@ -11069,7 +11085,7 @@ pub(crate) fn build_translate_entries(
     if !tokens.is_empty() {
         replaced.push(replace_trace::take());
     }
-    (entries, swallowed, replaced)
+    (entries, swallowed, replaced, caps_blocked)
 }
 
 /// Tones for the vowels of a stretch spoken in another language's table inside a
@@ -12063,7 +12079,7 @@ impl Translator {
                 .and_then(|(en, dict)| en.symbol_switch_word(dict, c, by_name))
         };
         let (emphasized, end_emphasis) = emphasized_tokens(&tokens, start_emphasis);
-        let (mut entries, swallowed, replaced) = build_translate_entries(
+        let (mut entries, swallowed, replaced, caps_blocked) = build_translate_entries(
             &tokens,
             dict,
             phdata,
@@ -12078,13 +12094,19 @@ impl Translator {
         if let Some(c) = carry {
             c.emphasis = end_emphasis;
         }
-        promote_translate_entries(&mut entries, &emphasized, phdata, lang, outer_continues);
+        let caps_emphasized = self.options.emphasize_allcaps.then(|| {
+            let hyphen_unstress = loaded.stress_opts.stress_flags & crate::dictionary::stress::S_HYPEN_UNSTRESS != 0;
+            caps_emphasized_words(&tokens, &entries, &caps_blocked, hyphen_unstress)
+        });
+        let caps_emphasized = caps_emphasized.unwrap_or_else(|| vec![false; tokens.len()]);
+        let promoted: Vec<bool> = emphasized.iter().zip(&caps_emphasized).map(|(e, c)| *e || *c).collect();
+        promote_translate_entries(&mut entries, &promoted, phdata, lang, outer_continues);
         let bracket_carries = carry_embedded_in_silent_words(&tokens, &mut entries, &emphasized, &swallowed);
         if primary_bcp47_subtag(lang) == "en" {
             apply_en_or_linking_r(&mut entries, phdata);
         }
         debug_assert_eq!(tokens.len(), entries.len());
-        PreparedClause { tokens, entries, replaced, bracket_carries, number_grammar, alts, start_emphasis }
+        PreparedClause { tokens, entries, replaced, bracket_carries, number_grammar, alts, start_emphasis, caps_emphasized }
     }
 
     fn tokenize_clause_text(
@@ -12343,6 +12365,8 @@ struct PreparedClause {
     number_grammar: NumberGrammar,
     alts: letters::AltLangs,
     start_emphasis: i32,
+    /// Words in capitals that `emphasize_allcaps` emphasizes (C `emphasize_allcaps`).
+    caps_emphasized: Vec<bool>,
 }
 
 struct BuiltCodes {
@@ -12701,6 +12725,7 @@ impl<'a> CodeBuilder<'a> {
             _ => None,
         });
         if let Some(tr) = self.switch_cache.get_mut(target) {
+            tr.options.emphasize_allcaps = self.tr.options.emphasize_allcaps;
             tr.options.switched_last = last_in_clause;
             tr.options.switched_after = digits_before;
         }
@@ -13104,6 +13129,12 @@ impl<'a> CodeBuilder<'a> {
         }
         if self.option_emphasis >= 3 && pre_pause < 1 && (is_word_token(token) || emphasized_dot) {
             pre_pause = 1;
+        }
+        // C gives an emphasized word `FLAG_PAUSE1` after dropping it from the last word, and
+        // gives no pause to the word after a hyphen (`FLAG_HYPHEN`).
+        let after_hyphen = token_ix.checked_sub(1).is_some_and(|k| matches!(tokens.get(k), Some(Token::WordJoin)));
+        if clause.caps_emphasized.get(token_ix).copied().unwrap_or(false) && !after_hyphen {
+            pre_pause = pre_pause.max(1);
         }
         if is_word_token(token) && previous_word_has_open_quote(tokens, token_ix, &self.tr.options) {
             pre_pause = pre_pause.max(i32::from(self.tr.options.bracket_pause.0));
@@ -14370,6 +14401,31 @@ fn emphasize_word(phonemes: &mut Vec<u8>, phdata: &PhonemeData) {
 /// Which tokens are words spoken under an `F` embedded command of level 3 or more (C
 /// `word_emphasis`, set by `EmbeddedCommand` and carried across clauses).  Returns the flags
 /// and the level the command stream leaves behind.
+/// C `TranslateWord3` with `OPTION_EMPHASIZE_ALLCAPS`: a word of more than one character in
+/// capitals, starting with a letter, is emphasized unless the dictionary marks it `$abbrev`,
+/// it is read as a Roman number, or it is spelled.  Under `S_HYPEN_UNSTRESS` the word after a
+/// hyphen is unstressed instead.
+fn caps_emphasized_words(tokens: &[Token], entries: &[TranslateEntry], blocked: &[bool], hyphen_unstress: bool) -> Vec<bool> {
+    tokens
+        .iter()
+        .zip(entries)
+        .zip(blocked)
+        .enumerate()
+        .map(|(ix, ((t, e), &blocked))| {
+            let Token::Word(w) = t else { return false };
+            let after_hyphen = ix.checked_sub(1).is_some_and(|k| matches!(tokens.get(k), Some(Token::WordJoin)));
+            !blocked
+                && !(hyphen_unstress && after_hyphen)
+                && e.kind == TranslateEntryKind::Word
+                && !e.spelled
+                && e.dict_flags & crate::dictionary::FLAG_ABBREV == 0
+                && w.chars().nth(1).is_some()
+                && w.chars().next().is_some_and(char::is_alphabetic)
+                && w.chars().filter(|c| c.is_alphabetic()).all(char::is_uppercase)
+        })
+        .collect()
+}
+
 fn emphasized_tokens(tokens: &[Token], level: i32) -> (Vec<bool>, i32) {
     let mut level = level;
     let flags = tokens

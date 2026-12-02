@@ -57,6 +57,7 @@ fn apply_langopt(tr: &mut LangSynth, key: &str, rest: &str, tunes: &[Tune]) {
         "intonation" => {
             if let Some(&g) = n.first() {
                 tr.option_tone_flags = g;
+                tr.sets_tone_flags = true;
                 if g & 0xff != 0 {
                     tr.intonation_group = (g & 0xff) as usize;
                 }

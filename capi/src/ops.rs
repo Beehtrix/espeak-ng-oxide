@@ -55,6 +55,7 @@ pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
     match resolve_voice(&spelled, &data) {
         Some(v) => {
             settings.voice = v;
+            settings.voice_changed();
             settings.current = reported_voice(&data, entry.clone(), base, variant, settings.current.as_ref());
             settings.voice_file = entry;
             true
@@ -99,6 +100,7 @@ pub fn select_voice_file(settings: &mut Settings, path: &str) -> bool {
     };
     let want = v.dictionary.clone().unwrap_or_else(|| v.language.clone());
     settings.voice = resolve_dict_stem(&settings.data_dir, &want).unwrap_or(want);
+    settings.voice_changed();
     let selected = VoiceEntry { file: path.to_string(), ..v.clone() };
     settings.current = Some(keep_gender(selected, settings.current.as_ref()));
     settings.voice_file = Some(v);

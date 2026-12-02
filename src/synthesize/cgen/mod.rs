@@ -324,13 +324,16 @@ impl SynthGlobals {
     }
 }
 
-/// C's `SetParameter(espeakINTONATION)`: low byte updates `intonation_group`
-/// when non-zero; the full value becomes `option_tone_flags`.
-fn apply_intonation_param(tr: &mut LangSynth, value: i32) {
-    if value & 0xff != 0 {
-        tr.intonation_group = (value & 0xff) as usize;
+/// C's `SetParameter(espeakINTONATION)` on the voice it was set for, or on one
+/// selected later: that voice keeps its own group, and its `intonation` keyword
+/// overwrites the global `option_tone_flags`.
+fn apply_intonation_param(tr: &mut LangSynth, p: crate::synthesize::IntonationParam) {
+    if let Some(g) = p.group {
+        tr.intonation_group = g;
     }
-    tr.option_tone_flags = value;
+    if !(p.voice_after && tr.sets_tone_flags) {
+        tr.option_tone_flags = p.tone_flags;
+    }
 }
 
 impl<'a> Renderer<'a> {
@@ -482,8 +485,8 @@ impl<'a> Renderer<'a> {
     fn install_voice(&mut self, params: &VoiceParams, (mut tr, voice): (LangSynth, WVoice)) {
         let sets_speed = voice.speed_percent != WVoice::default().speed_percent;
         self.select_table(&params.lang);
-        if let Some(v) = params.intonation_param {
-            apply_intonation_param(&mut tr, v);
+        if !tr.sets_tone_flags {
+            tr.option_tone_flags = self.tr.option_tone_flags;
         }
         self.tr = tr;
         self.voice = voice;
