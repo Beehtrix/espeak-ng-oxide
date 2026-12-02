@@ -6,7 +6,7 @@ description = "Russian language dictionary for eSpeak NG — embedded data for e
 license     = "GPL-3.0-or-later"
 authors     = ["Eugene Hauptmann"]
 repository  = "https://github.com/ZirekHQ/espeak-ng-oxide"
-homepage    = "https://github.com/ZirekHQ/espeak-ng-oxide"
+homepage    = "https://zirekhq.github.io/"
 
 keywords    = ["espeak", "tts", "russian", "dictionary", "data"]
 categories  = ["multimedia::audio", "accessibility"]

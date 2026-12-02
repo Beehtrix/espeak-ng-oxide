@@ -6,7 +6,7 @@ description = "Core eSpeak NG phoneme tables, language definitions, and voice de
 license     = "GPL-3.0-or-later"
 authors     = ["Eugene Hauptmann"]
 repository  = "https://github.com/ZirekHQ/espeak-ng-oxide"
-homepage    = "https://github.com/ZirekHQ/espeak-ng-oxide"
+homepage    = "https://zirekhq.github.io/"
 
 keywords    = ["espeak", "tts", "speech", "phoneme", "data"]
 categories  = ["multimedia::audio", "accessibility"]
