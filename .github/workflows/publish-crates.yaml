@@ -1,0 +1,53 @@
+name: Publish crates (chunk)
+
+# One time-boxed run of scripts/publish.sh. release.yaml chains several of these because the first
+# release publishes every crate name at crates.io's new-crate rate and a job is capped at 6h (#75).
+# publish.sh skips crates already on the index, so each chunk resumes where the last stopped, and a
+# chunk that finds nothing left to publish exits without publishing.
+on:
+  workflow_call:
+    inputs:
+      final:
+        description: "Last chunk: running out of time is a failure instead of a hand-off"
+        required: false
+        type: boolean
+        default: false
+      resumed:
+        description: "Follows an earlier chunk: pace from an empty rate-limit bucket"
+        required: false
+        type: boolean
+        default: false
+    secrets:
+      CARGO_REGISTRY_TOKEN:
+        required: false
+
+permissions: {}
+
+jobs:
+  publish:
+    name: publish chunk
+    runs-on: ubuntu-latest
+    # 5h30m of publishing plus checkout, toolchain and the last crate's index wait.
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - name: Publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          FINAL: ${{ inputs.final }}
+          RESUMED: ${{ inputs.resumed }}
+        run: |
+          set -uo pipefail
+          args=(publish --yes --max-runtime 19800)
+          if [ "$RESUMED" = true ]; then args+=(--assume-drained); fi
+          if bash scripts/publish.sh "${args[@]}"; then rc=0; else rc=$?; fi
+          if [ "$rc" -eq 75 ] && [ "$FINAL" != true ]; then
+            echo "::notice::Ran out of time with crates left; the next chunk continues"
+            exit 0
+          fi
+          exit "$rc"

@@ -10,7 +10,7 @@ All crates share `[workspace.package].version` in the root `Cargo.toml`. Only `s
 
 == crates.io rate limits
 
-crates.io meters new crates at a burst of 10 and then 1 per 10 minutes. `scripts/publish.sh` paces itself, skips versions already published, and prints the resume command when a run stops. The first release creates 126 new crates, which takes more than the job timeout; see issue #75.
+crates.io meters new crates at a burst of 10 and then 1 per 10 minutes. `scripts/publish.sh` paces itself, skips versions already published, and prints the resume command when a run stops. The first release creates 126 new crates, which takes about 19 hours, more than one job allows. `release.yaml` therefore chains five `publish-crates.yaml` chunks of 5h30m; `--max-runtime SECS` ends a chunk cleanly (exit 75) and the next chunk resumes. The last chunk fails if crates remain.
 
 [source,bash]
 ----

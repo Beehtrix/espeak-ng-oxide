@@ -61,6 +61,13 @@ A failed crate stops the run and prints the exact resume command:
 ./scripts/publish.sh publish --from espeak-ng-oxide-data-dict-fr
 ```
 
+`--max-runtime SECS` stops cleanly before a publish would overrun the budget and
+exits 75. `release.yaml` chains five `publish-crates.yaml` chunks of 5h30m each,
+so the first release (about 19h for 126 new names) fits GitHub's 6h job cap.
+Each chunk resumes where the last stopped; the last chunk fails if crates remain.
+If a release run is cancelled part-way, re-run the failed jobs. To lift the limit
+instead, ask help@crates.io for a new-crate rate increase.
+
 Progress is appended to `target/publish-state.tsv` and the full cargo output to
 `target/publish-logs/<timestamp>.log`.
 

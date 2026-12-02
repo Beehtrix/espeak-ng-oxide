@@ -140,35 +140,81 @@ jobs:
           path: out/*
           if-no-files-found: error
 
-  # Irreversible. Waits for every check.
-  crates:
-    name: crates.io
+  # Irreversible. Waits for every check. The first release publishes every crate name at crates.io's
+  # new-crate rate, longer than one job allows, so it runs as chained time-boxed chunks (#75);
+  # publish.sh skips what an earlier chunk already published. Releases that add no new crate names
+  # finish inside the first chunk.
+  crates-1:
+    name: crates.io (1/5)
     needs: [tag-and-release, crates-check, capi]
     if: >-
       !cancelled() && inputs.dry_run != true &&
       needs.crates-check.result == 'success' && needs.capi.result == 'success'
-    runs-on: ubuntu-latest
-    # publish.sh paces itself to crates.io's rate limits. The first release of ~126 new names needs
-    # ~19 hours and exceeds this cap (#75); later releases of existing names are quick.
-    timeout-minutes: 360
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - name: Publish
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: bash scripts/publish.sh publish --yes
+    uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  crates-2:
+    name: crates.io (2/5)
+    needs: [tag-and-release, crates-check, capi, crates-1]
+    if: >-
+      !cancelled() && inputs.dry_run != true && needs.crates-1.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
+    with:
+      resumed: true
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  crates-3:
+    name: crates.io (3/5)
+    needs: [tag-and-release, crates-check, capi, crates-2]
+    if: >-
+      !cancelled() && inputs.dry_run != true && needs.crates-2.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
+    with:
+      resumed: true
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  crates-4:
+    name: crates.io (4/5)
+    needs: [tag-and-release, crates-check, capi, crates-3]
+    if: >-
+      !cancelled() && inputs.dry_run != true && needs.crates-3.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
+    with:
+      resumed: true
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+
+  crates-5:
+    name: crates.io (5/5)
+    needs: [tag-and-release, crates-check, capi, crates-4]
+    if: >-
+      !cancelled() && inputs.dry_run != true && needs.crates-4.result == 'success'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
+    with:
+      resumed: true
+      final: true
+    secrets:
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   github-release:
     name: GitHub Release
-    needs: [tag-and-release, crates, capi]
+    needs: [tag-and-release, crates-5, capi]
     if: >-
       !cancelled() && inputs.dry_run != true &&
-      needs.crates.result == 'success' && needs.capi.result == 'success'
+      needs.crates-5.result == 'success' && needs.capi.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

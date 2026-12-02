@@ -57,6 +57,9 @@ NO_VERIFY=0
 SKIP_DATA_CHECK=0
 SKIP_TESTS=1
 NO_MAIN=0
+MAX_RUNTIME=0                   # seconds; 0 = no budget
+DEADLINE=0
+RC_DEFERRED=75                  # EX_TEMPFAIL: ran out of --max-runtime, re-run to continue
 
 STATE_FILE="${STATE_FILE:-$ROOT/target/publish-state.tsv}"
 LOG_FILE=""
@@ -77,6 +80,8 @@ Selection:
   --from NAME        start at NAME in the publish order (resume by hand)
   --limit N          stop after N publishes this run
   --no-main          do not publish the espeak-ng-oxide crate itself
+  --max-runtime SECS stop cleanly before a publish would overrun SECS; exit 75
+                     so the caller re-runs (already-published crates are skipped)
 
 Behaviour:
   -y, --yes          do not prompt for confirmation
@@ -100,6 +105,7 @@ while [ $# -gt 0 ]; do
         --from)            FROM="$2"; shift ;;
         --limit)           LIMIT="$2"; shift ;;
         --no-main)         NO_MAIN=1 ;;
+        --max-runtime)     MAX_RUNTIME="$2"; shift ;;
         -y|--yes)          ASSUME_YES=1 ;;
         --allow-dirty)     ALLOW_DIRTY=1 ;;
         --no-verify)       NO_VERIFY=1 ;;
@@ -135,6 +141,7 @@ err()  { log "${RED}err${R}  $*"; }
 die()  { err "$*"; exit 1; }
 
 now() { date +%s; }
+RUN_START=$(now)
 
 hms() {
     local s=$1
@@ -274,9 +281,31 @@ limiter_init() {
         TAT_NEW=$((t - NEW_BURST * NEW_RATE))
         TAT_EXISTING=$((t - EXISTING_BURST * EXISTING_RATE))
     else
-        TAT_NEW=$t
-        TAT_EXISTING=$t
+        TAT_NEW=$((t + NEW_BURST * NEW_RATE))
+        TAT_EXISTING=$((t + EXISTING_BURST * EXISTING_RATE))
     fi
+}
+
+# next_slot new|existing - epoch at which the bucket allows one more publish.
+next_slot() {
+    local kind=$1 tat rate burst t earliest
+    if [[ "$kind" == new ]]; then
+        tat=$TAT_NEW; rate=$NEW_RATE; burst=$NEW_BURST
+    else
+        tat=$TAT_EXISTING; rate=$EXISTING_RATE; burst=$EXISTING_BURST
+    fi
+    t=$(now)
+    [[ "$tat" -lt "$t" ]] && tat=$t
+    earliest=$((tat - (burst - 1) * rate))
+    [[ "$earliest" -lt "$t" ]] && earliest=$t
+    printf '%s' "$earliest"
+}
+
+# out_of_time EPOCH - true when starting a publish at EPOCH would overrun
+# --max-runtime. Always false without a runtime budget.
+out_of_time() {
+    local epoch=$1
+    [[ "$DEADLINE" -gt 0 && $((epoch + EST_PUBLISH_SECS)) -gt "$DEADLINE" ]]
 }
 
 # throttle new|existing - block until the bucket allows one more publish.
@@ -309,7 +338,8 @@ import sys
 path, nb, nr, eb, er, est, full = sys.argv[1:8]
 nb, nr, eb, er, est, full = int(nb), int(nr), int(eb), int(er), int(est), int(full)
 clock = 0
-tat = {"new": -nb * nr if full else 0, "existing": -eb * er if full else 0}
+sign = -1 if full else 1
+tat = {"new": sign * nb * nr, "existing": sign * eb * er}
 cfg = {"new": (nb, nr), "existing": (eb, er)}
 for line in open(path):
     parts = line.split("\t")
@@ -459,6 +489,7 @@ publish_one() {
     [ -n "${CARGO_PUBLISH_EXTRA:-}" ] && cmd+=($CARGO_PUBLISH_EXTRA)
 
     while [ "$attempt" -le "$MAX_RETRIES" ]; do
+        out_of_time "$(next_slot "$kind")" && return "$RC_DEFERRED"
         throttle "$kind"
         [ "$attempt" -gt 1 ] && info "retry $attempt/$MAX_RETRIES"
         log "  \$ ${cmd[*]}"
@@ -488,10 +519,12 @@ publish_one() {
                     die "rate limited for $(hms "$wait"), over the --max-wait cap of $(hms "$MAX_WAIT")"
                 fi
                 warn "rate limited; crates.io says retry at $(date -u -r "$target" +%H:%M:%SZ 2>/dev/null || echo "$target")"
+                out_of_time "$((target + 5))" && return "$RC_DEFERRED"
                 sleep_until "$((target + 5))" "server-imposed cooldown"
             else
                 local wait=$((attempt * attempt * 60))
                 warn "rate limited with no parseable timestamp; backing off $(hms "$wait")"
+                out_of_time "$(( $(now) + wait ))" && return "$RC_DEFERRED"
                 sleep_until "$(( $(now) + wait ))" "backoff"
             fi
             # A 429 means nothing was consumed, so do not let the local
@@ -515,6 +548,7 @@ publish_one() {
             local wait=$((attempt * 30))
             warn "transient registry failure; retrying in $(hms "$wait")"
             printf '%s\n' "$out" | grep -iE '50[0234]|error' | head -3 >&2
+            out_of_time "$(( $(now) + wait ))" && return "$RC_DEFERRED"
             sleep_until "$(( $(now) + wait ))" "waiting out a registry error"
             # Nothing was consumed, so do not let the limiter charge for it.
             if [ "$kind" = new ]; then TAT_NEW=$((TAT_NEW - NEW_RATE))
@@ -675,8 +709,10 @@ log ""
 log "${B}Publishing${R}  ${DIM}log: $LOG_FILE${R}"
 limiter_init
 START=$(now)
+[[ "$MAX_RUNTIME" -gt 0 ]] && DEADLINE=$((RUN_START + MAX_RUNTIME))
 done_count=0
 fail_count=0
+deferred=0
 
 while IFS=$'\t' read -r name version kind; do
     if [ "$LIMIT" -gt 0 ] && [ "$done_count" -ge "$LIMIT" ]; then
@@ -687,7 +723,12 @@ while IFS=$'\t' read -r name version kind; do
     log ""
     log "${B}[$((done_count + fail_count + 1))/$PENDING_COUNT] $name $version${R} ${DIM}($kind)${R}"
 
-    if publish_one "$name" "$version" "$kind"; then
+    if publish_one "$name" "$version" "$kind"; then rc=0; else rc=$?; fi
+    if [[ "$rc" -eq "$RC_DEFERRED" ]]; then
+        deferred=1
+        warn "--max-runtime $(hms "$MAX_RUNTIME") reached before $name; re-run to continue"
+        break
+    elif [[ "$rc" -eq 0 ]]; then
         done_count=$((done_count + 1))
         if wait_for_index "$name" "$version"; then
             ok "$name $version live on the index"
@@ -714,3 +755,4 @@ log "  failed:    $fail_count"
 log "  elapsed:   $(hms "$ELAPSED")"
 log "  state log: $STATE_FILE"
 [ "$fail_count" -eq 0 ] || exit 1
+[[ "$deferred" -eq 0 ]] || exit "$RC_DEFERRED"
