@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -116,8 +117,6 @@ def extract_retry_after_timestamp(output: str) -> int | None:
     Format: "Please try again after Thu, 12 Mar 2026 06:59:09 GMT"
     Returns: seconds to wait until that time, or None if not found.
     """
-    import re
-    
     # Look for the "Please try again after <timestamp>" pattern
     match = re.search(
         r"Please try again after\s+([A-Za-z]{3},?\s+\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}:\d{2}\s+GMT)",
@@ -137,7 +136,7 @@ def extract_retry_after_timestamp(output: str) -> int | None:
         wait_seconds = int((retry_time - now).total_seconds())
         # Add a small buffer (5 seconds) to ensure the limit has actually reset
         return max(wait_seconds + 5, 0)
-    except Exception:
+    except ValueError:
         return None
 
 
