@@ -25,6 +25,9 @@ Run the gates CI runs:
     cargo test --locked --release -p espeak-ng-oxide-capi
     GH_TOKEN="$(gh auth token)" zizmor .    # after workflow changes; no token skips the online audits
 
+CI tests macOS only nightly (`macos-nightly.yml`, #92). If you change file paths, the CLI or `capi`,
+run that workflow on your branch: `gh workflow run macos-nightly.yml --ref <branch>`.
+
 Behaviour changes also run the golden ratchets (`tests/golden/README.md`):
 
     python3 -I tests/golden/check.py

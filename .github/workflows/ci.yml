@@ -58,7 +58,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-26]
+        # macOS runs nightly in macos-nightly.yml until #92 is resolved.
+        os: [windows-latest]
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     steps:
