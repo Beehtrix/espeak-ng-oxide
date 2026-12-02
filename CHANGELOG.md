@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `--max-runtime` holds back a verify build and the index wait (`VERIFY_MARGIN_SECS`, `INDEX_TIMEOUT`) before it starts a publish. A release chunk reports `remaining`, and `release.yaml` skips the chunks after the one that finished; `tests/publish/budget.sh` runs in CI against stub `cargo` and `curl`.
 - The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
 - macOS tests run in the nightly `macOS nightly` workflow instead of on every push and pull request, because hosted macOS runners often never pick up the job (#92).
 

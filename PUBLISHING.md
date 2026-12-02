@@ -64,7 +64,10 @@ A failed crate stops the run and prints the exact resume command:
 `--max-runtime SECS` stops cleanly before a publish would overrun the budget and
 exits 75. `release.yaml` chains five `publish-crates.yaml` chunks of 5h30m each,
 so the first release (about 19h for 126 new names) fits GitHub's 6h job cap.
-Each chunk resumes where the last stopped; the last chunk fails if crates remain.
+The budget also holds back a cold verify build (`VERIFY_MARGIN_SECS`, 600) and the
+index wait (`INDEX_TIMEOUT`, 300), so a chunk stops about 15 minutes early.
+Each chunk resumes where the last stopped and reports `remaining`; the next chunk
+is skipped when none is left. The last chunk fails if crates remain.
 If a release run is cancelled part-way, re-run the failed jobs. To lift the limit
 instead, ask help@crates.io for a new-crate rate increase.
 

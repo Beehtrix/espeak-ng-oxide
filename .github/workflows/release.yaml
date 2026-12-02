@@ -146,8 +146,8 @@ jobs:
 
   # Irreversible. Waits for every check. The first release publishes every crate name at crates.io's
   # new-crate rate, longer than one job allows, so it runs as chained time-boxed chunks (#75);
-  # publish.sh skips what an earlier chunk already published. Releases that add no new crate names
-  # finish inside the first chunk.
+  # publish.sh skips what an earlier chunk already published. A chunk runs only while the one before it
+  # reported `remaining`, so releases that add no new crate names finish inside the first chunk.
   crates-1:
     name: crates.io (1/5)
     needs: [tag-and-release, crates-check, capi]
@@ -164,7 +164,8 @@ jobs:
     name: crates.io (2/5)
     needs: [tag-and-release, crates-check, capi, crates-1]
     if: >-
-      !cancelled() && inputs.dry_run != true && needs.crates-1.result == 'success'
+      !cancelled() && inputs.dry_run != true &&
+      needs.crates-1.result == 'success' && needs.crates-1.outputs.remaining == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
@@ -177,7 +178,8 @@ jobs:
     name: crates.io (3/5)
     needs: [tag-and-release, crates-check, capi, crates-2]
     if: >-
-      !cancelled() && inputs.dry_run != true && needs.crates-2.result == 'success'
+      !cancelled() && inputs.dry_run != true &&
+      needs.crates-2.result == 'success' && needs.crates-2.outputs.remaining == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
@@ -190,7 +192,8 @@ jobs:
     name: crates.io (4/5)
     needs: [tag-and-release, crates-check, capi, crates-3]
     if: >-
-      !cancelled() && inputs.dry_run != true && needs.crates-3.result == 'success'
+      !cancelled() && inputs.dry_run != true &&
+      needs.crates-3.result == 'success' && needs.crates-3.outputs.remaining == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
@@ -203,7 +206,8 @@ jobs:
     name: crates.io (5/5)
     needs: [tag-and-release, crates-check, capi, crates-4]
     if: >-
-      !cancelled() && inputs.dry_run != true && needs.crates-4.result == 'success'
+      !cancelled() && inputs.dry_run != true &&
+      needs.crates-4.result == 'success' && needs.crates-4.outputs.remaining == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
@@ -215,10 +219,14 @@ jobs:
 
   github-release:
     name: GitHub Release
-    needs: [tag-and-release, crates-5, capi]
+    needs: [tag-and-release, crates-1, crates-2, crates-3, crates-4, crates-5, capi]
     if: >-
-      !cancelled() && inputs.dry_run != true &&
-      needs.crates-5.result == 'success' && needs.capi.result == 'success'
+      !cancelled() && inputs.dry_run != true && needs.capi.result == 'success' &&
+      needs.crates-1.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.crates-2.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.crates-3.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.crates-4.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.crates-5.result)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
