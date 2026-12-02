@@ -485,7 +485,8 @@ pub unsafe extern "C" fn espeak_ng_SetPunctuationList(punctlist: *const WChar) -
 }
 
 /// # Safety
-/// `_stream` is not used.
+/// `stream` is null or a `FILE *` open for writing that stays open while it is set as the trace
+/// stream; trace lines go to stderr when it is null.
 #[no_mangle]
 pub unsafe extern "C" fn espeak_SetPhonemeTrace(phonememode: c_int, stream: *mut CFile) {
     guard((), || {
