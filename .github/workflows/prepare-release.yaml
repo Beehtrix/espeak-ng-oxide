@@ -34,7 +34,9 @@ jobs:
           # A PR opened with GITHUB_TOKEN triggers no pull_request workflows, so the release PR
           # would get no CI. RELEASE_PR_TOKEN (a PAT or App token) is optional.
           token: ${{ secrets.RELEASE_PR_TOKEN || secrets.GITHUB_TOKEN }}
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
 
       - name: Compute next version
         id: next
