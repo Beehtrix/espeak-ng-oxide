@@ -108,6 +108,33 @@ include = [
 """
 
 
+def readme_md(crate_name: str, dict_name: str, lang: str) -> str:
+    package = crate_name.replace("espeak-ng-", "espeak-ng-oxide-", 1)
+    return f"""# {package}
+
+The compiled eSpeak NG dictionary `{dict_name}` for the language code `{lang}`, embedded at compile time.
+It is a data crate of [espeak-ng-oxide](https://github.com/ZirekHQ/espeak-ng-oxide), a pure Rust port of eSpeak NG.
+
+## Usage
+
+Most users enable it through the main crate:
+
+```sh
+cargo add espeak-ng-oxide --features bundled-data-{lang}
+```
+
+To write the dictionary to disk yourself:
+
+```rust,no_run
+{package.replace('-', '_')}::install(std::path::Path::new("/tmp/espeak-data")).unwrap();
+```
+
+The data comes from upstream eSpeak NG. Documentation: <https://zirekhq.github.io/espeak-ng-oxide/>.
+
+License: GPL-3.0-or-later.
+"""
+
+
 def lib_rs(crate_name: str, dict_name: str) -> str:
     return f"""//! eSpeak NG dictionary data for `{dict_name}`, embedded at compile time.
 //!
@@ -321,6 +348,7 @@ def main() -> None:
 
         files = {
             crate_dir / "Cargo.toml": cargo_toml(crate_name, dict_path.name, lang),
+            crate_dir / "README.md": readme_md(crate_name, dict_path.name, lang),
             crate_dir / "build.rs": BUILD_RS,
             src_dir / "lib.rs": lib_rs(crate_name, dict_path.name),
         }

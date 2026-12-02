@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every data crate ships a `README.md`, so its crates.io page has content. `scripts/generate_dict_crates.py` writes them for the generated crates.
 - Documentation site at <https://zirekhq.github.io>, built from `docs/` (Antora component `espeak-ng-oxide`). The `Notify docs site` workflow rebuilds it on `docs/**` changes and on release; `espeak-ng-oxide` logo.
 
 ### Changed
