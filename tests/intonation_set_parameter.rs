@@ -184,3 +184,42 @@ fn voice_in_the_text_leaves_its_intonation_flags_for_the_next_call() {
         assert_eq!(last_of_calls(ops, &[tag, CAPS]), *want, "{tag:?}");
     }
 }
+
+/// The flags a call's `<voice>` left stay when a voice without an `intonation` keyword is
+/// selected next (`en`), and reach the next input of one stream.  Counts from espeak-ng `f0fb11a8`.
+#[test]
+fn markup_voice_flags_survive_a_keyword_free_voice_and_the_next_streamed_input() {
+    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
+        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
+        return;
+    }
+    let pl = "<voice xml:lang=\"pl\">tak</voice>";
+    let engine = || {
+        let mut e = EspeakNg::new("en").expect("create the en engine");
+        e.set_rand_seed(1);
+        e.set_no_final_pause(true);
+        e.set_parameter(Parameter::Intonation, 0x100);
+        e.globals()
+            .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
+        e
+    };
+
+    // `Intonation(256)`, the `pl` markup, `set_voice("en")`, then capitals.
+    let mut e = engine();
+    e.set_markup(true);
+    e.synth(pl).expect("synthesis");
+    e.set_voice("en");
+    e.set_markup(false);
+    assert_eq!(e.synth(CAPS).expect("synthesis").0.len(), 55480);
+
+    // The same two inputs as one stream: 6931 + 55480, as two separate calls give.
+    let mut e = engine();
+    e.set_markup(true);
+    let mut n = 0;
+    e.synth_streaming_texts(&[pl, CAPS], |chunk, _| {
+        n += chunk.len();
+        false
+    })
+    .expect("synthesis");
+    assert_eq!(n, 6931 + 55480);
+}

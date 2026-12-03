@@ -57,8 +57,7 @@ pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
             settings.voice = v;
             settings.current = reported_voice(&data, entry.clone(), base, variant, settings.current.as_ref());
             settings.voice_file = entry;
-            settings.voice_changed();
-            true
+            settings.voice_changed()
         }
         None => false,
     }
@@ -103,8 +102,7 @@ pub fn select_voice_file(settings: &mut Settings, path: &str) -> bool {
     let selected = VoiceEntry { file: path.to_string(), ..v.clone() };
     settings.current = Some(keep_gender(selected, settings.current.as_ref()));
     settings.voice_file = Some(v);
-    settings.voice_changed();
-    true
+    settings.voice_changed()
 }
 
 /// `espeak_ListVoices`: all voices, or those compatible with `language`.
@@ -162,6 +160,8 @@ pub struct MarkupReport {
     pub uri_calls: Vec<UriCall>,
     /// `option_tone_flags` after the voices the markup selected, when one had an `intonation`.
     pub tone_flags: Option<i32>,
+    /// `tone_flags` once the reader had read each clause.
+    pub clause_tone_flags: Vec<Option<i32>>,
 }
 
 pub struct Rendered {
@@ -277,7 +277,12 @@ fn render_clauses(job: &Job, engine: &EspeakNg, trace: Option<i32>, log: &UriLog
     let size = buffer_samples(job.buflength_ms, engine.sample_rate());
     let events: Vec<Ev> = done.events.iter().map(Ev::from).collect();
     let clauses = blocks_from(done.skipped_clauses, &done.chunks, &events, size);
-    let markup = MarkupReport { uri_calls: uri_calls(log, &done.uri_clauses), lines: done.phoneme_lines, tone_flags: done.tone_flags };
+    let markup = MarkupReport {
+        uri_calls: uri_calls(log, &done.uri_clauses),
+        lines: done.phoneme_lines,
+        tone_flags: done.tone_flags,
+        clause_tone_flags: done.clause_tone_flags,
+    };
     Ok(Rendered { clauses, markup: Some(markup) })
 }
 
@@ -285,6 +290,14 @@ fn render_clauses(job: &Job, engine: &EspeakNg, trace: Option<i32>, log: &UriLog
 /// starts from them.
 pub fn keep_tone_flags(settings: &mut Settings, rendered: &Rendered) {
     if let Some(flags) = rendered.markup.as_ref().and_then(|m| m.tone_flags) {
+        settings.set_tone_flags(flags);
+    }
+}
+
+/// A call the synth callback stopped in clause `clause` read the markup only that far, so only
+/// the voices selected up to that clause leave their `option_tone_flags` for the next call.
+pub fn keep_tone_flags_through(settings: &mut Settings, rendered: &Rendered, clause: usize) {
+    if let Some(flags) = rendered.markup.as_ref().and_then(|m| m.clause_tone_flags.get(clause).copied().flatten()) {
         settings.set_tone_flags(flags);
     }
 }

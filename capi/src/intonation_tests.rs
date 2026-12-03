@@ -7,11 +7,15 @@ use std::ffi::{c_uint, c_void, CString};
 
 use espeak_ng::synthesize::cgen::SynthGlobals;
 
+use std::ffi::c_int;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::api::{
-    espeak_GetParameter, espeak_SetParameter, espeak_SetVoiceByName, espeak_Synth, espeak_Terminate,
+    espeak_GetParameter, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName, espeak_Synth,
+    espeak_Terminate,
 };
-use crate::panic_tests::{data_parent, initialize, SAMPLES, TURN};
-use crate::types::{CHARS_UTF8, EE_OK, SSML};
+use crate::panic_tests::{collect, data_parent, initialize, SAMPLES, TURN};
+use crate::types::{EspeakEvent, CHARS_UTF8, EE_OK, SSML};
 
 const PARAM_INTONATION: i32 = 9;
 const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
@@ -22,6 +26,8 @@ fn synth(text: &str, flags: c_uint) -> usize {
     let text = CString::new(text).expect("text without NUL");
     let bytes = text.as_bytes_with_nul();
     let mut uid: c_uint = 0;
+    // SAFETY: `bytes` is NUL-terminated and outlives the call, `uid` is a valid out pointer, and
+    // a null user data pointer is allowed.
     let status = unsafe {
         espeak_Synth(bytes.as_ptr().cast::<c_void>(), bytes.len(), 0, 1, 0, CHARS_UTF8 | flags, &mut uid, std::ptr::null_mut())
     };
@@ -34,6 +40,7 @@ fn synth(text: &str, flags: c_uint) -> usize {
 fn calls(value: Option<i32>, texts: &[(&str, c_uint)]) -> (Vec<usize>, i32) {
     let parent = data_parent().expect("espeak-ng-data");
     assert!(initialize(&parent) > 0);
+    // SAFETY: the name is a NUL-terminated literal.
     assert_eq!(unsafe { espeak_SetVoiceByName(c"en".as_ptr()) }, EE_OK);
     if let Some(value) = value {
         assert_eq!(espeak_SetParameter(PARAM_INTONATION, value, 0), EE_OK);
@@ -65,4 +72,41 @@ fn the_intonation_keyword_of_a_voice_in_the_text_outlives_the_call_like_c() {
     let robosoft = "<voice name=\"en+robosoft2\">tak</voice>";
     let (counts, _) = calls(None, &[(robosoft, SSML), (CAPS, 0)]);
     assert_eq!(counts, [7202, 55480]);
+}
+
+/// Callbacks [`stop_at`] lets through before it returns 1 (stop) on the next one.
+static LET_THROUGH: AtomicUsize = AtomicUsize::new(0);
+
+/// A synth callback that stops the call at callback `LET_THROUGH + 1`.
+///
+/// # Safety
+/// As [`collect`]: `wav` is null or points to `count` samples.
+unsafe extern "C" fn stop_at(wav: *mut i16, count: c_int, events: *mut EspeakEvent) -> c_int {
+    if LET_THROUGH.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_err() {
+        return 1;
+    }
+    // SAFETY: the library passes its own buffer of `count` samples and its event list.
+    unsafe { collect(wav, count, events) }
+}
+
+/// A call the synth callback stops keeps the `intonation` keyword of the voices read before the
+/// stop: `pl` (`intonation 2`, no 0x100) is read in the first clause, the call is stopped at its
+/// 8th callback, and the next call speaks capitals without emphasis, as C does.
+#[test]
+fn a_stopped_call_keeps_the_intonation_of_the_voices_read_before_the_stop_like_c() {
+    let Some(parent) = data_parent() else {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    };
+    let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(initialize(&parent) > 0);
+    assert_eq!(espeak_SetParameter(PARAM_INTONATION, 0x100, 0), EE_OK);
+    crate::settings::process_globals().restore(&SynthGlobals::default());
+    LET_THROUGH.store(7, Ordering::SeqCst);
+    espeak_SetSynthCallback(Some(stop_at));
+    synth("<voice xml:lang=\"pl\">tak</voice> Hello there. Goodbye now.", SSML);
+    espeak_SetSynthCallback(Some(collect));
+    let after = synth(CAPS, 0);
+    espeak_Terminate();
+    assert_eq!(after, 55480);
 }

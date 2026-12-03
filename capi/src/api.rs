@@ -226,6 +226,7 @@ fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_i
                 let total: usize = rendered.clauses.get(clause).map_or(0, |b| b.iter().map(|x| x.samples.len()).sum());
                 globals.restore(&pre_call);
                 ops::settle_after_stop(&job, &known, clause, (samples < total).then_some(samples));
+                with_state(|s| ops::keep_tone_flags_through(&mut s.settings, &rendered, clause));
                 return ENS_OK;
             }
             Flow::Restart(k) => from = k,

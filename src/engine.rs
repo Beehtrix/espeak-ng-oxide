@@ -541,10 +541,13 @@ impl EspeakNg {
 
     /// C's `DoVoiceChange`: queue the voice for the wave generator, and give it a new
     /// translator, which keeps no intonation group set for the previous voice. Loading the
-    /// voice's files overwrites `option_tone_flags` when they have an `intonation` keyword.
+    /// voice's files overwrites `option_tone_flags` when they have an `intonation` keyword; the
+    /// flags a call's markup voices left stay when they have none.
     fn voice_selected(&mut self) {
         self.globals.mark_voice_changed();
-        self.globals.take_tone_flags();
+        if let Some(flags) = self.globals.take_tone_flags() {
+            self.tone_flags = flags;
+        }
         self.intonation_group = None;
         self.load_tone_flags();
     }
@@ -970,7 +973,7 @@ impl EspeakNg {
         S: AsRef<str>,
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
-        let translator = self.make_translator()?;
+        let mut translator = self.make_translator()?;
         let phdata = self.load_selected_phdata()?;
         let settings = self.ssml_settings();
         let table = std::cell::RefCell::new(self.soundicons.clone());
@@ -993,6 +996,12 @@ impl EspeakNg {
             let mut codes = doc.clause_codes();
             renumber_marks(&mut codes, |v| doc.mark_name(v).unwrap_or_default().to_string(), &mut names);
             clauses.extend(codes);
+            // The flags a `<voice>` of this input loaded reach the capitals emphasis of the next,
+            // as they do from one call to the next.
+            if let Some(f) = doc.tone_flags {
+                drop(doc);
+                translator.options.emphasize_allcaps = f & 0x100 != 0;
+            }
         }
         let icons: Vec<Vec<i16>> = (0..table.borrow().len()).map(|ix| table.borrow().samples(ix).to_vec()).collect();
         let head = self.pending_rate_event(rate);
@@ -1085,6 +1094,7 @@ impl EspeakNg {
             uri_clauses: parts.uri_clauses,
             skipped_clauses: parts.skipped,
             tone_flags: parts.tone_flags,
+            clause_tone_flags: parts.clause_tone_flags,
         })
     }
 
@@ -1159,7 +1169,13 @@ impl EspeakNg {
             .filter_map(|id| self.voice_params_for_id(id).map(|p| (id.to_string(), p)))
             .collect();
         let (pcm, raw) = synth.synthesize_clauses_chunked(&doc.clause_codes(), &phdata, &voices, &icons)?;
-        self.keep_markup_tone_flags(doc.tone_flags);
+        // A call stopped in a clause read the markup only that far.
+        let kept = match stop {
+            Some((clause, _)) => doc.tone_flags_through(clause),
+            None => doc.tone_flags,
+        };
+        self.keep_markup_tone_flags(kept);
+        let clause_tone_flags = (0..doc.clauses.len()).map(|k| doc.tone_flags_through(k)).collect();
         let named = raw.into_iter().map(|e| {
             use crate::synthesize::cgen::MarkerKind;
             let name = matches!(e.marker.kind, MarkerKind::Mark | MarkerKind::Play)
@@ -1171,7 +1187,15 @@ impl EspeakNg {
             Some(t) => doc.mnemonic_lines(t.separator, t.tie)?,
             None => Vec::new(),
         };
-        Ok(MarkupParts { chunks: pcm, named: named.collect(), lines, uri_clauses: doc.uri_clauses.clone(), skipped, tone_flags: doc.tone_flags })
+        Ok(MarkupParts {
+            chunks: pcm,
+            named: named.collect(),
+            lines,
+            uri_clauses: doc.uri_clauses.clone(),
+            skipped,
+            tone_flags: doc.tone_flags,
+            clause_tone_flags,
+        })
     }
 
     /// Synthesize a plain (icon-free) text run through the normal pipeline.
@@ -1864,6 +1888,9 @@ pub struct MarkupSynthesis {
     /// C's `option_tone_flags` after the voices the markup selected loaded, when one of their
     /// files has an `intonation` keyword; it outlives the call.
     pub tone_flags: Option<i32>,
+    /// `tone_flags` once the reader had read each clause: what a call the synth callback stops
+    /// in that clause leaves.
+    pub clause_tone_flags: Vec<Option<i32>>,
 }
 
 struct MarkupParts {
@@ -1873,6 +1900,7 @@ struct MarkupParts {
     uri_clauses: Vec<usize>,
     skipped: usize,
     tone_flags: Option<i32>,
+    clause_tone_flags: Vec<Option<i32>>,
 }
 
 const WHOLE_MARKUP: Reading<'static> = Reading { ssml: true, start: None };

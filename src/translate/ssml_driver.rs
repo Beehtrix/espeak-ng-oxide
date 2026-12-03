@@ -213,9 +213,18 @@ pub struct SsmlDocument<'a> {
     skipped: usize,
     /// The last `intonation` keyword of the voices the text selected, C's `option_tone_flags`.
     pub tone_flags: Option<i32>,
+    /// `tone_flags` once the reader had read each clause.
+    clause_tone_flags: Vec<Option<i32>>,
 }
 
 impl SsmlDocument<'_> {
+    /// C's `option_tone_flags` once the reader has read clause `clause`: the last `intonation`
+    /// keyword of the voices selected up to and including it.  A call the synth callback stops
+    /// in that clause leaves this, not [`tone_flags`](Self::tone_flags).
+    pub fn tone_flags_through(&self, clause: usize) -> Option<i32> {
+        self.clause_tone_flags.get(clause).copied().unwrap_or(self.tone_flags)
+    }
+
     /// How many leading clauses come before the start position and are not spoken.
     pub fn skipped_clauses(&self) -> usize {
         self.skipped
@@ -468,6 +477,7 @@ impl<'a> SsmlDocument<'a> {
             uri_clauses: Vec::new(),
             skipped: 0,
             tone_flags: None,
+            clause_tone_flags: Vec::new(),
         }
     }
 
@@ -494,6 +504,7 @@ impl<'a> SsmlDocument<'a> {
                 }
             }
             self.clauses.push(translated);
+            self.clause_tone_flags.push(self.tone_flags);
         }
         self.names = reader.tags_mut().state.names.clone();
         self.uri_clauses = std::mem::take(&mut reader.tags_mut().state.uri_clauses);

@@ -104,12 +104,16 @@ impl Settings {
 
     /// A voice (`voice` and `voice_file` already name it) was selected: C's new translator drops
     /// the intonation group, and an `intonation` keyword in the voice's files overwrites
-    /// `option_tone_flags`.
-    pub fn voice_changed(&mut self) {
-        let keyword = EspeakNg::with_data_dir(&self.voice, &self.data_dir).ok().and_then(|mut engine| {
-            engine.set_voice_file(self.voice_file.clone());
-            engine.voice_tone_flags()
-        });
+    /// `option_tone_flags`.  False when the data directory is gone, so the voice's files cannot
+    /// be read; C's voice selection fails then too.
+    pub fn voice_changed(&mut self) -> bool {
+        let keyword = match EspeakNg::with_data_dir(&self.voice, &self.data_dir) {
+            Ok(mut engine) => {
+                engine.set_voice_file(self.voice_file.clone());
+                engine.voice_tone_flags()
+            }
+            Err(_) => return false,
+        };
         match (&mut self.intonation, keyword) {
             (Some(i), keyword) => {
                 i.group = None;
@@ -120,6 +124,7 @@ impl Settings {
             (None, Some(tone_flags)) => self.intonation = Some(Intonation { group: None, tone_flags }),
             (None, None) => {}
         }
+        true
     }
 
     /// A voice selected inside the text loaded an `intonation` keyword: it replaces C's
