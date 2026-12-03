@@ -189,8 +189,12 @@ mod tests {
         }
         let mut s = Settings::new(data);
         assert!(s.set_param(PARAM_INTONATION, 2, false));
-        let engine = s.build_engine().expect("engine");
-        assert_eq!(engine.get_parameter(Parameter::Intonation), 2);
+        let mut engine = s.build_engine().expect("engine");
+        engine.set_globals(SynthGlobals::default());
+        engine.set_rand_seed(1);
+        engine.set_no_final_pause(true);
+        // espeak-ng 1.52.0 with `espeakINTONATION` 2: 41659 samples; 41509 without.
+        assert_eq!(engine.synth("Hello world. How are you today?").expect("synth").0.len(), 41659);
     }
 
     enum Op {
