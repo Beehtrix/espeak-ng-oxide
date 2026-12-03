@@ -564,11 +564,11 @@ impl EspeakNg {
     /// Restore what `espeak_SetParameter(espeakINTONATION)` and the voices loaded since left:
     /// the current voice's intonation group, when a value set one, and C's `option_tone_flags`.
     /// Selecting a voice drops the group and lets its files overwrite the flags, so a caller
-    /// that rebuilds an engine restores this after the voice.
+    /// that rebuilds an engine restores this after the voice. The value
+    /// [`get_parameter`](Self::get_parameter) returns stays what `set_parameter` last got.
     pub fn set_intonation_state(&mut self, group: Option<usize>, tone_flags: i32) {
         self.intonation_group = group;
         self.tone_flags = tone_flags;
-        self.intonation_value = tone_flags;
     }
 
     /// Select a voice by language code or voice name.

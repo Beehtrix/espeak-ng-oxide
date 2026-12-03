@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
 - The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
 - `espeak_SetParameter(espeakINTONATION)` and `Parameter::Intonation` change synthesis as in C: a non-zero low byte sets the current voice's intonation group, which a later voice selection (by name, properties or file) drops. The full value is `option_tone_flags`, one value that both the parameter and the `intonation` keyword of every voice file write, so a voice's flags reach translation, outlive the voice and apply inside SSML `<voice>` changes. Bit `0x100` emphasizes words in capitals and `0x200` moves the emphasis to the penultimate stressed syllable. An explicit `0` clears a voice's tone flags (#50).
+- `EspeakNg::set_intonation_state` leaves the value `get_parameter(Parameter::Intonation)` returns alone, so it is only what `set_parameter` last got, as `espeak_GetParameter` reports (#50).
 
 ### Changed
 

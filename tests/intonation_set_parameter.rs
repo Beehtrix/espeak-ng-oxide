@@ -119,3 +119,13 @@ fn intonation_parameter_matches_c() {
         );
     }
 }
+
+/// `espeak_GetParameter(espeakINTONATION)` returns what `espeak_SetParameter` set, not the
+/// flags a voice loaded.
+#[test]
+fn restoring_intonation_state_keeps_the_parameter_value() {
+    let Ok(mut e) = EspeakNg::new("en") else { return };
+    e.set_parameter(Parameter::Intonation, 0x100);
+    e.set_intonation_state(None, -25);
+    assert_eq!(e.get_parameter(Parameter::Intonation), 0x100);
+}
