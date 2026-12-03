@@ -176,17 +176,17 @@ impl Resonator {
 // Voice parameters
 // ---------------------------------------------------------------------------
 
-/// What C keeps of `espeak_SetParameter(espeakINTONATION)` (setlengths.c `SetParameter`).
+/// What C keeps of `espeak_SetParameter(espeakINTONATION)` (setlengths.c `SetParameter`) and of
+/// the `intonation` keyword of the voices loaded since.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IntonationParam {
     /// The current voice's `langopts.intonation_group`, from the last value with a non-zero
     /// low byte.  A voice selected afterwards takes its own group, so selecting one clears it.
     pub group: Option<usize>,
-    /// C's global `option_tone_flags`: the last value set.  It outlives voice changes, but a
-    /// voice selected afterwards whose files have an `intonation` keyword overwrites it.
-    pub tone_flags: i32,
-    /// A voice was selected after the value was set.
-    pub voice_after: bool,
+    /// C's global `option_tone_flags`: the last value written by `SetParameter` or by a voice
+    /// file's `intonation` keyword.  `None` leaves the flags the voice file gives, or, for a voice
+    /// switched to inside the text, the ones the previous voice left.
+    pub tone_flags: Option<i32>,
 }
 
 /// Voice configuration.

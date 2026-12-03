@@ -167,6 +167,19 @@ fn replay(text: &str, v: &mut WVoice, tr: &mut Option<LangSynth>, tunes: &[Tune]
     }
 }
 
+/// The value C's `option_tone_flags` has after loading `files` (a voice file and its variants):
+/// the last `intonation` keyword that `sscanf("%d")` reads, or `None` when no file has one.
+pub fn tone_flags(files: &[String]) -> Option<i32> {
+    files
+        .iter()
+        .flat_map(|text| text.lines())
+        .filter_map(|l| {
+            let (key, rest) = split_key(l.split("//").next().unwrap_or("").trim());
+            (key == "intonation").then(|| scan_int(rest).map(|(v, _)| v)).flatten()
+        })
+        .next_back()
+}
+
 /// Loads `files[0]` as the voice and the rest as its variants.
 pub fn load(files: &[String], tunes: &[Tune]) -> Option<Loaded> {
     let (base, variants) = files.split_first()?;    let mut voice = WVoice::default();
@@ -183,6 +196,16 @@ pub fn load(files: &[String], tunes: &[Tune]) -> Option<Loaded> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tone_flags_are_the_last_intonation_keyword_sscanf_reads() {
+        let files = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
+        assert_eq!(tone_flags(&files("name x\nintonation 2\n", "pitch 80 90\n")), Some(2));
+        assert_eq!(tone_flags(&files("intonation 2 // note\n", "intonation -25\n")), Some(-25));
+        assert_eq!(tone_flags(&files("intonation 256\n", "intonation x\n")), Some(256));
+        assert_eq!(tone_flags(&files("// intonation 3\nintonations 4\n", "")), None);
+        assert_eq!(tone_flags(&[]), None);
+    }
 
     #[test]
     fn ints_stop_where_sscanf_stops() {

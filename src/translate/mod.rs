@@ -11508,6 +11508,18 @@ struct LoadedData {
 }
 
 impl Translator {
+    /// A translator with these options and the data this one has loaded, whose capitals
+    /// emphasis is `on`: C's `option_tone_flags` changed when a voice was loaded.
+    pub(crate) fn with_emphasize_allcaps(&self, on: bool) -> Translator {
+        let mut options = self.options.clone();
+        options.emphasize_allcaps = on;
+        Translator {
+            options,
+            data_dir: self.data_dir.clone(),
+            loaded: std::sync::Mutex::new(self.loaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()),
+        }
+    }
+
     /// Create a new translator for the given language.
     ///
     /// `data_dir` is the path to the espeak-ng data directory.

@@ -680,6 +680,20 @@ pub fn voice_pitch(data_dir: &Path, lang: &str) -> Option<(i32, i32)> {
         .and_then(|v| v.pitch)
 }
 
+/// The text of a voice's file and of its variant file, as `LoadVoice` reads them; empty when
+/// the voice file cannot be read.
+pub fn voice_file_texts(data_dir: &Path, entry: Option<&VoiceEntry>, variant: Option<&str>) -> Vec<String> {
+    let read = |p: std::path::PathBuf| std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    let base = entry.and_then(|e| {
+        ["voices", "lang"]
+            .iter()
+            .find_map(|d| read(data_dir.join(d).join(&e.file)))
+            .or_else(|| read(std::path::PathBuf::from(&e.file)))
+    });
+    let variant = variant.and_then(|v| read(data_dir.join("voices").join("!v").join(variant_file_name(v))));
+    base.map(|b| std::iter::once(b).chain(variant).collect()).unwrap_or_default()
+}
+
 /// The `intonation <n>` group a language's voice file selects, if any.
 ///
 /// Part of reading the language configuration from data rather than a

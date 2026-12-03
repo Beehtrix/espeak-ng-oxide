@@ -37,20 +37,20 @@ pub struct Settings {
     pub punct_list: Vec<char>,
     /// C's `option_phoneme_events`: bit 0 reports phoneme events, bit 1 names them in IPA.
     pub phoneme_events: u32,
-    /// The `espeak_SetParameter(espeakINTONATION)` calls since the last voice change, and the
-    /// last value before it if a voice was selected since; `None` before the first call.
+    /// What `espeak_SetParameter(espeakINTONATION)` and the voices selected since left in C;
+    /// `None` until the first call or a voice with an `intonation` keyword.
     pub intonation: Option<Intonation>,
 }
 
 /// What the engine must replay to reach C's state after `espeak_SetParameter(espeakINTONATION)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Intonation {
-    /// The value that set the current voice's group, when one has since the voice was selected.
-    pub group_value: Option<i32>,
-    /// The last value: C's `option_tone_flags`.
+    /// The current voice's group: the last value with a non-zero low byte since the voice was
+    /// selected.
+    pub group: Option<usize>,
+    /// C's `option_tone_flags`: the last value `espeak_SetParameter` set or the last `intonation`
+    /// keyword a voice file gave, whichever came later.
     pub tone_flags: i32,
-    /// A voice was selected after `tone_flags` was set.
-    pub voice_after: bool,
 }
 
 pub const PHONEME_EVENTS: u32 = 1;
@@ -93,33 +93,40 @@ impl Settings {
         };
         self.params[index] = new_value;
         if index == PARAM_INTONATION {
-            let group_value = match new_value & 0xff {
-                0 => self.intonation.and_then(|i| i.group_value),
-                _ => Some(new_value),
+            let group = match new_value & 0xff {
+                0 => self.intonation.and_then(|i| i.group),
+                low => Some(low as usize),
             };
-            self.intonation = Some(Intonation { group_value, tone_flags: new_value, voice_after: false });
+            self.intonation = Some(Intonation { group, tone_flags: new_value });
         }
         matches!(index, PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | PARAM_INTONATION | PARAM_SSML_BREAK)
     }
 
-    /// A voice was selected: C's new translator drops the intonation group.
+    /// A voice (`voice` and `voice_file` already name it) was selected: C's new translator drops
+    /// the intonation group, and an `intonation` keyword in the voice's files overwrites
+    /// `option_tone_flags`.
     pub fn voice_changed(&mut self) {
-        if let Some(i) = &mut self.intonation {
-            i.group_value = None;
-            i.voice_after = true;
+        let keyword = EspeakNg::with_data_dir(&self.voice, &self.data_dir).ok().and_then(|mut engine| {
+            engine.set_voice_file(self.voice_file.clone());
+            engine.voice_tone_flags()
+        });
+        match (&mut self.intonation, keyword) {
+            (Some(i), keyword) => {
+                i.group = None;
+                if let Some(flags) = keyword {
+                    i.tone_flags = flags;
+                }
+            }
+            (None, Some(tone_flags)) => self.intonation = Some(Intonation { group: None, tone_flags }),
+            (None, None) => {}
         }
     }
 
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
+        engine.set_voice_file(self.voice_file.clone());
         if let Some(i) = self.intonation {
-            if let Some(g) = i.group_value {
-                engine.set_parameter(Parameter::Intonation, g);
-            }
-            engine.set_parameter(Parameter::Intonation, i.tone_flags);
-            if i.voice_after {
-                engine.set_voice(&self.voice);
-            }
+            engine.set_intonation_state(i.group, i.tone_flags);
         }
         engine.set_globals(process_globals());
         let p = &self.params;
@@ -132,7 +139,6 @@ impl Settings {
         engine.set_parameter(Parameter::SsmlBreak, p[PARAM_SSML_BREAK]);
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
-        engine.set_voice_file(self.voice_file.clone());
         engine.set_phoneme_events(self.phoneme_events & PHONEME_EVENTS != 0, self.phoneme_events & PHONEME_IPA != 0);
         Ok(engine)
     }
@@ -190,6 +196,8 @@ mod tests {
     enum Op {
         Voice(&'static str),
         Intonation(i32),
+        /// `espeak_ng_SetVoiceByFile` with an English voice file that has `intonation 2`.
+        File,
     }
 
     /// Sample counts from espeak-ng 1.52.0 through its C API, with `espeak_ng_SetRandSeed(1)`,
@@ -200,18 +208,23 @@ mod tests {
         const HELLO: &str = "Hello world. How are you today?";
         const ELEPHANT: &str = "The elephant was enormous!";
         const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
-        use Op::{Intonation as I, Voice as V};
+        use Op::{File as F, Intonation as I, Voice as V};
 
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
         if !data.join("en_dict").exists() {
             return;
         }
+        let voice_file = std::env::temp_dir().join(format!("espeak_oxide_capi_intonation_{}", std::process::id()));
+        std::fs::write(&voice_file, "name test\nlanguage en\nintonation 2\n").expect("write the voice file");
         let samples = |ops: &[Op], text: &str| -> usize {
             let mut s = Settings::new(data.clone());
             for op in ops {
                 match op {
                     Op::Voice(v) => assert!(crate::ops::select_voice(&mut s, v), "{v}"),
                     Op::Intonation(v) => assert!(s.set_param(PARAM_INTONATION, *v, false)),
+                    Op::File => {
+                        assert!(crate::ops::select_voice_file(&mut s, voice_file.to_str().expect("utf-8 path")), "the voice file loads");
+                    }
                 }
             }
             let mut engine = s.build_engine().expect("engine");
@@ -234,12 +247,25 @@ mod tests {
             (&[V("en+robosoft2"), I(0)], ELEPHANT, 25564),
             (&[V("en"), I(0x100)], CAPS, 58502),
             (&[V("en"), I(0x100), V("en+m5")], CAPS, 55377),
+            // The flags `en+m5` loaded stay when `de`, which has no `intonation`, is selected next.
+            (&[V("en"), I(0x100), V("en+m5"), V("de")], CAPS, 63044),
+            // A voice's own `intonation` reaches translation and outlives the voice.
+            (&[V("en+robosoft2")], CAPS, 48988),
+            (&[V("en+robosoft2"), V("en")], CAPS, 58535),
+            (&[V("en+robosoft2"), V("de")], CAPS, 64785),
+            (&[V("en+robosoft2"), I(0)], CAPS, 47041),
+            (&[V("en"), I(0), V("en+robosoft2")], CAPS, 48988),
+            // A voice file is a voice selection: it drops the group and overwrites the flags.
+            (&[V("en"), I(3), F], HELLO, 41659),
+            (&[V("en"), I(0x100), F], CAPS, 55377),
             (&[V("en"), I(0x100)], "a BIG time fun", 22548),
             (&[V("en"), I(0x100)], "a big-TIME fun", 22041),
             (&[V("en"), I(0x100)], "Read VIII and XIV now.", 47497),
         ];
-        for (ops, text, want) in rows {
-            assert_eq!(samples(ops, text), *want, "{text:?} after {} ops", ops.len());
+        let got: Vec<usize> = rows.iter().map(|(ops, text, _)| samples(ops, text)).collect();
+        std::fs::remove_file(&voice_file).ok();
+        for ((ops, text, want), got) in rows.iter().zip(got) {
+            assert_eq!(got, *want, "{text:?} after {} ops", ops.len());
         }
     }
 }

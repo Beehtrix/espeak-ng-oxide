@@ -324,15 +324,15 @@ impl SynthGlobals {
     }
 }
 
-/// C's `SetParameter(espeakINTONATION)` on the voice it was set for, or on one
-/// selected later: that voice keeps its own group, and its `intonation` keyword
-/// overwrites the global `option_tone_flags`.
+/// C's `SetParameter(espeakINTONATION)` on the voice it was set for: the group belongs to that
+/// voice's translator, and `option_tone_flags` is the one global value both `SetParameter` and
+/// the voice files write.
 fn apply_intonation_param(tr: &mut LangSynth, p: crate::synthesize::IntonationParam) {
     if let Some(g) = p.group {
         tr.intonation_group = g;
     }
-    if !(p.voice_after && tr.sets_tone_flags) {
-        tr.option_tone_flags = p.tone_flags;
+    if let Some(f) = p.tone_flags {
+        tr.option_tone_flags = f;
     }
 }
 

@@ -477,10 +477,14 @@ impl<'a> SsmlDocument<'a> {
         (voices, all_voices): (&[VoiceEntry], &[VoiceEntry]),
     ) -> Result<()> {
         let (mut voice, mut carry) = (0, ClauseCarry::default());
+        let mut caps = self.base.options.emphasize_allcaps;
         while !reader.at_end() {
             let translated = self.next_clause(reader, start, voice, &mut carry)?;
             if let Some(id) = &translated.voice_after {
-                voice = self.voice_for(id, voices);
+                if let Some(flags) = self.voice_tone_flags(id, all_voices) {
+                    caps = flags & 0x100 != 0;
+                }
+                voice = self.voice_for(id, voices, caps);
                 if let Some(entry) = voice_file_entry(all_voices, id) {
                     reader.tags_mut().state.voice.voice_loaded(language_names(entry), id);
                 }
@@ -509,24 +513,33 @@ impl<'a> SsmlDocument<'a> {
         Ok(translated)
     }
 
-    fn voice_for(&mut self, id: &str, voices: &[VoiceEntry]) -> usize {
-        if let Some(ix) = self.others.iter().position(|(v, _)| v == id) {
+    /// `option_tone_flags` after `LoadVoiceVariant(id)`: the `intonation` keyword of the voice
+    /// file or its variant, `None` when neither has one.
+    fn voice_tone_flags(&self, id: &str, all_voices: &[VoiceEntry]) -> Option<i32> {
+        let (_, variant) = super::split_voice_variant(id);
+        let files = crate::voices::voice_file_texts(&self.base.data_dir, voice_file_entry(all_voices, id), variant);
+        crate::synthesize::cgen::voicefile::tone_flags(&files)
+    }
+
+    /// The translator for the voice `id`, with the capitals emphasis the tone flags give.
+    fn voice_for(&mut self, id: &str, voices: &[VoiceEntry], caps: bool) -> usize {
+        if let Some(ix) = self.others.iter().position(|(v, t)| v == id && t.options.emphasize_allcaps == caps) {
             return ix + 1;
         }
         let file = id.split('+').next().unwrap_or(id);
         let lang = voices.iter().find(|v| v.file == file).map(|v| v.language.clone());
-        if lang.as_deref() == Some(self.base.options.lang.as_str()) || self.base_id_is(file, voices) {
-            return 0;
-        }
+        let own = lang.as_deref() == Some(self.base.options.lang.as_str()) || self.base_id_is(file, voices);
         let dir = &self.base.data_dir;
-        let tr = lang.and_then(|l| Translator::new(&l, Some(dir)).ok());
-        match tr {
-            Some(tr) => {
-                self.others.push((id.to_string(), tr));
-                self.others.len()
+        let tr = match lang.filter(|_| !own).and_then(|l| Translator::new(&l, Some(dir)).ok()) {
+            Some(mut tr) => {
+                tr.options.emphasize_allcaps = caps;
+                tr
             }
-            None => 0,
-        }
+            None if self.base.options.emphasize_allcaps == caps => return 0,
+            None => self.base.with_emphasize_allcaps(caps),
+        };
+        self.others.push((id.to_string(), tr));
+        self.others.len()
     }
 
     fn base_id_is(&self, file: &str, voices: &[VoiceEntry]) -> bool {

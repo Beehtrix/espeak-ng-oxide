@@ -1,4 +1,5 @@
-//! `espeak_SetParameter(espeakINTONATION)` must change synthesis like C.
+//! `espeak_SetParameter(espeakINTONATION)` and the `intonation` keyword of voice files must
+//! change synthesis like C: both write one `option_tone_flags`.
 //!
 //! Expected sample counts are from espeak-ng 1.52.0 through its C API, with
 //! `espeak_ng_SetRandSeed(1)`, no `espeakENDPAUSE` and a fresh process per row.
@@ -11,29 +12,64 @@ const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
 enum Op {
     Voice(&'static str),
     Intonation(i32),
+    /// `espeak_ng_SetVoiceByFile` with an English voice file that has `intonation 2`.
+    File,
 }
 
-fn samples(ops: &[Op], text: &str) -> Option<usize> {
-    let mut e = EspeakNg::new("en").ok()?;
-    if e.synth("x").map(|(s, _)| s.is_empty()).unwrap_or(true) {
-        return None;
+/// An English voice file with `intonation 2`, removed when dropped.
+struct VoiceFile(std::path::PathBuf);
+
+impl VoiceFile {
+    fn new() -> Self {
+        let path =
+            std::env::temp_dir().join(format!("espeak_oxide_intonation_{}", std::process::id()));
+        std::fs::write(&path, "name test\nlanguage en\nintonation 2\n")
+            .expect("write the voice file");
+        VoiceFile(path)
     }
+}
+
+impl Drop for VoiceFile {
+    fn drop(&mut self) {
+        std::fs::remove_file(&self.0).ok();
+    }
+}
+
+fn samples(ops: &[Op], text: &str) -> usize {
+    let mut e = EspeakNg::new("en").expect("create the en engine");
+    let (warm, _) = e.synth("x").expect("warm-up synthesis");
+    assert!(!warm.is_empty(), "warm-up synthesis produced no samples");
     e.set_rand_seed(1);
     e.set_no_final_pause(true);
+    e.set_markup(text.starts_with('<'));
+    let mut files = Vec::new();
     for op in ops {
         match op {
             Op::Voice(v) => e.set_voice(v),
             Op::Intonation(v) => e.set_parameter(Parameter::Intonation, *v),
+            Op::File => {
+                let file = VoiceFile::new();
+                let entry = espeak_ng::voices::load_voice_file(&file.0);
+                assert!(entry.is_some(), "the voice file loads");
+                e.set_voice_file(entry);
+                files.push(file);
+            }
         }
     }
     e.globals()
         .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
-    Some(e.synth(text).expect("synth").0.len())
+    let n = e.synth(text).expect("synthesis").0.len();
+    assert!(n > 0, "{text:?} produced no samples");
+    n
 }
 
 #[test]
 fn intonation_parameter_matches_c() {
-    use Op::{Intonation as I, Voice as V};
+    use Op::{File as F, Intonation as I, Voice as V};
+    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
+        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
+        return;
+    }
     let rows: &[(&[Op], &str, usize)] = &[
         (&[], HELLO, 41509),
         (&[I(1)], HELLO, 41748),
@@ -54,12 +90,32 @@ fn intonation_parameter_matches_c() {
         (&[I(0x100)], CAPS, 58502),
         (&[I(0x100), V("en+m5")], CAPS, 55377),
         (&[V("de"), I(0x100)], CAPS, 64538),
+        // The flags `en+m5` loaded stay when `de`, which has no keyword, is selected next.
+        (&[I(0x100), V("en+m5"), V("de")], CAPS, 63044),
+        // A voice's own `intonation` reaches translation and outlives the voice.
+        // `robosoft2` has `intonation -25`, which sets 0x100 and 0x200.
+        (&[V("en+robosoft2")], CAPS, 48988),
+        (&[V("en+robosoft2"), V("en")], CAPS, 58535),
+        (&[V("en+robosoft2"), V("de")], CAPS, 64785),
+        (&[V("en+robosoft2"), I(0)], CAPS, 47041),
+        (&[I(0), V("en+robosoft2")], CAPS, 48988),
+        // A voice file is a voice selection: it drops the group and overwrites the flags.
+        (&[I(3), F], HELLO, 41659),
+        (&[I(0x100), F], CAPS, 55377),
+        // A voice selected inside the text: its keyword replaces the flags for what follows,
+        // and a voice without one leaves them.
+        (&[I(0x100)], "<voice xml:lang=\"pl\">tak</voice> This is VERY IMPORTANT news for everyone here.", 62257),
+        (&[I(0x100)], "<voice name=\"en+m5\">tak</voice> This is VERY IMPORTANT news for everyone here.", 63905),
+        (&[V("en+robosoft2")], "<voice name=\"en\">ok</voice> This is VERY IMPORTANT news for everyone here.", 54284),
+        (&[V("en")], "<voice name=\"en+robosoft2\">tak</voice> This is VERY IMPORTANT news for everyone here.", 61303),
+        (&[V("en+robosoft2")], "<voice name=\"pl\">tak</voice> This is VERY IMPORTANT news for everyone here.", 55553),
     ];
     for (ops, text, want) in rows {
-        let Some(got) = samples(ops, text) else {
-            eprintln!("[SKIP] synthesis unavailable");
-            return;
-        };
-        assert_eq!(got, *want, "{text:?} after {} ops", ops.len());
+        assert_eq!(
+            samples(ops, text),
+            *want,
+            "{text:?} after {} ops",
+            ops.len()
+        );
     }
 }
