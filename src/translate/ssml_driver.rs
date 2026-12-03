@@ -211,9 +211,16 @@ pub struct SsmlDocument<'a> {
     /// The clause the reader was in at each URI callback, in call order.
     pub uri_clauses: Vec<usize>,
     skipped: usize,
+    tone_flags: Option<i32>,
 }
 
 impl SsmlDocument<'_> {
+    /// `option_tone_flags` after the message: the `intonation` keyword of the last voice it
+    /// loaded that had one, `None` when none did.
+    pub fn tone_flags(&self) -> Option<i32> {
+        self.tone_flags
+    }
+
     /// How many leading clauses come before the start position and are not spoken.
     pub fn skipped_clauses(&self) -> usize {
         self.skipped
@@ -465,6 +472,7 @@ impl<'a> SsmlDocument<'a> {
             names: NameData::default(),
             uri_clauses: Vec::new(),
             skipped: 0,
+            tone_flags: None,
         }
     }
 
@@ -483,6 +491,7 @@ impl<'a> SsmlDocument<'a> {
             if let Some(id) = &translated.voice_after {
                 if let Some(flags) = self.voice_tone_flags(id, all_voices) {
                     caps = flags & 0x100 != 0;
+                    self.tone_flags = Some(flags);
                 }
                 voice = self.voice_for(id, voices, caps);
                 if let Some(entry) = voice_file_entry(all_voices, id) {

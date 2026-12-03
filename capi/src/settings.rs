@@ -122,6 +122,16 @@ impl Settings {
         }
     }
 
+    /// A call ended: the `intonation` keyword of a voice an SSML `<voice>` loaded is now
+    /// `option_tone_flags`, which the next call and a voice selected without a keyword keep.
+    pub fn carry_tone_flags(&mut self, globals: &SynthGlobals) {
+        if let Some(tone_flags) = globals.tone_flags() {
+            globals.set_tone_flags(None);
+            let group = self.intonation.and_then(|i| i.group);
+            self.intonation = Some(Intonation { group, tone_flags });
+        }
+    }
+
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
         engine.set_voice_file(self.voice_file.clone());
@@ -271,5 +281,34 @@ mod tests {
         for ((ops, text, want), got) in rows.iter().zip(got) {
             assert_eq!(got, *want, "{text:?} after {} ops", ops.len());
         }
+    }
+
+    /// An `intonation` keyword a voice in SSML loaded in one call is `option_tone_flags` in the
+    /// next, which C measures at 55480 samples for the second call (espeak-ng 1.52.0, seed 1).
+    #[test]
+    fn ssml_voice_keyword_outlives_the_call() {
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
+        if !data.join("en_dict").exists() {
+            return;
+        }
+        let mut s = Settings::new(data);
+        assert!(s.set_param(PARAM_INTONATION, 0x100, false));
+        let globals = SynthGlobals::default();
+        let mut engine = s.build_engine().expect("engine");
+        engine.set_globals(globals.clone());
+        engine.set_rand_seed(1);
+        engine.set_no_final_pause(true);
+        engine.set_markup(true);
+        engine.synth("<voice xml:lang=\"pl\">tak</voice>").expect("first call");
+        s.carry_tone_flags(&globals);
+        assert!(globals.tone_flags().is_none());
+        assert_eq!(s.params[PARAM_INTONATION], 0x100);
+        let mut engine = s.build_engine().expect("engine");
+        engine.set_globals(globals);
+        engine.set_rand_seed(1);
+        engine.set_no_final_pause(true);
+        engine.set_markup(false);
+        let text = "This is VERY IMPORTANT news for everyone here.";
+        assert_eq!(engine.synth(text).expect("second call").0.len(), 55480);
     }
 }

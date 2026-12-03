@@ -120,6 +120,29 @@ fn intonation_parameter_matches_c() {
     }
 }
 
+/// An `intonation` keyword loaded by an SSML `<voice>` is C's `option_tone_flags` after the
+/// call, so the next `espeak_Synth` starts from it. Sample counts from espeak-ng 1.52.0 as above.
+#[test]
+fn voice_keyword_in_ssml_outlives_the_call() {
+    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
+        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
+        return;
+    }
+    let mut e = EspeakNg::new("en").expect("create the en engine");
+    let (warm, _) = e.synth("x").expect("warm-up synthesis");
+    assert!(!warm.is_empty(), "warm-up synthesis produced no samples");
+    e.set_rand_seed(1);
+    e.set_no_final_pause(true);
+    e.set_parameter(Parameter::Intonation, 0x100);
+    e.globals()
+        .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
+    e.set_markup(true);
+    e.synth("<voice xml:lang=\"pl\">tak</voice>").expect("first call");
+    e.set_markup(false);
+    assert_eq!(e.synth(CAPS).expect("second call").0.len(), 55480);
+    assert_eq!(e.get_parameter(Parameter::Intonation), 0x100);
+}
+
 /// `espeak_GetParameter(espeakINTONATION)` returns what `espeak_SetParameter` set, not the
 /// flags a voice loaded.
 #[test]

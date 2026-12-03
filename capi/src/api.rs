@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering;
 use std::sync::OnceLock;
 
 use espeak_ng::dictionary::compile_files::CompileError;
+use espeak_ng::synthesize::cgen::SynthGlobals;
 use espeak_ng::translate::start::StartAt;
 
 use crate::ops::{self, Job};
@@ -218,16 +219,25 @@ fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_i
         let trace = Trace { lines, replaced, print, stream: trace_stream, callback: callbacks.phoneme };
         let mut before = |k: usize| answer_uri_calls(&rendered, &mut known, k, callbacks.uri);
         match deliver(target.as_ref(), &rendered.clauses, &trace, from, &mut before) {
-            Flow::Done => return ENS_OK,
+            Flow::Done => {
+                carry_tone_flags(&globals);
+                return ENS_OK;
+            }
             Flow::Stopped { clause, samples } => {
                 let total: usize = rendered.clauses.get(clause).map_or(0, |b| b.iter().map(|x| x.samples.len()).sum());
                 globals.restore(&pre_call);
                 ops::settle_after_stop(&job, &known, clause, (samples < total).then_some(samples));
+                carry_tone_flags(&globals);
                 return ENS_OK;
             }
             Flow::Restart(k) => from = k,
         }
     }
+}
+
+/// What the voices of the call's SSML left in `option_tone_flags` becomes the settings' value.
+fn carry_tone_flags(globals: &SynthGlobals) {
+    with_state(|s| s.settings.carry_tone_flags(globals));
 }
 
 /// Call the URI callback for the `<audio>` tags the reader met in clauses up to `k`, as C does
