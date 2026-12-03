@@ -122,10 +122,18 @@ impl Settings {
         }
     }
 
+    /// A voice selected inside the text loaded an `intonation` keyword: it replaces C's
+    /// `option_tone_flags` and leaves the group.
+    pub fn set_tone_flags(&mut self, tone_flags: i32) {
+        let group = self.intonation.and_then(|i| i.group);
+        self.intonation = Some(Intonation { group, tone_flags });
+    }
+
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
         engine.set_voice_file(self.voice_file.clone());
         if let Some(i) = self.intonation {
+            engine.set_parameter(Parameter::Intonation, self.params[PARAM_INTONATION]);
             engine.set_intonation_state(i.group, i.tone_flags);
         }
         engine.set_globals(process_globals());
@@ -193,9 +201,26 @@ mod tests {
         assert_eq!(engine.get_parameter(Parameter::Intonation), 2);
     }
 
+    /// C: `espeak_SetParameter(espeakINTONATION, 256)`, a `<voice xml:lang="pl">` (which has
+    /// `intonation 2`) and `espeak_GetParameter(espeakINTONATION, 1)` give 256.
+    #[test]
+    fn voice_keyword_does_not_change_the_parameter_value() {
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
+        if !data.join("en_dict").exists() {
+            return;
+        }
+        let mut s = Settings::new(data);
+        assert!(s.set_param(PARAM_INTONATION, 256, false));
+        s.set_tone_flags(2);
+        let engine = s.build_engine().expect("engine");
+        assert_eq!(engine.get_parameter(Parameter::Intonation), 256);
+    }
+
     enum Op {
         Voice(&'static str),
         Intonation(i32),
+        /// An `espeak_Synth` of SSML, whose audio is dropped.
+        Markup(&'static str),
         /// `espeak_ng_SetVoiceByFile` with an English voice file that has `intonation 2`.
         File,
     }
@@ -208,7 +233,8 @@ mod tests {
         const HELLO: &str = "Hello world. How are you today?";
         const ELEPHANT: &str = "The elephant was enormous!";
         const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
-        use Op::{File as F, Intonation as I, Voice as V};
+        const PL: &str = "<voice xml:lang=\"pl\">tak</voice>";
+        use Op::{File as F, Intonation as I, Markup as M, Voice as V};
 
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
         if !data.join("en_dict").exists() {
@@ -217,18 +243,30 @@ mod tests {
         let voice_file = std::env::temp_dir().join(format!("espeak_oxide_capi_intonation_{}", std::process::id()));
         std::fs::write(&voice_file, "name test\nlanguage en\nintonation 2\n").expect("write the voice file");
         let samples = |ops: &[Op], text: &str| -> usize {
+            let globals = SynthGlobals::default();
             let mut s = Settings::new(data.clone());
             for op in ops {
                 match op {
                     Op::Voice(v) => assert!(crate::ops::select_voice(&mut s, v), "{v}"),
                     Op::Intonation(v) => assert!(s.set_param(PARAM_INTONATION, *v, false)),
+                    Op::Markup(text) => {
+                        let mut engine = s.build_engine().expect("engine");
+                        engine.set_globals(globals.clone());
+                        engine.set_rand_seed(1);
+                        engine.set_no_final_pause(true);
+                        engine.set_markup(true);
+                        let done = engine.synth_markup_clauses(text, None).expect("markup");
+                        if let Some(flags) = done.tone_flags {
+                            s.set_tone_flags(flags);
+                        }
+                    }
                     Op::File => {
                         assert!(crate::ops::select_voice_file(&mut s, voice_file.to_str().expect("utf-8 path")), "the voice file loads");
                     }
                 }
             }
             let mut engine = s.build_engine().expect("engine");
-            engine.set_globals(SynthGlobals::default());
+            engine.set_globals(globals);
             engine.set_rand_seed(1);
             engine.set_no_final_pause(true);
             engine.synth(text).expect("synth").0.len()
@@ -261,6 +299,13 @@ mod tests {
             (&[V("en"), I(0x100)], "a BIG time fun", 22548),
             (&[V("en"), I(0x100)], "a big-TIME fun", 22041),
             (&[V("en"), I(0x100)], "Read VIII and XIV now.", 47497),
+            // An `intonation` keyword a `<voice>` loaded outlives the call (`pl` has `intonation 2`).
+            (&[V("en"), I(0x100), M(PL)], CAPS, 55480),
+            (&[V("en"), I(0x100), M("<voice name=\"de\">tak</voice>")], CAPS, 58504),
+            (&[V("en"), I(0x100), M(PL), I(0)], CAPS, 55480),
+            // The base voice is loaded again when the markup leaves `<voice>`, and its keyword wins.
+            (&[V("en+robosoft2"), M(PL)], CAPS, 48988),
+            (&[V("en+robosoft2"), M("<voice xml:lang=\"de\">tak</voice>")], CAPS, 48988),
         ];
         let got: Vec<usize> = rows.iter().map(|(ops, text, _)| samples(ops, text)).collect();
         std::fs::remove_file(&voice_file).ok();

@@ -564,11 +564,12 @@ impl EspeakNg {
     /// Restore what `espeak_SetParameter(espeakINTONATION)` and the voices loaded since left:
     /// the current voice's intonation group, when a value set one, and C's `option_tone_flags`.
     /// Selecting a voice drops the group and lets its files overwrite the flags, so a caller
-    /// that rebuilds an engine restores this after the voice.
+    /// that rebuilds an engine restores this after the voice. The value
+    /// `get_parameter(Parameter::Intonation)` returns is the last one passed to
+    /// `set_parameter`, which this leaves alone.
     pub fn set_intonation_state(&mut self, group: Option<usize>, tone_flags: i32) {
         self.intonation_group = group;
         self.tone_flags = tone_flags;
-        self.intonation_value = tone_flags;
     }
 
     /// Select a voice by language code or voice name.
@@ -1064,6 +1065,7 @@ impl EspeakNg {
             phoneme_lines: parts.lines,
             uri_clauses: parts.uri_clauses,
             skipped_clauses: parts.skipped,
+            tone_flags: parts.tone_flags,
         })
     }
 
@@ -1149,7 +1151,7 @@ impl EspeakNg {
             Some(t) => doc.mnemonic_lines(t.separator, t.tie)?,
             None => Vec::new(),
         };
-        Ok(MarkupParts { chunks: pcm, named: named.collect(), lines, uri_clauses: doc.uri_clauses.clone(), skipped })
+        Ok(MarkupParts { chunks: pcm, named: named.collect(), lines, uri_clauses: doc.uri_clauses.clone(), skipped, tone_flags: doc.tone_flags })
     }
 
     /// Synthesize a plain (icon-free) text run through the normal pipeline.
@@ -1839,6 +1841,9 @@ pub struct MarkupSynthesis {
     pub uri_clauses: Vec<usize>,
     /// How many leading clauses come before the start position; their chunks are empty.
     pub skipped_clauses: usize,
+    /// C's `option_tone_flags` after the voices the markup selected loaded, when one of their
+    /// files has an `intonation` keyword; it outlives the call.
+    pub tone_flags: Option<i32>,
 }
 
 struct MarkupParts {
@@ -1847,6 +1852,7 @@ struct MarkupParts {
     lines: Vec<String>,
     uri_clauses: Vec<usize>,
     skipped: usize,
+    tone_flags: Option<i32>,
 }
 
 const WHOLE_MARKUP: Reading<'static> = Reading { ssml: true, start: None };

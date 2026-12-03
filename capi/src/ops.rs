@@ -160,6 +160,8 @@ pub struct UriCall {
 pub struct MarkupReport {
     pub lines: Vec<String>,
     pub uri_calls: Vec<UriCall>,
+    /// `option_tone_flags` after the voices the markup selected, when one had an `intonation`.
+    pub tone_flags: Option<i32>,
 }
 
 pub struct Rendered {
@@ -275,8 +277,16 @@ fn render_clauses(job: &Job, engine: &EspeakNg, trace: Option<i32>, log: &UriLog
     let size = buffer_samples(job.buflength_ms, engine.sample_rate());
     let events: Vec<Ev> = done.events.iter().map(Ev::from).collect();
     let clauses = blocks_from(done.skipped_clauses, &done.chunks, &events, size);
-    let markup = MarkupReport { uri_calls: uri_calls(log, &done.uri_clauses), lines: done.phoneme_lines };
+    let markup = MarkupReport { uri_calls: uri_calls(log, &done.uri_clauses), lines: done.phoneme_lines, tone_flags: done.tone_flags };
     Ok(Rendered { clauses, markup: Some(markup) })
+}
+
+/// C keeps the `option_tone_flags` a voice selected inside the text loaded, so the next call
+/// starts from them.
+pub fn keep_tone_flags(settings: &mut Settings, rendered: &Rendered) {
+    if let Some(flags) = rendered.markup.as_ref().and_then(|m| m.tone_flags) {
+        settings.set_tone_flags(flags);
+    }
 }
 
 fn uri_calls(log: &UriLog, clauses: &[usize]) -> Vec<UriCall> {

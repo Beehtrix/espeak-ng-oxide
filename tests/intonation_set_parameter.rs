@@ -119,3 +119,20 @@ fn intonation_parameter_matches_c() {
         );
     }
 }
+
+/// C's `espeak_GetParameter(espeakINTONATION, 1)` returns the last value set: 256 after
+/// `espeak_SetParameter(espeakINTONATION, 256)` and a `<voice xml:lang="pl">` (`intonation 2`).
+#[test]
+fn restored_tone_flags_leave_the_parameter_value() {
+    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
+        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
+        return;
+    }
+    let mut e = EspeakNg::new("en").expect("create the en engine");
+    e.set_parameter(Parameter::Intonation, 256);
+    e.set_intonation_state(None, 2);
+    assert_eq!(e.get_parameter(Parameter::Intonation), 256);
+    let mut fresh = EspeakNg::new("en").expect("create the en engine");
+    fresh.set_intonation_state(None, 2);
+    assert_eq!(fresh.get_parameter(Parameter::Intonation), 0);
+}

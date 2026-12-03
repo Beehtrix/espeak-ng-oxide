@@ -218,7 +218,10 @@ fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_i
         let trace = Trace { lines, replaced, print, stream: trace_stream, callback: callbacks.phoneme };
         let mut before = |k: usize| answer_uri_calls(&rendered, &mut known, k, callbacks.uri);
         match deliver(target.as_ref(), &rendered.clauses, &trace, from, &mut before) {
-            Flow::Done => return ENS_OK,
+            Flow::Done => {
+                with_state(|s| ops::keep_tone_flags(&mut s.settings, &rendered));
+                return ENS_OK;
+            }
             Flow::Stopped { clause, samples } => {
                 let total: usize = rendered.clauses.get(clause).map_or(0, |b| b.iter().map(|x| x.samples.len()).sum());
                 globals.restore(&pre_call);
