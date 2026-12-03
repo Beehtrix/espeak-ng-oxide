@@ -544,6 +544,7 @@ impl EspeakNg {
     /// voice's files overwrites `option_tone_flags` when they have an `intonation` keyword.
     fn voice_selected(&mut self) {
         self.globals.mark_voice_changed();
+        self.globals.take_tone_flags();
         self.intonation_group = None;
         self.load_tone_flags();
     }
@@ -570,6 +571,20 @@ impl EspeakNg {
     pub fn set_intonation_state(&mut self, group: Option<usize>, tone_flags: i32) {
         self.intonation_group = group;
         self.tone_flags = tone_flags;
+        self.globals.take_tone_flags();
+    }
+
+    /// C's `option_tone_flags` now: what a call's markup voices left, else what
+    /// `espeak_SetParameter(espeakINTONATION)` and the voice files loaded set.
+    fn current_tone_flags(&self) -> i32 {
+        self.call_globals().tone_flags().unwrap_or(self.tone_flags)
+    }
+
+    /// Keep the flags the voices selected in the text of a call left, for the calls after it.
+    fn keep_markup_tone_flags(&self, flags: Option<i32>) {
+        if let Some(flags) = flags {
+            self.call_globals().set_tone_flags(flags);
+        }
     }
 
     /// Select a voice by language code or voice name.
@@ -632,6 +647,7 @@ impl EspeakNg {
                     self.intonation_group = Some((value & 0xff) as usize);
                 }
                 self.tone_flags = value;
+                self.globals.take_tone_flags();
                 self.intonation_value = value;
             }
         }
@@ -963,9 +979,11 @@ impl EspeakNg {
         let uri_hook = self.uri_hook();
         let mut clauses = Vec::new();
         let mut names: Vec<String> = Vec::new();
+        let mut flags = None;
         let mut voices: std::collections::HashMap<String, VoiceParams> = std::collections::HashMap::new();
         for text in texts {
             let doc = translator.translate_ssml_with_hooks(text.as_ref(), settings.clone(), &load, uri_hook)?;
+            flags = doc.tone_flags.or(flags);
             voices.extend(
                 doc.clauses
                     .iter()
@@ -980,6 +998,7 @@ impl EspeakNg {
         let head = self.pending_rate_event(rate);
         let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
         let (mut chunks, raw) = synth.synthesize_clauses_chunked(&clauses, &phdata, &voices, &icons)?;
+        self.keep_markup_tone_flags(flags);
         let events = final_events(head, raw.iter().map(|e| {
             let name = usize::try_from(e.marker.value).ok().and_then(|ix| names.get(ix)).map(String::as_str);
             marker_event(e, name, 1.0, rate)
@@ -1140,6 +1159,7 @@ impl EspeakNg {
             .filter_map(|id| self.voice_params_for_id(id).map(|p| (id.to_string(), p)))
             .collect();
         let (pcm, raw) = synth.synthesize_clauses_chunked(&doc.clause_codes(), &phdata, &voices, &icons)?;
+        self.keep_markup_tone_flags(doc.tone_flags);
         let named = raw.into_iter().map(|e| {
             use crate::synthesize::cgen::MarkerKind;
             let name = matches!(e.marker.kind, MarkerKind::Mark | MarkerKind::Play)
@@ -1531,7 +1551,7 @@ impl EspeakNg {
         // `-k` and `--punct` affect synthesis, not just `-x`/`--ipa`.
         t.options.word_gap = self.word_gap;
         t.options.capitals = self.capitals;
-        t.options.emphasize_allcaps = self.tone_flags & 0x100 != 0;
+        t.options.emphasize_allcaps = self.current_tone_flags() & 0x100 != 0;
         t.options.punct = self.punct.clone();
         if let Some(bits) = self.base_voice_entry().and_then(|v| v.apostrophe) {
             t.options.number_grammar.apostrophe = bits as u8;
@@ -1591,7 +1611,7 @@ impl EspeakNg {
         if let Some(g) = self.intonation_group {
             params.intonation_group = g;
         }
-        params.intonation_param = Some(crate::synthesize::IntonationParam { group: self.intonation_group, tone_flags: Some(self.tone_flags) });
+        params.intonation_param = Some(crate::synthesize::IntonationParam { group: self.intonation_group, tone_flags: Some(self.current_tone_flags()) });
         params
     }
 

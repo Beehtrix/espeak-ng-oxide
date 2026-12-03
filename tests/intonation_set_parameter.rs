@@ -136,3 +136,51 @@ fn restored_tone_flags_leave_the_parameter_value() {
     fresh.set_intonation_state(None, 2);
     assert_eq!(fresh.get_parameter(Parameter::Intonation), 0);
 }
+
+/// The samples of the last of `texts`, spoken one call after another on one engine.
+fn last_of_calls(ops: &[Op], texts: &[&str]) -> usize {
+    let mut e = EspeakNg::new("en").expect("create the en engine");
+    e.set_rand_seed(1);
+    e.set_no_final_pause(true);
+    for op in ops {
+        match op {
+            Op::Voice(v) => e.set_voice(v),
+            Op::Intonation(v) => e.set_parameter(Parameter::Intonation, *v),
+            Op::File => unreachable!("no voice file in these rows"),
+        }
+    }
+    e.globals()
+        .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
+    let mut last = 0;
+    for text in texts {
+        e.set_markup(text.starts_with('<'));
+        last = e.synth(text).expect("synthesis").0.len();
+    }
+    last
+}
+
+/// The `intonation` keyword of a voice selected inside the text of a call stays in
+/// `option_tone_flags` for the calls after it.  Counts are of the second call, from espeak-ng
+/// `f0fb11a8`.
+#[test]
+fn voice_in_the_text_leaves_its_intonation_flags_for_the_next_call() {
+    use Op::{Intonation as I, Voice as V};
+    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
+        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
+        return;
+    }
+    let pl = "<voice xml:lang=\"pl\">tak</voice>";
+    let m5 = "<voice name=\"en+m5\">tak</voice>";
+    let robosoft = "<voice name=\"en+robosoft2\">tak</voice>";
+    let en = "<voice name=\"en\">ok</voice>";
+    let rows: &[(&[Op], &str, usize)] = &[
+        (&[I(0x100)], pl, 55480),
+        (&[I(0x100)], m5, 58499),
+        (&[], robosoft, 55480),
+        // `en` has no `intonation` keyword, so the flags `robosoft2` loaded stay.
+        (&[V("en+robosoft2")], en, 48988),
+    ];
+    for (ops, tag, want) in rows {
+        assert_eq!(last_of_calls(ops, &[tag, CAPS]), *want, "{tag:?}");
+    }
+}

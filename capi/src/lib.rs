@@ -6,6 +6,8 @@
 mod api;
 mod blocks;
 mod delivery;
+#[cfg(test)]
+mod intonation_tests;
 mod ops;
 #[cfg(test)]
 mod panic_tests;

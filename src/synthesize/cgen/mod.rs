@@ -268,11 +268,14 @@ struct Carried {
     /// `SetParameter(espeakVOLUME)` ran (`espeak_Cancel` runs it for every parameter), which
     /// recomputes the generator's amplitude and drops the echo's share of it.
     volume_set: bool,
+    /// `option_tone_flags` as the `intonation` keyword of a voice selected inside the text of a
+    /// call left it; `None` when no call did since the flags were last set.
+    tone_flags: Option<i32>,
 }
 
 impl Default for Carried {
     fn default() -> Self {
-        Carried { slots: Vec::new(), wavegen: None, voice_changed: true, volume_set: false }
+        Carried { slots: Vec::new(), wavegen: None, voice_changed: true, volume_set: false, tone_flags: None }
     }
 }
 
@@ -312,6 +315,22 @@ impl SynthGlobals {
     /// `espeak_SetParameter(espeakVOLUME, ...)` or `espeak_Cancel` ran since the last call.
     pub fn mark_volume_set(&self) {
         self.lock().volume_set = true;
+    }
+
+    /// A call's markup selected a voice whose `intonation` keyword set `option_tone_flags`,
+    /// which stays set for the calls after it.
+    pub fn set_tone_flags(&self, flags: i32) {
+        self.lock().tone_flags = Some(flags);
+    }
+
+    /// The flags a call left, without consuming them.
+    pub fn tone_flags(&self) -> Option<i32> {
+        self.lock().tone_flags
+    }
+
+    /// The flags a call left, handed on to whoever keeps the engine's settings.
+    pub fn take_tone_flags(&self) -> Option<i32> {
+        self.lock().tone_flags.take()
     }
 
     /// Whether the next call starts with a voice change, without consuming it.

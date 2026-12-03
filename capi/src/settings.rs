@@ -137,6 +137,9 @@ impl Settings {
             engine.set_intonation_state(i.group, i.tone_flags);
         }
         engine.set_globals(process_globals());
+        // `Settings` carries the flags a call's markup left, so the engine's copy in the shared
+        // state must not shadow what `espeak_SetParameter` or a voice selection sets later.
+        process_globals().take_tone_flags();
         let p = &self.params;
         engine.set_parameter(Parameter::Rate, p[PARAM_RATE]);
         engine.set_parameter(Parameter::Volume, p[PARAM_VOLUME]);
