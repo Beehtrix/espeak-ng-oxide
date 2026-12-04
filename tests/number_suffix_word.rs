@@ -9,14 +9,20 @@ fn cli(lang: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 #[test]
 fn letters_after_a_number_are_spelled_not_dropped() {
     let rows = [
         ("shn", "2abc", "s'O1N _:(en)'eI1 _:b'i:1 _:s'i:1(shn)"),
-        ("my", "hak5ka", "_:(en)'eItS _:'eI _:k'eI(my) N'a: _:(en)k'eI _:'eI(my)"),
+        (
+            "my",
+            "hak5ka",
+            "_:(en)'eItS _:'eI _:k'eI(my) N'a: _:(en)k'eI _:'eI(my)",
+        ),
         ("am", "123abc", "m'@to hajas'ost (en),eIb,i:s'i:(am)"),
         ("am", "10km", "?'assyr (en)k,eI'Em(am)"),
         ("am", "5kg", "?'ammyst (en)k,eIdZ'i:(am)"),

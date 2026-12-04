@@ -11,7 +11,11 @@ fn check(lang: &str, cases: &[(&str, &str)]) {
         return;
     };
     for (text, ipa) in cases {
-        assert_eq!(t.text_to_ipa(text).ok().as_deref(), Some(*ipa), "{lang} {text}");
+        assert_eq!(
+            t.text_to_ipa(text).ok().as_deref(),
+            Some(*ipa),
+            "{lang} {text}"
+        );
     }
 }
 

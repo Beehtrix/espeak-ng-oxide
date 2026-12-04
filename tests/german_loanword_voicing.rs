@@ -47,7 +47,11 @@ fn german_words_still_devoice_before_and_after_a_loanword() {
     check(
         "de",
         "--ipa",
-        &[("tag", "tˈɑːk"), ("hund", "hˈʊnt"), ("der tag", "dɛɾ tˈɑːk")],
+        &[
+            ("tag", "tˈɑːk"),
+            ("hund", "hˈʊnt"),
+            ("der tag", "dɛɾ tˈɑːk"),
+        ],
     );
 }
 

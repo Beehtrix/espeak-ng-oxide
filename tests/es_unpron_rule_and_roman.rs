@@ -15,7 +15,11 @@ fn es() -> Option<Translator> {
 #[test]
 fn word_initial_x_continues_the_word() {
     let Some(t) = es() else { return };
-    for (word, ipa) in [("xilófono", "silˈofono"), ("xanadu", "sanˈaðu"), ("xiao", "sjˈao")] {
+    for (word, ipa) in [
+        ("xilófono", "silˈofono"),
+        ("xanadu", "sanˈaðu"),
+        ("xiao", "sjˈao"),
+    ] {
         assert_eq!(t.text_to_ipa(word).unwrap(), ipa, "{word}");
     }
 }

@@ -32,7 +32,10 @@ fn transcript(engine: &EspeakNg, text: &str) -> Option<String> {
     let (pcm, _rate, events) = engine.synth_with_events(text).ok()?;
     let mut out = String::new();
     // The C probe runs synchronously, which never delivers MSG_TERMINATED.
-    for ev in events.iter().filter(|e| !matches!(e.kind, EventKind::MsgTerminated)) {
+    for ev in events
+        .iter()
+        .filter(|e| !matches!(e.kind, EventKind::MsgTerminated))
+    {
         let (ty, value) = line(&ev.kind);
         let _ = writeln!(
             out,
@@ -50,7 +53,11 @@ fn dump() {
     let file = std::env::var("GOLDEN_EV_FILE").expect("GOLDEN_EV_FILE");
     let lang = std::env::var("GOLDEN_EV_LANG").expect("GOLDEN_EV_LANG");
     let data = std::env::var("GOLDEN_EV_DATA").expect("GOLDEN_EV_DATA");
-    let engine = EspeakNg::builder().voice(&lang).data_dir(Path::new(&data)).build().expect("engine");
+    let engine = EspeakNg::builder()
+        .voice(&lang)
+        .data_dir(Path::new(&data))
+        .build()
+        .expect("engine");
     let rows = std::fs::read_to_string(file).expect("rows");
     let mut out = String::new();
     for (i, text) in rows.lines().enumerate() {

@@ -13,6 +13,12 @@ fn ipa(lang: &str, text: &str) -> Option<String> {
 #[test]
 fn macedonian_two_thousand_is_feminine() {
     let Some(_) = ipa("mk", "1") else { return };
-    assert_eq!(ipa("mk", "2024").as_deref(), Some("dvˈe ˈiljadi dvˈaɛsˌɛtitʃˈɛtɪɾˌɪ"));
-    assert_eq!(ipa("mk", "2 xyz").as_deref().map(|s| s.starts_with("dvˈa")), Some(true));
+    assert_eq!(
+        ipa("mk", "2024").as_deref(),
+        Some("dvˈe ˈiljadi dvˈaɛsˌɛtitʃˈɛtɪɾˌɪ")
+    );
+    assert_eq!(
+        ipa("mk", "2 xyz").as_deref().map(|s| s.starts_with("dvˈa")),
+        Some(true)
+    );
 }

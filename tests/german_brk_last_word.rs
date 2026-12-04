@@ -53,5 +53,11 @@ fn brk_word_before_another_word_keeps_its_pause() {
 
 #[test]
 fn swahili_brk_word_follows_the_same_rule() {
-    check("sw", &[("habari za", "hab'aRi za"), ("habari za sana", "hab'aRi_! za s'ana")]);
+    check(
+        "sw",
+        &[
+            ("habari za", "hab'aRi za"),
+            ("habari za sana", "hab'aRi_! za s'ana"),
+        ],
+    );
 }

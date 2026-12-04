@@ -11,24 +11,104 @@ mod reading_cases;
 use reading_cases::{assert_events, assert_text, assert_wav, EventCase, TextCase, WavCase};
 
 const TEXT_CASES: &[TextCase] = &[
-    ("fr", "¬ ¬ ¬ ¬ ¬", "tirE_fakyltat'if tirE_fakyltat'if tirE_fakyltat'if", "tiʁɛfakyltatˈif tiʁɛfakyltatˈif tiʁɛfakyltatˈif"),
-    ("fr", "¬ ¬ ¬ ¬", "tirE_fakyltat'if tirE_fakyltat'if tirE_fakyltat'if", "tiʁɛfakyltatˈif tiʁɛfakyltatˈif tiʁɛfakyltatˈif"),
+    (
+        "fr",
+        "¬ ¬ ¬ ¬ ¬",
+        "tirE_fakyltat'if tirE_fakyltat'if tirE_fakyltat'if",
+        "tiʁɛfakyltatˈif tiʁɛfakyltatˈif tiʁɛfakyltatˈif",
+    ),
+    (
+        "fr",
+        "¬ ¬ ¬ ¬",
+        "tirE_fakyltat'if tirE_fakyltat'if tirE_fakyltat'if",
+        "tiʁɛfakyltatˈif tiʁɛfakyltatˈif tiʁɛfakyltatˈif",
+    ),
     ("uk", ", , , , ,", "k'oma k'oma k'oma", "kˈoma kˈoma kˈoma"),
     ("uk", ", , , ,", "k'oma k'oma k'oma", "kˈoma kˈoma kˈoma"),
-    ("hi", "। । । । ।", "p'u:rnwI*'a:m p'u:rnwI*'a:m p'u:rnwI*'a:m", "pˈuːrnwɪɾˈaːm pˈuːrnwɪɾˈaːm pˈuːrnwɪɾˈaːm"),
-    ("hi", "। । । ।", "p'u:rnwI*'a:m p'u:rnwI*'a:m p'u:rnwI*'a:m", "pˈuːrnwɪɾˈaːm pˈuːrnwɪɾˈaːm pˈuːrnwɪɾˈaːm"),
-    ("hi", "॥ ॥ ॥ ॥ ॥", "d'i:*g@wI*'a:m d'i:*g@wI*'a:m d'i:*g@wI*'a:m", "dˈiːɾɡəwɪɾˈaːm dˈiːɾɡəwɪɾˈaːm dˈiːɾɡəwɪɾˈaːm"),
-    ("hi", "॥ ॥ ॥ ॥", "d'i:*g@wI*'a:m d'i:*g@wI*'a:m d'i:*g@wI*'a:m", "dˈiːɾɡəwɪɾˈaːm dˈiːɾɡəwɪɾˈaːm dˈiːɾɡəwɪɾˈaːm"),
-    ("cs", "! ! ! ! !", "v'igR^itSn^i:k v'igR^itSn^i:k v'igR^itSn^i:k", "vˈiɡr̝itʃɲiːk vˈiɡr̝itʃɲiːk vˈiɡr̝itʃɲiːk"),
-    ("cs", "! ! ! !", "v'igR^itSn^i:k v'igR^itSn^i:k v'igR^itSn^i:k", "vˈiɡr̝itʃɲiːk vˈiɡr̝itʃɲiːk vˈiɡr̝itʃɲiːk"),
-    ("hr", ": : : : :", "dv'ototSk& dv'ototSk& dv'ototSk&", "dvˈototʃkæ dvˈototʃkæ dvˈototʃkæ"),
-    ("hr", ": : : :", "dv'ototSk& dv'ototSk& dv'ototSk&", "dvˈototʃkæ dvˈototʃkæ dvˈototʃkæ"),
-    ("hr", "! ! ! ! !", "'usklItSnIk 'usklItSnIk 'usklItSnIk", "ˈusklɪtʃnɪk ˈusklɪtʃnɪk ˈusklɪtʃnɪk"),
-    ("hr", "! ! ! !", "'usklItSnIk 'usklItSnIk 'usklItSnIk", "ˈusklɪtʃnɪk ˈusklɪtʃnɪk ˈusklɪtʃnɪk"),
-    ("sr", ": : : : :", "dv'ot&tSk& dv'ot&tSk& dv'ot&tSk&", "dvˈotɐtʃkɐ dvˈotɐtʃkɐ dvˈotɐtʃkɐ"),
-    ("sr", ": : : :", "dv'ot&tSk& dv'ot&tSk& dv'ot&tSk&", "dvˈotɐtʃkɐ dvˈotɐtʃkɐ dvˈotɐtʃkɐ"),
-    ("sr", "! ! ! ! !", "'uzvItSnIk 'uzvItSnIk 'uzvItSnIk", "ˈuzvɪtʃnɪk ˈuzvɪtʃnɪk ˈuzvɪtʃnɪk"),
-    ("sr", "! ! ! !", "'uzvItSnIk 'uzvItSnIk 'uzvItSnIk", "ˈuzvɪtʃnɪk ˈuzvɪtʃnɪk ˈuzvɪtʃnɪk"),
+    (
+        "hi",
+        "। । । । ।",
+        "p'u:rnwI*'a:m p'u:rnwI*'a:m p'u:rnwI*'a:m",
+        "pˈuːrnwɪɾˈaːm pˈuːrnwɪɾˈaːm pˈuːrnwɪɾˈaːm",
+    ),
+    (
+        "hi",
+        "। । । ।",
+        "p'u:rnwI*'a:m p'u:rnwI*'a:m p'u:rnwI*'a:m",
+        "pˈuːrnwɪɾˈaːm pˈuːrnwɪɾˈaːm pˈuːrnwɪɾˈaːm",
+    ),
+    (
+        "hi",
+        "॥ ॥ ॥ ॥ ॥",
+        "d'i:*g@wI*'a:m d'i:*g@wI*'a:m d'i:*g@wI*'a:m",
+        "dˈiːɾɡəwɪɾˈaːm dˈiːɾɡəwɪɾˈaːm dˈiːɾɡəwɪɾˈaːm",
+    ),
+    (
+        "hi",
+        "॥ ॥ ॥ ॥",
+        "d'i:*g@wI*'a:m d'i:*g@wI*'a:m d'i:*g@wI*'a:m",
+        "dˈiːɾɡəwɪɾˈaːm dˈiːɾɡəwɪɾˈaːm dˈiːɾɡəwɪɾˈaːm",
+    ),
+    (
+        "cs",
+        "! ! ! ! !",
+        "v'igR^itSn^i:k v'igR^itSn^i:k v'igR^itSn^i:k",
+        "vˈiɡr̝itʃɲiːk vˈiɡr̝itʃɲiːk vˈiɡr̝itʃɲiːk",
+    ),
+    (
+        "cs",
+        "! ! ! !",
+        "v'igR^itSn^i:k v'igR^itSn^i:k v'igR^itSn^i:k",
+        "vˈiɡr̝itʃɲiːk vˈiɡr̝itʃɲiːk vˈiɡr̝itʃɲiːk",
+    ),
+    (
+        "hr",
+        ": : : : :",
+        "dv'ototSk& dv'ototSk& dv'ototSk&",
+        "dvˈototʃkæ dvˈototʃkæ dvˈototʃkæ",
+    ),
+    (
+        "hr",
+        ": : : :",
+        "dv'ototSk& dv'ototSk& dv'ototSk&",
+        "dvˈototʃkæ dvˈototʃkæ dvˈototʃkæ",
+    ),
+    (
+        "hr",
+        "! ! ! ! !",
+        "'usklItSnIk 'usklItSnIk 'usklItSnIk",
+        "ˈusklɪtʃnɪk ˈusklɪtʃnɪk ˈusklɪtʃnɪk",
+    ),
+    (
+        "hr",
+        "! ! ! !",
+        "'usklItSnIk 'usklItSnIk 'usklItSnIk",
+        "ˈusklɪtʃnɪk ˈusklɪtʃnɪk ˈusklɪtʃnɪk",
+    ),
+    (
+        "sr",
+        ": : : : :",
+        "dv'ot&tSk& dv'ot&tSk& dv'ot&tSk&",
+        "dvˈotɐtʃkɐ dvˈotɐtʃkɐ dvˈotɐtʃkɐ",
+    ),
+    (
+        "sr",
+        ": : : :",
+        "dv'ot&tSk& dv'ot&tSk& dv'ot&tSk&",
+        "dvˈotɐtʃkɐ dvˈotɐtʃkɐ dvˈotɐtʃkɐ",
+    ),
+    (
+        "sr",
+        "! ! ! ! !",
+        "'uzvItSnIk 'uzvItSnIk 'uzvItSnIk",
+        "ˈuzvɪtʃnɪk ˈuzvɪtʃnɪk ˈuzvɪtʃnɪk",
+    ),
+    (
+        "sr",
+        "! ! ! !",
+        "'uzvItSnIk 'uzvItSnIk 'uzvItSnIk",
+        "ˈuzvɪtʃnɪk ˈuzvɪtʃnɪk ˈuzvɪtʃnɪk",
+    ),
 ];
 
 const WAV_CASES: &[WavCase] = &[
@@ -53,24 +133,96 @@ const WAV_CASES: &[WavCase] = &[
 ];
 
 const EVENT_CASES: &[EventCase] = &[
-    ("fr", "¬ ¬ ¬ ¬ ¬", "1:1:1:num=1 1:3:1:num=2 1:5:1:num=3 5:9:0:num=1 samples=71126"),
-    ("fr", "¬ ¬ ¬ ¬", "1:1:1:num=1 1:3:1:num=2 1:5:1:num=3 5:7:0:num=1 samples=71126"),
-    ("uk", ", , , , ,", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=35536"),
-    ("uk", ", , , ,", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=35536"),
-    ("hi", "। । । । ।", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=47322"),
-    ("hi", "। । । ।", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=47322"),
-    ("hi", "॥ ॥ ॥ ॥ ॥", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=53580"),
-    ("hi", "॥ ॥ ॥ ॥", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=53580"),
-    ("cs", "! ! ! ! !", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=56202"),
-    ("cs", "! ! ! !", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=56202"),
-    ("hr", ": : : : :", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=46554"),
-    ("hr", ": : : :", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=46554"),
-    ("hr", "! ! ! ! !", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=45619"),
-    ("hr", "! ! ! !", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=45619"),
-    ("sr", ": : : : :", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=46649"),
-    ("sr", ": : : :", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=46649"),
-    ("sr", "! ! ! ! !", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=45301"),
-    ("sr", "! ! ! !", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=45301"),
+    (
+        "fr",
+        "¬ ¬ ¬ ¬ ¬",
+        "1:1:1:num=1 1:3:1:num=2 1:5:1:num=3 5:9:0:num=1 samples=71126",
+    ),
+    (
+        "fr",
+        "¬ ¬ ¬ ¬",
+        "1:1:1:num=1 1:3:1:num=2 1:5:1:num=3 5:7:0:num=1 samples=71126",
+    ),
+    (
+        "uk",
+        ", , , , ,",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=35536",
+    ),
+    (
+        "uk",
+        ", , , ,",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=35536",
+    ),
+    (
+        "hi",
+        "। । । । ।",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=47322",
+    ),
+    (
+        "hi",
+        "। । । ।",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=47322",
+    ),
+    (
+        "hi",
+        "॥ ॥ ॥ ॥ ॥",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=53580",
+    ),
+    (
+        "hi",
+        "॥ ॥ ॥ ॥",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=53580",
+    ),
+    (
+        "cs",
+        "! ! ! ! !",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=56202",
+    ),
+    (
+        "cs",
+        "! ! ! !",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=56202",
+    ),
+    (
+        "hr",
+        ": : : : :",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=46554",
+    ),
+    (
+        "hr",
+        ": : : :",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=46554",
+    ),
+    (
+        "hr",
+        "! ! ! ! !",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=45619",
+    ),
+    (
+        "hr",
+        "! ! ! !",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=45619",
+    ),
+    (
+        "sr",
+        ": : : : :",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=46649",
+    ),
+    (
+        "sr",
+        ": : : :",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=46649",
+    ),
+    (
+        "sr",
+        "! ! ! ! !",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:9:0:num=1 samples=45301",
+    ),
+    (
+        "sr",
+        "! ! ! !",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 5:7:0:num=1 samples=45301",
+    ),
 ];
 
 #[test]

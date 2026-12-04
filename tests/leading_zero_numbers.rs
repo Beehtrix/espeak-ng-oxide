@@ -32,7 +32,10 @@ fn leading_zeros_join_into_one_word() {
     check("de", &[("007", "nˈʊlnˈʊl zˈiːbən")]);
     check("fr", &[("007", "zeʁozeʁo sˈɛt")]);
     check("ru", &[("007", "nˈoɭnˈoɭ sʲˈejm")]);
-    check("ar", &[("007", "s̪-ˈifrs̪-ˈifr sˈabʕʕˌa"), ("05", "s̪-ˈifr xˈamsa")]);
+    check(
+        "ar",
+        &[("007", "s̪-ˈifrs̪-ˈifr sˈabʕʕˌa"), ("05", "s̪-ˈifr xˈamsa")],
+    );
 }
 
 #[test]

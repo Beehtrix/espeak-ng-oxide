@@ -22,7 +22,10 @@ fn hindi_lakh_groups() {
     check(
         "hi",
         &[
-            ("12,34,567", "bˈaːɾəh lˈaːkʰ cˈɔ̃tis hˈʌɟaːɾ pˈa\u{303}csˈɔː sˈʌr.səʈʰ"),
+            (
+                "12,34,567",
+                "bˈaːɾəh lˈaːkʰ cˈɔ̃tis hˈʌɟaːɾ pˈa\u{303}csˈɔː sˈʌr.səʈʰ",
+            ),
             ("1,23,456", "ˈeːk lˈaːkʰ tˈeːis hˈʌɟaːɾ cˈaːrsˈɔː cʰˈʌpːən"),
             ("1,23,45", "ˈeːksˈɔː tˈeːis paɪntˈaːlis"),
             (
@@ -38,7 +41,13 @@ fn hindi_lakh_groups() {
 fn bengali_and_urdu_lakh_groups() {
     check(
         "bn",
-        &[("1,23,45,678", "ˈæk kˈoʈi tˈejʃ lˈakʰ pˈɔ̃jtallˈiʃ hˈajaɾ tʃʰˈɔʃˈo ˈaʈattˈɔɾ")],
+        &[(
+            "1,23,45,678",
+            "ˈæk kˈoʈi tˈejʃ lˈakʰ pˈɔ̃jtallˈiʃ hˈajaɾ tʃʰˈɔʃˈo ˈaʈattˈɔɾ",
+        )],
     );
-    check("ur", &[("1,23,456", "ˈeːk lˈaːkʰ teːˈiːs hazˈaːr cˈaːrsˈaʊ cʰˈappan")]);
+    check(
+        "ur",
+        &[("1,23,456", "ˈeːk lˈaːkʰ teːˈiːs hazˈaːr cˈaːrsˈaʊ cʰˈappan")],
+    );
 }

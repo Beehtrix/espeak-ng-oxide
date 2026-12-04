@@ -14,7 +14,11 @@ fn run(flag: &str, lang: &str, text: &str) -> Option<String> {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().replace('\n', " "))
+    Some(
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .replace('\n', " "),
+    )
 }
 
 /// Rows are `(lang, text, ipa, mnemonics)`.
@@ -38,9 +42,24 @@ fn check(rows: &[(&str, &str, &str, &str)]) {
 #[test]
 fn arabic_ain_named_through_another_translator_uses_its_default_stress() {
     check(&[
-        ("en", "ع", "ˈaɹəbɪk(ar)ʕʕˈaːjn(en)", "_:'ar@bIk(ar)A-'a:jn(en)"),
-        ("de", "ع", "arˈɑbɪʃ(ar)ʕʕˈaːjn(de)", "_:aR'AbIS(ar)A-'a:jn(de)"),
-        ("fr", "ع", "(en)ˈaɹəbɪk(fr)ʰcFʀ-ˈaːjn", "_:(en)'ar@bIk(fr)#cFR-'a:jn"),
+        (
+            "en",
+            "ع",
+            "ˈaɹəbɪk(ar)ʕʕˈaːjn(en)",
+            "_:'ar@bIk(ar)A-'a:jn(en)",
+        ),
+        (
+            "de",
+            "ع",
+            "arˈɑbɪʃ(ar)ʕʕˈaːjn(de)",
+            "_:aR'AbIS(ar)A-'a:jn(de)",
+        ),
+        (
+            "fr",
+            "ع",
+            "(en)ˈaɹəbɪk(fr)ʰcFʀ-ˈaːjn",
+            "_:(en)'ar@bIk(fr)#cFR-'a:jn",
+        ),
     ]);
 }
 
@@ -83,5 +102,10 @@ fn spelling_stress_keeps_only_the_first_primary() {
 
 #[test]
 fn syllabic_marker_after_a_vowel_of_the_voice_table_is_not_written() {
-    check(&[("ku", "ع", "(en)ˈaɹəbɪk(ku)ɔˈaːjn", "_:(en)'ar@bIk(ku)O'a:jn")]);
+    check(&[(
+        "ku",
+        "ع",
+        "(en)ˈaɹəbɪk(ku)ɔˈaːjn",
+        "_:(en)'ar@bIk(ku)O'a:jn",
+    )]);
 }

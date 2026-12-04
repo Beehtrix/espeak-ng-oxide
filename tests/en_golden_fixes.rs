@@ -32,7 +32,9 @@ fn check_phonemes(cases: &[(&str, &str)]) {
             .env("ESPEAK_DATA_PATH", data)
             .output()
             .expect("run cli");
-        let got = String::from_utf8_lossy(&out.stdout).trim().replace('\n', " ");
+        let got = String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .replace('\n', " ");
         assert_eq!(&got, want, "text {text:?}");
     }
 }
@@ -49,7 +51,12 @@ fn start_of_word_rules_decide_whether_a_word_is_spelled() {
 
 #[test]
 fn superscript_two_and_three_read_as_digits() {
-    check(&[("²", "tˈuː"), ("³", "θɹˈiː"), ("x²", "ˈɛks tˈuː"), ("10³", "tˈɛn θɹˈiː")]);
+    check(&[
+        ("²", "tˈuː"),
+        ("³", "θɹˈiː"),
+        ("x²", "ˈɛks tˈuː"),
+        ("10³", "tˈɛn θɹˈiː"),
+    ]);
 }
 
 #[test]
@@ -92,7 +99,10 @@ fn abbrev_flag_survives_a_suffix_stem_lookup() {
 fn letters_of_other_alphabets_are_announced_by_alphabet_name() {
     check(&[
         ("ר", "hˈiːbɹuːrˈeʃ"),
-        ("שלום", "hˈiːbɹuːʃin hˈiːbɹuːlˈamed hˈiːbɹuːvˈav hˈiːbɹuːmˈem"),
+        (
+            "שלום",
+            "hˈiːbɹuːʃin hˈiːbɹuːlˈamed hˈiːbɹuːvˈav hˈiːbɹuːmˈem",
+        ),
         ("ز", "ˈaɹəbɪk(ar)zˈaːj(en)"),
         ("ა", "dʒˈɔːdʒən(ka)ˈa(en)"),
         ("ক", "bɛŋɡˈɑːli(bn)kˈɔ(en)"),

@@ -25,7 +25,10 @@ fn phonemes(markup: bool, text: &str) -> String {
 }
 
 fn wav_bytes(markup: bool, text: &str) -> u64 {
-    let dir = std::env::temp_dir().join(format!("embedded_unknown_letter_{}_{markup}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "embedded_unknown_letter_{}_{markup}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let wav = dir.join("out.wav");
     let path = wav.to_str().expect("utf-8 path");
@@ -43,13 +46,20 @@ fn wav_bytes(markup: bool, text: &str) -> u64 {
 #[test]
 fn an_unknown_command_letter_is_read_as_text() {
     for markup in [false, true] {
-        assert_eq!(phonemes(markup, "go\u{01}5Qb"), "g,oU f'aIv kj,u:b'i:", "-m {markup}");
+        assert_eq!(
+            phonemes(markup, "go\u{01}5Qb"),
+            "g,oU f'aIv kj,u:b'i:",
+            "-m {markup}"
+        );
     }
 }
 
 #[test]
 fn a_sign_before_an_unknown_command_letter_is_read_as_text() {
-    assert_eq!(phonemes(false, "go\u{01}+5Qb"), "g,oU pl'Vs f'aIv kj,u:b'i:");
+    assert_eq!(
+        phonemes(false, "go\u{01}+5Qb"),
+        "g,oU pl'Vs f'aIv kj,u:b'i:"
+    );
 }
 
 #[test]
@@ -65,6 +75,10 @@ fn a_known_command_letter_is_still_consumed() {
 #[test]
 fn an_unknown_command_letter_makes_the_c_sample_count() {
     for markup in [false, true] {
-        assert_eq!(wav_bytes(markup, "go\u{01}5Qb"), 57378, "-m {markup}: C writes 57378 bytes");
+        assert_eq!(
+            wav_bytes(markup, "go\u{01}5Qb"),
+            57378,
+            "-m {markup}: C writes 57378 bytes"
+        );
     }
 }

@@ -3,12 +3,16 @@
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    Translator::new_default(lang).ok().map(|t| t.text_to_ipa(text).unwrap())
+    Translator::new_default(lang)
+        .ok()
+        .map(|t| t.text_to_ipa(text).unwrap())
 }
 
 #[test]
 fn nepali_keeps_final_schwa() {
-    let Some(i) = ipa("ne", "अधिकार") else { return };
+    let Some(i) = ipa("ne", "अधिकार") else {
+        return;
+    };
     assert_eq!(i, "ˌədʰɪkˈaːɾə");
     assert_eq!(ipa("ne", "तीर").unwrap(), "tˈɪːɾə");
 }

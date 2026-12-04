@@ -20,39 +20,61 @@ fn check(lang: &str, rows: &[(&str, &str)]) {
 
 #[test]
 fn tamil_variants_before_scale_words() {
-    check("ta", &[
-        ("2024", "ˈiɹʌɳɖ ˌaːjiɹˌʌttʉ ˌiɹʉbˌʌttʉnˌaːnɡʉ"),
-        ("12345", "pˈʌnniɹˌʌɳɖ aːjˌiɹʌttʉ mˈunnuːʈʈrˌi naːrpˌʌttʉˌaɪndʉ"),
-        ("25000", "ˈiɹʉbˌʌttʉˌaɪnd aːjˌiɹəm"),
-        ("100000", "ˈoɹʉlˌʌɖtʃəm"),
-    ]);
+    check(
+        "ta",
+        &[
+            ("2024", "ˈiɹʌɳɖ ˌaːjiɹˌʌttʉ ˌiɹʉbˌʌttʉnˌaːnɡʉ"),
+            (
+                "12345",
+                "pˈʌnniɹˌʌɳɖ aːjˌiɹʌttʉ mˈunnuːʈʈrˌi naːrpˌʌttʉˌaɪndʉ",
+            ),
+            ("25000", "ˈiɹʉbˌʌttʉˌaɪnd aːjˌiɹəm"),
+            ("100000", "ˈoɹʉlˌʌɖtʃəm"),
+        ],
+    );
 }
 
 #[test]
 fn malayalam_feminine_forms_before_thousand() {
-    check("ml", &[
-        ("2024", "ɾˈəɳd ˈaːjirˌɐtti ˌiɾuvˌɐttinˌaːlɨ"),
-        ("3000", "mˈuːv ˈaːjirəm"),
-        ("25000", "ˈiɾuvɐttˈɐiːj ˈaːjirəm"),
-        ("1100", "ˈaːjirˌɐtti ˌoɾɨnˌuːɾɨ"),
-        ("11100", "pˌɐtinˌonnɨ ˈaːjirˌɐtti ˈoɾɨnˌuːɾɨ"),
-    ]);
+    check(
+        "ml",
+        &[
+            ("2024", "ɾˈəɳd ˈaːjirˌɐtti ˌiɾuvˌɐttinˌaːlɨ"),
+            ("3000", "mˈuːv ˈaːjirəm"),
+            ("25000", "ˈiɾuvɐttˈɐiːj ˈaːjirəm"),
+            ("1100", "ˈaːjirˌɐtti ˌoɾɨnˌuːɾɨ"),
+            ("11100", "pˌɐtinˌonnɨ ˈaːjirˌɐtti ˈoɾɨnˌuːɾɨ"),
+        ],
+    );
 }
 
 #[test]
 fn telugu_exact_hundred_before_scale() {
-    check("te", &[
-        ("5000000000", "ˈaɪduʋˌandalˌu kotlu"),
-        ("7000000000", "ʲˈeːɖuʋˌandalˌu kotlu"),
-    ]);
+    check(
+        "te",
+        &[
+            ("5000000000", "ˈaɪduʋˌandalˌu kotlu"),
+            ("7000000000", "ʲˈeːɖuʋˌandalˌu kotlu"),
+        ],
+    );
 }
 
 #[test]
 fn comma_group_reads_as_plain_number_in_lakh_languages() {
-    let Ok(t) = Translator::new_default("ta") else { return };
-    assert_eq!(t.text_to_ipa("1,234").unwrap(), t.text_to_ipa("1234").unwrap());
-    let Ok(h) = Translator::new_default("hi") else { return };
-    assert_eq!(h.text_to_ipa("1,234").unwrap(), h.text_to_ipa("1234").unwrap());
+    let Ok(t) = Translator::new_default("ta") else {
+        return;
+    };
+    assert_eq!(
+        t.text_to_ipa("1,234").unwrap(),
+        t.text_to_ipa("1234").unwrap()
+    );
+    let Ok(h) = Translator::new_default("hi") else {
+        return;
+    };
+    assert_eq!(
+        h.text_to_ipa("1,234").unwrap(),
+        h.text_to_ipa("1234").unwrap()
+    );
 }
 
 #[test]

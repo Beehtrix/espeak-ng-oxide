@@ -16,7 +16,11 @@ fn ipa_raw(text: &str) -> Option<String> {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).trim_end_matches('\n').to_string())
+    Some(
+        String::from_utf8_lossy(&out.stdout)
+            .trim_end_matches('\n')
+            .to_string(),
+    )
 }
 
 #[test]

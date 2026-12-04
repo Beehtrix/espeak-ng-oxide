@@ -18,7 +18,10 @@ fn arabic_word_with_an_unknown_letter_is_spelled_in_kurdish() {
             " (en)ˈaɹəbɪk(ku)bˈaːʔ (en)ˈaɹəbɪk(ku)tipaʃɛʃdɛpˈendʒ (en)ˈaɹəbɪk(ku)rˈaʊːʔ",
         ),
         ("ڕ", "(en)ˈaɹəbɪk(ku)tipaʃɛʃnɛhpˈendʒ"),
-        ("ژێ", " (en)ˈaɹəbɪk(ku)tipaʃɛʃnɛhhɛjʃt (en)ˈaɹəbɪk(ku)tipaʃɛʃdʒˈeɛ"),
+        (
+            "ژێ",
+            " (en)ˈaɹəbɪk(ku)tipaʃɛʃnɛhhɛjʃt (en)ˈaɹəbɪk(ku)tipaʃɛʃdʒˈeɛ",
+        ),
         ("هو", "(ar)hˈuwa(ku)"),
         ("ەر", "(ar)r(ku)"),
         ("ڕوو", "(ar)ww(ku)"),

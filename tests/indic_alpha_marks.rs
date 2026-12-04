@@ -10,7 +10,9 @@ fn cli(lang: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 #[test]
@@ -29,7 +31,11 @@ fn vedic_accent_marks_are_word_letters_in_every_indic_voice() {
         ("hi", "\u{915}\u{953}", "k'@ Vks.@r_|n'O:_|p'a~c_|t'i:n_:"),
         ("hi", "\u{915}\u{954}", "k'@ Vks.@r_|n'O:_|p'a~c_|c'a:r_:"),
         ("kn", "\u{c95}\u{951}", "k'a _:(en)h'Indi(kn)Ud'a:t"),
-        ("si", "\u{d9a}\u{954}", "k'@ _:(en)h'Indi(si)l'et@_|n'av@j@_|p'ah@_|h'at@r@_:"),
+        (
+            "si",
+            "\u{d9a}\u{954}",
+            "k'@ _:(en)h'Indi(si)l'et@_|n'av@j@_|p'ah@_|h'at@r@_:",
+        ),
     ];
     for (lang, text, want) in rows {
         assert_eq!(cli(lang, text), want, "{lang} {text:?}");

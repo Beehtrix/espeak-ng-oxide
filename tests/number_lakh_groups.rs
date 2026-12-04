@@ -4,7 +4,9 @@
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    Translator::new_default(lang).ok().map(|t| t.text_to_ipa(text).unwrap())
+    Translator::new_default(lang)
+        .ok()
+        .map(|t| t.text_to_ipa(text).unwrap())
 }
 
 #[test]
@@ -24,7 +26,9 @@ fn hindi_lakh_and_crore() {
 
 #[test]
 fn bengali_lakh_and_crore() {
-    let Some(i) = ipa("bn", "1000000") else { return };
+    let Some(i) = ipa("bn", "1000000") else {
+        return;
+    };
     assert_eq!(i, "dˈɔʃ lˈakʰ");
     assert_eq!(
         ipa("bn", "12345678").unwrap(),
@@ -34,7 +38,9 @@ fn bengali_lakh_and_crore() {
 
 #[test]
 fn nepali_lakh() {
-    let Some(i) = ipa("ne", "1000000") else { return };
+    let Some(i) = ipa("ne", "1000000") else {
+        return;
+    };
     assert_eq!(i, "dˈʌs lˈaːkʰə");
     assert_eq!(ipa("ne", "100000").unwrap(), "eːk lˈaːkʰə");
 }

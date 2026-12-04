@@ -16,7 +16,9 @@ fn check_with(flag: &str, cases: &[(&str, &str)]) {
             .env("ESPEAK_DATA_PATH", data)
             .output()
             .expect("run cli");
-        let got = String::from_utf8_lossy(&out.stdout).trim().replace('\n', " ");
+        let got = String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .replace('\n', " ");
         assert_eq!(&got, want, "text {text:?}");
     }
 }
@@ -29,15 +31,16 @@ fn lengthened_vowel_still_glides_into_a_vowel() {
         ("stiano", "st'i:;ano"),
         ("lucia", "lUtS'i:;a"),
     ]);
-    check_ipa(&[("spie", "spˈiːe"), ("siano", "sˈiːano"), ("lucia", "lʊtʃˈiːa")]);
+    check_ipa(&[
+        ("spie", "spˈiːe"),
+        ("siano", "sˈiːano"),
+        ("lucia", "lʊtʃˈiːa"),
+    ]);
 }
 
 #[test]
 fn word_pause_replaces_the_glide_at_a_word_end() {
-    check_phonemes(&[
-        ("adsl", "a dI_| esse_| 'Elle"),
-        ("ibm", "i bI_| 'Emme"),
-    ]);
+    check_phonemes(&[("adsl", "a dI_| esse_| 'Elle"), ("ibm", "i bI_| 'Emme")]);
 }
 
 #[test]
@@ -47,7 +50,10 @@ fn cyrillic_letter_handed_to_russian_is_announced() {
         ("ш", "_:tSIR'illIko_:(ru)S'A(it)"),
         ("x м", "'iks _:tSIR'illIko_:(ru)'Em(it)"),
     ]);
-    check_ipa(&[("ц", "tʃɪrˈillɪko(ru)tsˈɛ(it)"), ("ж", "tʃɪrˈillɪko(ru)ʒˈɛ(it)")]);
+    check_ipa(&[
+        ("ц", "tʃɪrˈillɪko(ru)tsˈɛ(it)"),
+        ("ж", "tʃɪrˈillɪko(ru)ʒˈɛ(it)"),
+    ]);
 }
 
 #[test]

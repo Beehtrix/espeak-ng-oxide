@@ -85,11 +85,17 @@ fn tamil_groups_digits_in_lakh_units() {
     assert_eq!(words[1], "mˈuːnrʉnˌaːnɡʉ", "{out}");
     let long = need!("ta", "12345678901234567");
     assert_eq!(long.split_whitespace().count(), 6, "{long}");
-    assert!(long.ends_with("ˈonrʉˌiɹʌɳɖʉ mˈuːnrʉnˌaːnɡʉ ˈaɪndʉˌaːrʉʲˌeːɻʉ"), "{long}");
+    assert!(
+        long.ends_with("ˈonrʉˌiɹʌɳɖʉ mˈuːnrʉnˌaːnɡʉ ˈaɪndʉˌaːrʉʲˌeːɻʉ"),
+        "{long}"
+    );
 }
 
 #[test]
 fn leading_zero_strings_of_five_digits_or_more_are_grouped() {
-    assert_eq!(need!("de", "0123567"), "nˈʊl ˈaɪnstsvˈaɪdɾˈaɪ fˈʏnfzˈɛkszˈiːbən");
+    assert_eq!(
+        need!("de", "0123567"),
+        "nˈʊl ˈaɪnstsvˈaɪdɾˈaɪ fˈʏnfzˈɛkszˈiːbən"
+    );
     assert_eq!(need!("ku", "0123567"), "sˈɪfr jˈɛkdˈʊsˈe pˈendʒʃˈɛʃhˈɛft");
 }

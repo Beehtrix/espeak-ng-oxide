@@ -24,7 +24,10 @@ fn conjunction_opening_a_later_group_is_stressed() {
             "222222",
             "mˌiʔatˈaːnwa ʔiθnˈaːnwaʕiʃrˈuːn ʔˈalf wˌamiʔatˈaːnwa ʔiθnˈaːnwaʕiʃrˈuːn",
         ),
-        ("201201", "mˌiʔatˈaːnwa wˈaːħid ʔˈalf wˌamiʔatˈaːnwa wˈaːħid"),
+        (
+            "201201",
+            "mˌiʔatˈaːnwa wˈaːħid ʔˈalf wˌamiʔatˈaːnwa wˈaːħid",
+        ),
         ("300300", "θalˈaːθumˌiʔa ʔˈalf wˌaθalˈaːθumˌiʔa"),
         (
             "12345",
@@ -50,8 +53,14 @@ fn millions_group_is_stressed_on_its_own() {
 #[test]
 fn groups_without_a_leading_conjunction_are_unchanged() {
     check(&[
-        ("123456", "mˈiʔawˌa θalˈaːθawˌaʕiʃrˈuːn ʔˈalf waʔˈarbaʕʕˌumiʔˌawa sˈitːawˌaxamsˈuːn"),
-        ("777777", "sˈabʕʕˌumiʔˌawa sˈabʕʕˌawasˌabʕʕˈuːn ʔˈalf wasˈabʕʕˌumiʔˌawa sˈabʕʕˌawasˌabʕʕˈuːn"),
+        (
+            "123456",
+            "mˈiʔawˌa θalˈaːθawˌaʕiʃrˈuːn ʔˈalf waʔˈarbaʕʕˌumiʔˌawa sˈitːawˌaxamsˈuːn",
+        ),
+        (
+            "777777",
+            "sˈabʕʕˌumiʔˌawa sˈabʕʕˌawasˌabʕʕˈuːn ʔˈalf wasˈabʕʕˌumiʔˌawa sˈabʕʕˌawasˌabʕʕˈuːn",
+        ),
         ("1000", "ʔˈalf"),
     ]);
 }

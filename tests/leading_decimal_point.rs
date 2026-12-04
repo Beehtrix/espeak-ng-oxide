@@ -33,7 +33,11 @@ fn dot_is_glued_to_the_digits() {
 
 #[test]
 fn languages_whose_rules_drop_the_dot_read_only_digits() {
-    check(&[("ku", ".5", "p'endZ"), ("ku", "x.5", "x'e p'endZ"), ("ar", ".5", "x'amsa")]);
+    check(&[
+        ("ku", ".5", "p'endZ"),
+        ("ku", "x.5", "x'e p'endZ"),
+        ("ar", ".5", "x'amsa"),
+    ]);
 }
 
 #[test]

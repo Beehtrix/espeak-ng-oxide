@@ -6,7 +6,11 @@ use espeak_ng::Translator;
 
 #[test]
 fn spelled_words_keep_only_the_first_primary_stress() {
-    for (lang, cda) in [("bs", "tsˈədˌəˌæ"), ("hr", "tsˈədˌəˌæ"), ("sr", "tsˈədˌəˌɐ")] {
+    for (lang, cda) in [
+        ("bs", "tsˈədˌəˌæ"),
+        ("hr", "tsˈədˌəˌæ"),
+        ("sr", "tsˈədˌəˌɐ"),
+    ] {
         let Some(t) = Translator::new(lang, None).ok() else {
             eprintln!("[SKIP] no {lang} data");
             continue;

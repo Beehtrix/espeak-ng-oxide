@@ -22,7 +22,9 @@ fn phoneme_cases(cases: &[(&str, &str)]) {
             .env("ESPEAK_DATA_PATH", data)
             .output()
             .expect("run cli");
-        let got = String::from_utf8_lossy(&out.stdout).trim().replace('\n', " ");
+        let got = String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .replace('\n', " ");
         assert_eq!(&got, want, "text {text:?}");
     }
 }

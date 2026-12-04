@@ -7,7 +7,9 @@ fn cli(lang: &str, flag: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 fn cases(lang: &str, flag: &str, rows: &[(&str, &str)]) {
@@ -23,7 +25,10 @@ fn a_lone_tone_sign_is_not_spelled_as_a_letter() {
         "-x",
         &[
             ("လေပူဖောင်း", "l,e3pu1ph'au2N _|"),
-            ("လိင်ပြောင်းခြင်း သင်္ကေတ", "l'iN _| pr'au2N _| khrN _| DN _| k'e3t"),
+            (
+                "လိင်ပြောင်းခြင်း သင်္ကေတ",
+                "l'iN _| pr'au2N _| khrN _| DN _| k'e3t",
+            ),
             ("စမ်းသပ်ခန်း ဝတ်စုံ", "sm _| Dp _| khn _| wt _| s'u3a"),
         ],
     );

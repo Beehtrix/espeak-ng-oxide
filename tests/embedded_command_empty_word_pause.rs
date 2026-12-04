@@ -18,15 +18,60 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 const CASES: [Case; 9] = [
-    ("en", "<speak>cat <mark name=\"m\"/>_ dog</speak>", "kˈat dˈɒɡ", "k'at d'0g"),
-    ("de", "<speak>Hund <mark name=\"m\"/>_ Katze</speak>", "hˈʊnt kˈatsə", "h'Unt k'ats@"),
-    ("fr", "<speak>chat <mark name=\"m\"/>_ chien</speak>", "ʃˈa ʃjˈɛ̃", "S'a Sj'E~"),
-    ("en", "<speak>cat <mark name=\"m\"/>__ dog</speak>", "kˈat dˈɒɡ", "k'at d'0g"),
-    ("en", "<speak>cat <mark name=\"m\"/>( dog</speak>", "kˈat  dˈɒɡ", "k'at _|_:_: d'0g"),
-    ("en", "<speak>cat <mark name=\"m\"/>\" dog</speak>", "kˈat  dˈɒɡ", "k'at _|_:_: d'0g"),
-    ("en", "<speak>cat <mark name=\"m\"/>' dog</speak>", "kˈat dˈɒɡ", "k'at_:_: d'0g"),
-    ("de", "<speak>Hund <mark name=\"m\"/>( Katze</speak>", "hˈʊnt  kˈatsə", "h'Unt _|_:_: k'ats@"),
-    ("es", "<speak>perro <mark name=\"m\"/>\" gato</speak>", "pˈero  ɡˈato", "p'eR2o _|_:_: g'ato"),
+    (
+        "en",
+        "<speak>cat <mark name=\"m\"/>_ dog</speak>",
+        "kˈat dˈɒɡ",
+        "k'at d'0g",
+    ),
+    (
+        "de",
+        "<speak>Hund <mark name=\"m\"/>_ Katze</speak>",
+        "hˈʊnt kˈatsə",
+        "h'Unt k'ats@",
+    ),
+    (
+        "fr",
+        "<speak>chat <mark name=\"m\"/>_ chien</speak>",
+        "ʃˈa ʃjˈɛ̃",
+        "S'a Sj'E~",
+    ),
+    (
+        "en",
+        "<speak>cat <mark name=\"m\"/>__ dog</speak>",
+        "kˈat dˈɒɡ",
+        "k'at d'0g",
+    ),
+    (
+        "en",
+        "<speak>cat <mark name=\"m\"/>( dog</speak>",
+        "kˈat  dˈɒɡ",
+        "k'at _|_:_: d'0g",
+    ),
+    (
+        "en",
+        "<speak>cat <mark name=\"m\"/>\" dog</speak>",
+        "kˈat  dˈɒɡ",
+        "k'at _|_:_: d'0g",
+    ),
+    (
+        "en",
+        "<speak>cat <mark name=\"m\"/>' dog</speak>",
+        "kˈat dˈɒɡ",
+        "k'at_:_: d'0g",
+    ),
+    (
+        "de",
+        "<speak>Hund <mark name=\"m\"/>( Katze</speak>",
+        "hˈʊnt  kˈatsə",
+        "h'Unt _|_:_: k'ats@",
+    ),
+    (
+        "es",
+        "<speak>perro <mark name=\"m\"/>\" gato</speak>",
+        "pˈero  ɡˈato",
+        "p'eR2o _|_:_: g'ato",
+    ),
 ];
 
 #[test]
@@ -36,7 +81,9 @@ fn phonemeless_word_with_embedded_command_gets_a_pause() {
         for (flag, want) in [("--ipa", ipa), ("-x", x)] {
             let got = run(lang, flag, text);
             if got != want {
-                failures.push(format!("{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"));
+                failures.push(format!(
+                    "{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"
+                ));
             }
         }
     }

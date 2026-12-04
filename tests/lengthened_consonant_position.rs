@@ -31,13 +31,24 @@ fn word_initial_geminate_moves_to_the_previous_word() {
 
 #[test]
 fn clause_initial_consonant_is_not_doubled() {
-    check("ar", &[("عمرو", "ʕʕmr"), ("عمرو ب", "ʕʕmr bˈaːʔ"), ("ب، عمرو", "bˈaːʔ\nʕʕmr")]);
+    check(
+        "ar",
+        &[
+            ("عمرو", "ʕʕmr"),
+            ("عمرو ب", "ʕʕmr bˈaːʔ"),
+            ("ب، عمرو", "bˈaːʔ\nʕʕmr"),
+        ],
+    );
 }
 
 #[test]
 fn word_internal_geminates_are_unchanged() {
     check(
         "it",
-        &[("mamma", "mˈamma"), ("anno", "ˈanno"), ("la mamma", "la mˈamma")],
+        &[
+            ("mamma", "mˈamma"),
+            ("anno", "ˈanno"),
+            ("la mamma", "la mˈamma"),
+        ],
     );
 }

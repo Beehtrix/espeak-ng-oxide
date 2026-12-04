@@ -34,7 +34,11 @@ fn comma_groups_thousands_unless_the_language_decimal_is_a_comma() {
 #[test]
 fn typed_four_digit_group_is_two_words() {
     check(&[
-        ("ar", "1,234", "ʔˈalf wˌamiʔatˈaːnwa ʔˈarbaʕʕˌawaθˌalaːθˈuːn"),
+        (
+            "ar",
+            "1,234",
+            "ʔˈalf wˌamiʔatˈaːnwa ʔˈarbaʕʕˌawaθˌalaːθˈuːn",
+        ),
         ("en", "1,234", "wˈɒn θˈaʊzənd tˈuːhˈʌndɹɪdən θˈɜːti fˈɔː"),
     ]);
 }

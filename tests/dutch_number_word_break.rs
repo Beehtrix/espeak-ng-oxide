@@ -33,7 +33,11 @@ fn vowel_initial_small_numbers_space_the_break() {
 
 #[test]
 fn numbers_with_hundreds_or_thousands_keep_the_break_attached() {
-    check(&[("8000", "_!'Ax! t,WyzEnt"), ("1000", "d'WyzEnt"), ("2", "tv#'e:")]);
+    check(&[
+        ("8000", "_!'Ax! t,WyzEnt"),
+        ("1000", "d'WyzEnt"),
+        ("2", "tv#'e:"),
+    ]);
 }
 
 #[test]
@@ -58,5 +62,9 @@ fn later_groups_follow_the_same_rule() {
 
 #[test]
 fn vowel_initial_ordinals_space_the_break() {
-    check(&[("1e", "_! 'I:rst@"), ("8e", "_! 'Axtst@"), ("21e", "_! 'e:nEntv#,Int@xst@")]);
+    check(&[
+        ("1e", "_! 'I:rst@"),
+        ("8e", "_! 'Axtst@"),
+        ("21e", "_! 'e:nEntv#,Int@xst@"),
+    ]);
 }

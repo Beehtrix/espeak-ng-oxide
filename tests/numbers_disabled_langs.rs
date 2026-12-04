@@ -20,15 +20,18 @@ fn check(lang: &str, rows: &[(&str, &str)]) {
 
 #[test]
 fn quechua_reads_digits_one_by_one() {
-    check("qu", &[
-        ("7", "kˈantʃis"),
-        ("42", "tˌawaˈiskaj"),
-        ("100", "hˌuktʃʔusaktʃʔˈusak"),
-        ("2024", "ˌiskajtʃʔˌusakˌiskajtˈawa"),
-        ("1234567", "hˈuk ˌiskajkˌimsatˈawa pˌitʃkasˌuktakˈantʃis"),
-        ("3.14", "kˌimsahuktˈawa"),
-        ("007", "tʃʔˌusaktʃʔˌusakkˈantʃis"),
-    ]);
+    check(
+        "qu",
+        &[
+            ("7", "kˈantʃis"),
+            ("42", "tˌawaˈiskaj"),
+            ("100", "hˌuktʃʔusaktʃʔˈusak"),
+            ("2024", "ˌiskajtʃʔˌusakˌiskajtˈawa"),
+            ("1234567", "hˈuk ˌiskajkˌimsatˈawa pˌitʃkasˌuktakˈantʃis"),
+            ("3.14", "kˌimsahuktˈawa"),
+            ("007", "tʃʔˌusaktʃʔˌusakkˈantʃis"),
+        ],
+    );
 }
 
 #[test]

@@ -13,7 +13,10 @@ fn hundreds_after_thousands_take_the_linking_u() {
         eprintln!("[SKIP] no ku data");
         return;
     };
-    assert_eq!(ku("12345").unwrap(), "danzdˈɛ hɛzˈar usˈesˈɛdu tʃˈɪlupˈendʒ");
+    assert_eq!(
+        ku("12345").unwrap(),
+        "danzdˈɛ hɛzˈar usˈesˈɛdu tʃˈɪlupˈendʒ"
+    );
     assert_eq!(ku("1999").unwrap(), "hɛzˈar unˈɛhsˈɛdu nˈodunˈɛh");
     assert_eq!(ku("30741").unwrap(), "sˈi hɛzˈar uhˈɛftsˈɛdu tʃˈɪlujˈɛk");
 }

@@ -23,13 +23,21 @@ fn check(cases: &[(&str, &str, &str)]) {
 #[test]
 fn dot_languages_speak_the_group_separator() {
     check(&[
-        ("es", "000123", "T'e**oT'e**o_!T'e**op,unto 'unoD'os_!t**'es"),
+        (
+            "es",
+            "000123",
+            "T'e**oT'e**o_!T'e**op,unto 'unoD'os_!t**'es",
+        ),
         ("pt", "00012", "z'E*uz'E*u_!p'oNtU z'E*u'um_!d'oIs#"),
         ("nl", "00012", "n'8ln,8l_!p8nt n'8l,e:n_!tv#,e:"),
         ("pl", "00012", "z'ERO:z'ERO:_!kR'Opka# z'ERO:j'EdEn_!dv'a"),
         ("sv", "00012", "n'Oln'Ol_!p'8Nt n'Ol'Et_!tv'o:"),
         ("uk", "00012", "n'ul^n'ul^_!kR'apka n'ul^od'en_!dB'a"),
-        ("no", "000123", "n'u-ln'u-l_!n'u-lpu-Nkt,u-:m 'e:nt'u:_!tR'e:"),
+        (
+            "no",
+            "000123",
+            "n'u-ln'u-l_!n'u-lpu-Nkt,u-:m 'e:nt'u:_!tR'e:",
+        ),
         (
             "eo",
             "0001234567",

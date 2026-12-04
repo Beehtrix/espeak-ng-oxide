@@ -4,14 +4,19 @@
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    Translator::new_default(lang).ok().map(|t| t.text_to_ipa(text).unwrap())
+    Translator::new_default(lang)
+        .ok()
+        .map(|t| t.text_to_ipa(text).unwrap())
 }
 
 #[test]
 fn bishnupriya_scale_word_first() {
     let Some(i) = ipa("bpy", "1000") else { return };
     assert_eq!(i, "lˈisiŋ\u{303} cˌamma");
-    assert_eq!(ipa("bpy", "2024").unwrap(), "lˌisiŋ\u{303} tʃˌaːni kuːnmˈaːɾi");
+    assert_eq!(
+        ipa("bpy", "2024").unwrap(),
+        "lˌisiŋ\u{303} tʃˌaːni kuːnmˈaːɾi"
+    );
     assert_eq!(ipa("bpy", "1000000").unwrap(), "lˈakʰ ʈˈaːɾa");
 }
 

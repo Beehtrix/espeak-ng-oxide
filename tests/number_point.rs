@@ -39,6 +39,10 @@ fn continued_decimal_point_fuses_to_the_previous_number() {
     check(&[
         ("en", "1.2.3", "wˈɒn pɔɪnt tˈuːpɔɪnt θɹˈiː"),
         ("en", "2.0.1", "tˈuː pɔɪnt zˈiəɹəʊpɔɪnt wˈɒn"),
-        ("en", "10.25.2024", "tˈɛn pɔɪnt tˈuː fˈaɪvpɔɪnt tˈuː zˈiəɹəʊ tˈuː fˈɔː"),
+        (
+            "en",
+            "10.25.2024",
+            "tˈɛn pɔɪnt tˈuː fˈaɪvpɔɪnt tˈuː zˈiəɹəʊ tˈuː fˈɔː",
+        ),
     ]);
 }

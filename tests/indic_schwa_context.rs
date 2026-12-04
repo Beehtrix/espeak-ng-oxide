@@ -5,12 +5,16 @@
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    Translator::new_default(lang).ok().map(|t| t.text_to_ipa(text).unwrap())
+    Translator::new_default(lang)
+        .ok()
+        .map(|t| t.text_to_ipa(text).unwrap())
 }
 
 #[test]
 fn hindi_medial_schwa_after_vowel_syllable_is_deleted() {
-    let Some(i) = ipa("hi", "आपका") else { return };
+    let Some(i) = ipa("hi", "आपका") else {
+        return;
+    };
     assert_eq!(i, "ˌaːpkˈaː");
     assert_eq!(ipa("hi", "उसके").unwrap(), "ˌʊskˈeː");
     assert_eq!(ipa("hi", "सुपरसेट").unwrap(), "sˌʊpəɾsˈeːʈ");
@@ -18,14 +22,21 @@ fn hindi_medial_schwa_after_vowel_syllable_is_deleted() {
 
 #[test]
 fn deleted_schwa_leaves_no_stress_mark() {
-    let Some(i) = ipa("hi", "अगरचे") else { return };
+    let Some(i) = ipa("hi", "अगरचे") else {
+        return;
+    };
     assert_eq!(i, "ˈʌɡəɾceː");
-    assert_eq!(ipa("mr", "महिला सुपरहिरो").unwrap(), "mˈʌhɪlˌaː sˈʊpəɾhɪɾˌoː");
+    assert_eq!(
+        ipa("mr", "महिला सुपरहिरो").unwrap(),
+        "mˈʌhɪlˌaː sˈʊpəɾhɪɾˌoː"
+    );
 }
 
 #[test]
 fn marathi_medial_schwa_is_deleted() {
-    let Some(i) = ipa("mr", "कोंबडी") else { return };
+    let Some(i) = ipa("mr", "कोंबडी") else {
+        return;
+    };
     assert_eq!(i, "kˈo\u{303}bɖˌi");
     assert_eq!(ipa("mr", "दीड वाजला").unwrap(), "dˈiːɖ vˈaːzlˌaː");
 }

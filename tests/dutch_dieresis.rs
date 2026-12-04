@@ -41,5 +41,8 @@ fn dutch_dieresis_vowels_are_read() {
 
 #[test]
 fn afrikaans_dieresis_vowels_are_read() {
-    check("af", &[("koördineer", "kuˌɔrdənˈiər"), ("Mosaïek", "mʊəsɐˈik")]);
+    check(
+        "af",
+        &[("koördineer", "kuˌɔrdənˈiər"), ("Mosaïek", "mʊəsɐˈik")],
+    );
 }

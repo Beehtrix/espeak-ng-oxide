@@ -41,5 +41,8 @@ fn nested_prefixes_stress_the_innermost_stem_once() {
 
 #[test]
 fn vowel_initial_word_with_stressed_inner_prefix_breaks_at_the_word_start() {
-    check(&[("onopgelost", "_|On'OpQ@l,Ost"), ("onuitstaanbaar", "_|On'Wytst,a:nba:r")]);
+    check(&[
+        ("onopgelost", "_|On'OpQ@l,Ost"),
+        ("onuitstaanbaar", "_|On'Wytst,a:nba:r"),
+    ]);
 }

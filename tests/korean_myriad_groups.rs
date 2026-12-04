@@ -28,5 +28,8 @@ fn thousands_digit_inside_a_myriad_group() {
 #[test]
 fn myriads_above_the_first_group() {
     let Some(_) = ipa("1") else { return };
-    assert_eq!(ipa("57081").as_deref().map(|s| s.contains("tʃhˈʌn")), Some(true));
+    assert_eq!(
+        ipa("57081").as_deref().map(|s| s.contains("tʃhˈʌn")),
+        Some(true)
+    );
 }

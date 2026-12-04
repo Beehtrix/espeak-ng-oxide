@@ -10,7 +10,9 @@ use espeak_ng::Translator;
 fn check(cases: &[(&str, &str, &str)]) {
     let mut failures = Vec::new();
     for &(lang, text, expected) in cases {
-        let Ok(t) = Translator::new(lang, None) else { continue };
+        let Ok(t) = Translator::new(lang, None) else {
+            continue;
+        };
         let got = t.text_to_ipa(text).unwrap();
         if got != expected {
             failures.push(format!("{lang} {text:?}: got {got:?}, C says {expected:?}"));
@@ -42,5 +44,8 @@ fn han_letters_say_the_script_and_the_voices_word_for_letter() {
 
 #[test]
 fn a_switched_letter_keeps_the_alphabet_name_in_the_voice_table() {
-    check(&[("ku", "क", "(en)hˈɪndi(ku)kˈə"), ("de", "த", "(en)tˈamɪl(de)tˈɛ")]);
+    check(&[
+        ("ku", "क", "(en)hˈɪndi(ku)kˈə"),
+        ("de", "த", "(en)tˈamɪl(de)tˈɛ"),
+    ]);
 }
