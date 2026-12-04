@@ -21,7 +21,11 @@ impl VoiceCatalog for Catalog {
     }
     fn select(&self, sel: &VoiceSelect) -> Option<String> {
         let lang: String = sel.language.chars().filter(|c| *c > ' ').take(2).collect();
-        Some(if lang.is_empty() { sel.name.clone() } else { lang })
+        Some(if lang.is_empty() {
+            sel.name.clone()
+        } else {
+            lang
+        })
     }
 }
 
@@ -59,10 +63,15 @@ fn clauses(text: &str) -> Vec<(String, T, Option<String>)> {
     let mut state = SsmlState::new(d, base, "");
     state.voice.current_voice_id = "en".into();
     let tags = SsmlTags::new(state, env);
-    let opts = ReaderOptions { ssml: true, ..ReaderOptions::default() };
+    let opts = ReaderOptions {
+        ssml: true,
+        ..ReaderOptions::default()
+    };
     let mut reader = ClauseReader::new(text, opts, tags);
     let all = reader.read_all(&DefaultLang);
-    all.into_iter().map(|c| (c.text.trim().to_string(), c.terminator, c.voice_change)).collect()
+    all.into_iter()
+        .map(|c| (c.text.trim().to_string(), c.terminator, c.voice_change))
+        .collect()
 }
 
 fn texts(text: &str) -> Vec<String> {
@@ -76,12 +85,18 @@ fn headings_are_paragraphs() {
 
 #[test]
 fn list_items_end_clauses() {
-    assert_eq!(texts("<ul><li>one</li><li>two</li></ul>"), ["", "one", "", "two", ""]);
+    assert_eq!(
+        texts("<ul><li>one</li><li>two</li></ul>"),
+        ["", "one", "", "two", ""]
+    );
 }
 
 #[test]
 fn audio_ends_a_clause_on_both_tags() {
-    assert_eq!(texts("Hello <audio src=\"nofile.wav\">alt text</audio> world"), ["Hello", "alt text", "world"]);
+    assert_eq!(
+        texts("Hello <audio src=\"nofile.wav\">alt text</audio> world"),
+        ["Hello", "alt text", "world"]
+    );
 }
 
 #[test]
@@ -91,7 +106,10 @@ fn closing_speak_leaves_an_empty_eof_clause() {
 
 #[test]
 fn a_voice_of_the_same_language_changes_nothing() {
-    assert_eq!(texts("<voice xml:lang=\"en\">hello</voice> there"), ["hello  there"]);
+    assert_eq!(
+        texts("<voice xml:lang=\"en\">hello</voice> there"),
+        ["hello  there"]
+    );
 }
 
 #[test]

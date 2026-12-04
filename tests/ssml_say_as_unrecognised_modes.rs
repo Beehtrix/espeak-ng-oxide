@@ -22,7 +22,11 @@ fn unrecognised_interpret_as_reads_plain_text() {
         return;
     }
     let cases = [
-        ("<speak><say-as interpret-as=\"ordinal\">3</say-as></speak>", "θɹˈiː", "Tr'i:"),
+        (
+            "<speak><say-as interpret-as=\"ordinal\">3</say-as></speak>",
+            "θɹˈiː",
+            "Tr'i:",
+        ),
         (
             "<speak><say-as interpret-as=\"ordinal\">21</say-as> floor</speak>",
             "twˈɛnti wˈɒn flˈɔː",
@@ -33,7 +37,11 @@ fn unrecognised_interpret_as_reads_plain_text() {
             "wˈɒn θˈaʊzənd tˈuːhˈʌndɹɪdən θˈɜːti fˈɔː",
             "w'0n T'aUz@nd t'u:h'VndrI2d@n T'3:ti f'o@",
         ),
-        ("<speak><say-as interpret-as=\"spell-out\">hi</say-as></speak>", "hˈaɪ", "h'aI"),
+        (
+            "<speak><say-as interpret-as=\"spell-out\">hi</say-as></speak>",
+            "hˈaɪ",
+            "h'aI",
+        ),
         (
             "<speak><say-as interpret-as=\"time\">14:30</say-as></speak>",
             "fˈɔːtiːn θˈɜːti",

@@ -14,9 +14,27 @@ use spoken::assert_spoken;
 type Case = (&'static str, &'static str, &'static str, usize, u64);
 
 const CASES: [Case; 3] = [
-    ("αβ - αυτό", "'av_:_: aft'o", "ˈav aftˈo", 20908, 0xe485_3fcb_08d5_02a3),
-    ("αβ -- αυτό", "'av_:_: aft'o", "ˈav aftˈo", 20908, 0xe485_3fcb_08d5_02a3),
-    ("αβ - - αυτό", "'av_:_: aft'o", "ˈav aftˈo", 20908, 0xe485_3fcb_08d5_02a3),
+    (
+        "αβ - αυτό",
+        "'av_:_: aft'o",
+        "ˈav aftˈo",
+        20908,
+        0xe485_3fcb_08d5_02a3,
+    ),
+    (
+        "αβ -- αυτό",
+        "'av_:_: aft'o",
+        "ˈav aftˈo",
+        20908,
+        0xe485_3fcb_08d5_02a3,
+    ),
+    (
+        "αβ - - αυτό",
+        "'av_:_: aft'o",
+        "ˈav aftˈo",
+        20908,
+        0xe485_3fcb_08d5_02a3,
+    ),
 ];
 
 #[test]
@@ -25,6 +43,8 @@ fn a_dash_between_blanks_is_a_pause_in_greek() {
         eprintln!("[SKIP] no data");
         return;
     }
-    let cases = CASES.map(|(input, x, ipa, samples, hash)| (vec!["-v", "el"], input, (x, ipa, 2 * samples, hash)));
+    let cases = CASES.map(|(input, x, ipa, samples, hash)| {
+        (vec!["-v", "el"], input, (x, ipa, 2 * samples, hash))
+    });
     assert_spoken((&[], &["--"]), cases);
 }

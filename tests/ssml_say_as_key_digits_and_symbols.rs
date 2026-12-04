@@ -20,13 +20,23 @@ const CASES: [(&str, &str, &str, &str); 12] = [
     ("en", "abc123", "ˈabk wˈɒntˈuːθɹˈiː", "'abk w'0nt'u:_!Tr'i:"),
     ("en", "F123", "ˈɛf wˈɒntˈuːθɹˈiː", "'Ef_! w'0nt'u:_!Tr'i:"),
     ("en", "20", "tˈuːzˈiəɹəʊ", "t'u:z'i@roU_!"),
-    ("en", "007", "zˈiəɹəʊzˈiəɹəʊsˈɛvən", "z'i@roUz'i@roU_!s'Ev@n"),
+    (
+        "en",
+        "007",
+        "zˈiəɹəʊzˈiəɹəʊsˈɛvən",
+        "z'i@roUz'i@roU_!s'Ev@n",
+    ),
     ("en", "12", "twˈɛlv", "tw'Elv"),
     ("de", "45", "fˈiːɾfˈʏnf", "f'i:rf'ynf_!"),
     ("es", "456", "kwˈatɾoθˈinkosˈeɪs", "kw'at**oT'inko_!s'eIs"),
     ("en", "+", "plˈuːz", "pl'u:z"),
     ("en", "ctrl+c", "ktrl plˈuːz sˈiː", "ktrl pl'u:z s'i:_!"),
-    ("en", "alt+f4", "ˈɒlt plˈuːz ˈɛf fˈɔː", "'0lt pl'u:z 'Ef_! f'o@_!"),
+    (
+        "en",
+        "alt+f4",
+        "ˈɒlt plˈuːz ˈɛf fˈɔː",
+        "'0lt pl'u:z 'Ef_! f'o@_!",
+    ),
     ("de", "ctrl+c", "ktɾl plˈʊs tsˈeː", "ktrl pl'Us ts'e:_!"),
 ];
 

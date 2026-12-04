@@ -15,7 +15,9 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 }
 
 fn latin(count: usize) -> String {
-    let letters: Vec<String> = (0..count).map(|i| char::from(b'a' + (i % 26) as u8).to_string()).collect();
+    let letters: Vec<String> = (0..count)
+        .map(|i| char::from(b'a' + (i % 26) as u8).to_string())
+        .collect();
     format!("{} done", letters.join(" . "))
 }
 
@@ -47,7 +49,8 @@ fn eighty_one_dotted_letters_are_cut_at_the_buffer() {
 #[test]
 fn say_as_characters_are_cut_at_the_buffer() {
     let letters: String = ('a'..='z').cycle().take(60).collect();
-    let text = format!("<speak><say-as interpret-as=\"characters\">{letters}</say-as> done</speak>");
+    let text =
+        format!("<speak><say-as interpret-as=\"characters\">{letters}</say-as> done</speak>");
     check(
         "en",
         &text,

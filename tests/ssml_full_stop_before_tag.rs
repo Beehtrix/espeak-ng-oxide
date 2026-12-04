@@ -36,7 +36,11 @@ fn full_stop_before_tag_adds_no_empty_clause() {
             "stˈɒp\nɡˈəʊ",
             "st'0p\ng'oU",
         ),
-        ("<speak><s>One.</s> <s>Two.</s></speak>", "wˈɒn\n\ntˈuː", "w'0n\n\nt'u:"),
+        (
+            "<speak><s>One.</s> <s>Two.</s></speak>",
+            "wˈɒn\n\ntˈuː",
+            "w'0n\n\nt'u:",
+        ),
     ];
     let bad: Vec<String> = cases
         .iter()

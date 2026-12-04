@@ -23,7 +23,9 @@ fn check(cases: &[Case]) {
     }
     let bad: Vec<String> = cases
         .iter()
-        .flat_map(|&(text, ipa, x)| [("--ipa", ipa), ("-x", x)].map(move |(f, want)| (text, f, want)))
+        .flat_map(|&(text, ipa, x)| {
+            [("--ipa", ipa), ("-x", x)].map(move |(f, want)| (text, f, want))
+        })
         .filter_map(|(text, flag, want)| {
             let got = run(flag, text);
             (got != want).then(|| format!("{flag} {text:?}: got {got:?}, C {want:?}"))
@@ -50,7 +52,11 @@ fn ignored_text_elements_and_sub_flag() {
 #[test]
 fn tags_separate_words_except_inline_html() {
     check(&[
-        ("one<foo>two</foo>three", "wˈɒn tˈuː θɹˈiː", "w'0n t'u: Tr'i:"),
+        (
+            "one<foo>two</foo>three",
+            "wˈɒn tˈuː θɹˈiː",
+            "w'0n t'u: Tr'i:",
+        ),
         ("one<!-- c -->two", "wˈɒn tˈuː", "w'0n t'u:"),
         ("one<b>two</b>three", "wˈɒntwəθɹˌiː", "w'0ntw@Tr,i:"),
     ]);
@@ -61,8 +67,16 @@ fn tags_separate_words_except_inline_html() {
 fn emphasis_pauses_before_its_words() {
     check(&[
         ("a <emphasis>b", "ɐ bˈiː", "a#_! b'i:"),
-        ("a <emphasis level=\"strong\">b c</emphasis> d", "ɐ bˈiː sˈiː dˈiː", "a#_! b'i:_! s'i: d'i:"),
-        ("a <emphasis level=\"reduced\">b</emphasis> c", "ɐ bˈiː sˈiː", "a# b'i: s'i:"),
+        (
+            "a <emphasis level=\"strong\">b c</emphasis> d",
+            "ɐ bˈiː sˈiː dˈiː",
+            "a#_! b'i:_! s'i: d'i:",
+        ),
+        (
+            "a <emphasis level=\"reduced\">b</emphasis> c",
+            "ɐ bˈiː sˈiː",
+            "a# b'i: s'i:",
+        ),
         ("<emphasis>hello</emphasis>", "həlˈəʊ", "_!h@l'oU"),
     ]);
 }
@@ -87,7 +101,11 @@ fn trailing_clause_tag_adds_an_empty_clause_line() {
         ("One<br>", "w\u{2c8}\u{252}n\n\n", "w'0n\n\n"),
         ("One</speak> ", "w\u{2c8}\u{252}n\n\n", "w'0n\n\n"),
         ("One<p>", "w\u{2c8}\u{252}n\n\n", "w'0n\n\n"),
-        ("One<break strength=\"weak\"/>", "w\u{2c8}\u{252}n\n", "w'0n\n"),
+        (
+            "One<break strength=\"weak\"/>",
+            "w\u{2c8}\u{252}n\n",
+            "w'0n\n",
+        ),
         ("One<emphasis>", "w\u{2c8}\u{252}n\n", "w'0n\n"),
     ];
     let bad: Vec<String> = cases
@@ -105,9 +123,21 @@ fn trailing_clause_tag_adds_an_empty_clause_line() {
 #[test]
 fn phoneme_needs_the_espeak_alphabet_and_keeps_its_content() {
     check(&[
-        ("<phoneme alphabet=\"espeak\" ph=\"k\">see</phoneme> now", "k sˈiː nˈaʊ", "k s'i: n'aU"),
-        ("<phoneme alphabet=\"ipa\" ph=\"k\">see</phoneme> now", "sˈiː nˈaʊ", "s'i: n'aU"),
-        ("say <phoneme ph=\"k\">see</phoneme> now", "sˈeɪ sˈiː nˈaʊ", "s'eI s'i: n'aU"),
+        (
+            "<phoneme alphabet=\"espeak\" ph=\"k\">see</phoneme> now",
+            "k sˈiː nˈaʊ",
+            "k s'i: n'aU",
+        ),
+        (
+            "<phoneme alphabet=\"ipa\" ph=\"k\">see</phoneme> now",
+            "sˈiː nˈaʊ",
+            "s'i: n'aU",
+        ),
+        (
+            "say <phoneme ph=\"k\">see</phoneme> now",
+            "sˈeɪ sˈiː nˈaʊ",
+            "s'eI s'i: n'aU",
+        ),
     ]);
 }
 
@@ -126,6 +156,10 @@ fn lt_before_a_non_tag_character_is_literal() {
     check(&[
         ("a < b", "ɐ bˈiː", "a#_:_: b'i:"),
         ("1 < 2", "wˈɒn tˈuː", "w'0n_:_: t'u:"),
-        ("3 < 4 and 5 > 2", "θɹˈiː fˈɔː and fˈaɪv tˈuː", "Tr'i:_:_: f'o@_:_: and f'aIv_:_: t'u:"),
+        (
+            "3 < 4 and 5 > 2",
+            "θɹˈiː fˈɔː and fˈaɪv tˈuː",
+            "Tr'i:_:_: f'o@_:_: and f'aIv_:_: t'u:",
+        ),
     ]);
 }

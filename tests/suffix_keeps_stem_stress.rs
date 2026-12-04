@@ -17,7 +17,11 @@ fn check(lang: &str, cases: &[(&str, &str)]) {
         return;
     };
     for (word, ipa) in cases {
-        assert_eq!(t.text_to_ipa(word).ok().as_deref(), Some(*ipa), "{lang} {word}");
+        assert_eq!(
+            t.text_to_ipa(word).ok().as_deref(),
+            Some(*ipa),
+            "{lang} {word}"
+        );
     }
 }
 
@@ -38,7 +42,13 @@ fn polish_name_endings_keep_the_stem_stress() {
 
 #[test]
 fn polish_prefix_before_a_stem_with_such_an_ending() {
-    check("pl", &[("mcalison", "mˈɛkˌalisɔn"), ("vicegregson", "witsɛɡrˈɛksɔn")]);
+    check(
+        "pl",
+        &[
+            ("mcalison", "mˈɛkˌalisɔn"),
+            ("vicegregson", "witsɛɡrˈɛksɔn"),
+        ],
+    );
 }
 
 #[test]

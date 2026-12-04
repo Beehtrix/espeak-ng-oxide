@@ -24,6 +24,10 @@ fn spelled_words_keep_only_the_first_primary_stress() {
             eprintln!("[SKIP] no {lang} data");
             continue;
         };
-        assert_eq!(t.text_to_ipa(word).unwrap_or_default(), want, "{lang} {word}");
+        assert_eq!(
+            t.text_to_ipa(word).unwrap_or_default(),
+            want,
+            "{lang} {word}"
+        );
     }
 }

@@ -25,11 +25,16 @@ fn icon_wav() -> Vec<u8> {
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn render(dir: &std::path::Path, text: &str) -> Vec<u8> {
-    let out = dir.join(format!("{:x}.wav", text.len() * 131 + text.bytes().map(usize::from).sum::<usize>()));
+    let out = dir.join(format!(
+        "{:x}.wav",
+        text.len() * 131 + text.bytes().map(usize::from).sum::<usize>()
+    ));
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-D", "-m", "-v", "en", "-w"])
         .arg(&out)
@@ -52,19 +57,36 @@ fn audio_tag_plays_the_clip_like_c() {
     std::fs::write(&icon, icon_wav()).expect("icon");
     let src = icon.to_string_lossy().into_owned();
     let cases: [(&str, usize, u64); 7] = [
-        ("x <audio src=\"/nonexistent/nope.wav\">fallback text</audio> y", 39730, 0x88886cf1424ff969),
-        ("start <audio src=\"ICON\">beep</audio> end", 26315, 0xdc80f98c518241dd),
+        (
+            "x <audio src=\"/nonexistent/nope.wav\">fallback text</audio> y",
+            39730,
+            0x88886cf1424ff969,
+        ),
+        (
+            "start <audio src=\"ICON\">beep</audio> end",
+            26315,
+            0xdc80f98c518241dd,
+        ),
         ("<audio src=\"ICON\"/>", 5808, 0xbe6467486730c4b4),
         ("<audio src=\"ICON\">beep</audio>", 5808, 0xbe6467486730c4b4),
-        ("hello <audio src=\"ICON\">x</audio> world <audio src=\"ICON\">y</audio> again", 42158, 0x7c91db72cdce1fdd),
-        ("<speak>hi <audio src=\"ICON\"/></speak>", 18475, 0xf5b35ae425d738ed),
+        (
+            "hello <audio src=\"ICON\">x</audio> world <audio src=\"ICON\">y</audio> again",
+            42158,
+            0x7c91db72cdce1fdd,
+        ),
+        (
+            "<speak>hi <audio src=\"ICON\"/></speak>",
+            18475,
+            0xf5b35ae425d738ed,
+        ),
         ("one. <audio src=\"ICON\"/> two.", 24888, 0xa9aa7bef0690d36d),
     ];
     let bad: Vec<String> = cases
         .iter()
         .filter_map(|&(text, n, hash)| {
             let pcm = render(&dir, &text.replace("ICON", &src));
-            (pcm.len() / 2 != n || fnv1a(&pcm) != hash).then(|| format!("{text:?}: {} samples (C {n})", pcm.len() / 2))
+            (pcm.len() / 2 != n || fnv1a(&pcm) != hash)
+                .then(|| format!("{text:?}: {} samples (C {n})", pcm.len() / 2))
         })
         .collect();
     let _ = std::fs::remove_dir_all(&dir);

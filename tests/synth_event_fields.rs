@@ -25,7 +25,10 @@ fn kinds_carry_c_numbers() {
     assert_eq!(EventKind::Sentence(1), EventKind::Sentence(1));
     assert_eq!(EventKind::End(2), EventKind::End(2));
     assert_eq!(EventKind::SampleRate(22050), EventKind::SampleRate(22050));
-    assert_ne!(EventKind::Play("a.wav".into()), EventKind::Mark("a.wav".into()));
+    assert_ne!(
+        EventKind::Play("a.wav".into()),
+        EventKind::Mark("a.wav".into())
+    );
 }
 
 #[test]
@@ -61,7 +64,10 @@ fn words_and_sentences_use_one_based_numbers_and_positions() {
     // position in samples, and the millisecond field follows from it.
     let second = &events[3];
     assert!(second.sample > 0 && (second.sample as usize) < pcm.len());
-    assert_eq!(u64::from(second.audio_position_ms), second.sample * 1000 / 22050);
+    assert_eq!(
+        u64::from(second.audio_position_ms),
+        second.sample * 1000 / 22050
+    );
     let end = &events[4];
     assert_eq!(end.sample as usize, pcm.len());
 }
@@ -72,7 +78,15 @@ fn msg_terminated_is_zeroed_like_c() {
     let (_pcm, _, events) = e.synth_with_events("hello world").expect("synth");
     let last = events.last().expect("events");
     assert_eq!(last.kind, EventKind::MsgTerminated);
-    assert_eq!((last.text_position, last.length, last.audio_position_ms, last.sample), (0, 0, 0, 0));
+    assert_eq!(
+        (
+            last.text_position,
+            last.length,
+            last.audio_position_ms,
+            last.sample
+        ),
+        (0, 0, 0, 0)
+    );
 }
 
 #[test]
@@ -87,5 +101,8 @@ fn sentences_are_numbered_in_order() {
         })
         .collect();
     assert!(numbers.len() >= 2, "{events:?}");
-    assert!(numbers.iter().enumerate().all(|(i, &n)| n == i as u32 + 1), "{numbers:?}");
+    assert!(
+        numbers.iter().enumerate().all(|(i, &n)| n == i as u32 + 1),
+        "{numbers:?}"
+    );
 }

@@ -16,7 +16,9 @@ fn cli(args: &[&str]) -> Vec<u8> {
 }
 
 fn spoken(flag: &str, text: &str) -> String {
-    String::from_utf8_lossy(&cli(&["-q", flag, text])).trim().to_string()
+    String::from_utf8_lossy(&cli(&["-q", flag, text]))
+        .trim()
+        .to_string()
 }
 
 #[test]
@@ -28,7 +30,10 @@ fn a_private_use_letter_after_digits_is_read_as_text() {
 
 #[test]
 fn a_signed_private_use_letter_after_digits_is_read_as_text() {
-    assert_eq!(spoken("-x", "go \u{01}+2000\u{E001} now"), spoken("-x", "go \u{01}+2000 now"));
+    assert_eq!(
+        spoken("-x", "go \u{01}+2000\u{E001} now"),
+        spoken("-x", "go \u{01}+2000 now")
+    );
 }
 
 #[test]
@@ -36,7 +41,11 @@ fn a_private_use_letter_after_digits_adds_no_pause_to_the_wav() {
     let dir = std::env::temp_dir().join(format!("ssml_break_not_user_text_{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let wav = dir.join("out.wav");
-    cli(&["-w", wav.to_str().expect("utf-8 path"), "go \u{01}2000\u{E001} now"]);
+    cli(&[
+        "-w",
+        wav.to_str().expect("utf-8 path"),
+        "go \u{01}2000\u{E001} now",
+    ]);
     let bytes = std::fs::metadata(&wav).expect("wav written").len();
     std::fs::remove_dir_all(&dir).ok();
     assert_eq!(bytes, 64040, "C writes 64040 bytes");
@@ -45,7 +54,8 @@ fn a_private_use_letter_after_digits_adds_no_pause_to_the_wav() {
 #[test]
 fn an_ssml_break_still_pauses() {
     assert_eq!(
-        String::from_utf8_lossy(&cli(&["-q", "-x", "-m", "go <break time=\"2000ms\"/> now"])).trim(),
+        String::from_utf8_lossy(&cli(&["-q", "-x", "-m", "go <break time=\"2000ms\"/> now"]))
+            .trim(),
         "g'oU\nn'aU"
     );
 }

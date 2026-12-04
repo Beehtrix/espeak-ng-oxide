@@ -18,7 +18,12 @@ const CASES: &[(&[&str], &str, usize, u64)] = &[
     (&["-v", "en"], "hello ; .", 14344, 0x5d7abc389b92bfbc),
     (&["-v", "en"], "hello ! .", 16939, 0x527b099dcffe8e4e),
     (&["-v", "de"], "Guten Tag . .", 22224, 0x9eaf785c4e7723a1),
-    (&["-v", "en", "-z"], "hello world", 16192, 0x3589dad743071683),
+    (
+        &["-v", "en", "-z"],
+        "hello world",
+        16192,
+        0x3589dad743071683,
+    ),
     (&["-v", "en", "-z"], "hello.", 9315, 0x964da1f12970872e),
 ];
 

@@ -12,7 +12,9 @@ use espeak_ng::{EspeakNg, EventKind, Parameter};
 
 fn fnv(pcm: &[i16]) -> u64 {
     let bytes = pcm.iter().flat_map(|s| s.to_le_bytes());
-    bytes.fold(1_469_598_103_934_665_603, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
+    bytes.fold(1_469_598_103_934_665_603, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 fn engine(voice: &str) -> Option<EspeakNg> {
@@ -20,7 +22,11 @@ fn engine(voice: &str) -> Option<EspeakNg> {
     if !dir.join("phontab").exists() {
         return None;
     }
-    let mut e = EspeakNg::builder().voice(voice).data_dir(dir).build().ok()?;
+    let mut e = EspeakNg::builder()
+        .voice(voice)
+        .data_dir(dir)
+        .build()
+        .ok()?;
     e.set_no_final_pause(true);
     Some(e)
 }
@@ -39,7 +45,11 @@ fn check(voice: &str, calls: &[(&str, usize, u64)]) {
             continue;
         }
         let (pcm, _) = e.synth(text).expect("synth");
-        assert_eq!((pcm.len(), fnv(&pcm)), (*samples, *hash), "{voice}: {text:?}");
+        assert_eq!(
+            (pcm.len(), fnv(&pcm)),
+            (*samples, *hash),
+            "{voice}: {text:?}"
+        );
     }
 }
 
@@ -58,7 +68,13 @@ fn hungarian_calls_carry_the_closing_pause() {
 
 #[test]
 fn english_calls_carry_the_closing_pause() {
-    check("en", &[("hello", 9315, 0x8c83_25df_ed14_1320), ("hello", 9334, 0xd4eb_a10a_631b_1f50)]);
+    check(
+        "en",
+        &[
+            ("hello", 9315, 0x8c83_25df_ed14_1320),
+            ("hello", 9334, 0xd4eb_a10a_631b_1f50),
+        ],
+    );
 }
 
 #[test]
@@ -78,7 +94,13 @@ fn slots_survive_a_voice_change() {
 
 #[test]
 fn the_echo_buffer_carries_into_the_next_call() {
-    check("en+announcer", &[("hello", 10592, 0x8a06_7f65_7e63_b3e6), ("hello", 10592, 0x6c6c_4003_8998_1cba)]);
+    check(
+        "en+announcer",
+        &[
+            ("hello", 10592, 0x8a06_7f65_7e63_b3e6),
+            ("hello", 10592, 0x6c6c_4003_8998_1cba),
+        ],
+    );
 }
 
 #[test]
@@ -101,7 +123,10 @@ fn the_sample_rate_event_follows_a_voice_selection_only() {
     let Some(mut e) = engine("en") else { return };
     let rates = |e: &EspeakNg| {
         let (_, _, events) = e.synth_with_events("hello").expect("synth");
-        events.iter().filter(|ev| matches!(ev.kind, EventKind::SampleRate(_))).count()
+        events
+            .iter()
+            .filter(|ev| matches!(ev.kind, EventKind::SampleRate(_)))
+            .count()
     };
     assert_eq!([rates(&e), rates(&e)], [1, 0]);
     e.set_voice("en");
@@ -110,5 +135,12 @@ fn the_sample_rate_event_follows_a_voice_selection_only() {
 
 #[test]
 fn slots_survive_an_empty_call() {
-    check("en", &[("hello", 9315, 0x8c83_25df_ed14_1320), ("", 154, 0x161e_ef09_8334_cb73), ("hello", 9334, 0xd4eb_a10a_631b_1f50)]);
+    check(
+        "en",
+        &[
+            ("hello", 9315, 0x8c83_25df_ed14_1320),
+            ("", 154, 0x161e_ef09_8334_cb73),
+            ("hello", 9334, 0xd4eb_a10a_631b_1f50),
+        ],
+    );
 }

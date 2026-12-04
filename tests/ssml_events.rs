@@ -15,7 +15,11 @@ fn engine(voice: &str) -> Option<EspeakNg> {
     if !dir.join("phontab").exists() {
         return None;
     }
-    let mut e = EspeakNg::builder().voice(voice).data_dir(dir).build().ok()?;
+    let mut e = EspeakNg::builder()
+        .voice(voice)
+        .data_dir(dir)
+        .build()
+        .ok()?;
     e.set_markup(true);
     Some(e)
 }
@@ -27,8 +31,14 @@ fn word_and_sentence(voice: &str, text: &str) -> Option<Vec<String>> {
         events
             .iter()
             .filter_map(|e| match e.kind {
-                EventKind::Word(n) => Some(format!("1 {} {} {} {n}", e.text_position, e.length, e.sample)),
-                EventKind::Sentence(n) => Some(format!("2 {} {} {} {n}", e.text_position, e.length, e.sample)),
+                EventKind::Word(n) => Some(format!(
+                    "1 {} {} {} {n}",
+                    e.text_position, e.length, e.sample
+                )),
+                EventKind::Sentence(n) => Some(format!(
+                    "2 {} {} {} {n}",
+                    e.text_position, e.length, e.sample
+                )),
                 _ => None,
             })
             .collect(),
@@ -40,49 +50,91 @@ fn word_and_sentence(voice: &str, text: &str) -> Option<Vec<String>> {
 // phonemes starts a word at `source_ix + 1`.
 #[test]
 fn a_word_after_a_pre_pause_keeps_its_event() {
-    let Some(got) = word_and_sentence("en", "<speak>big spaces and gaps</speak>") else { return };
-    assert_eq!(got, ["2 8 0 0 1", "1 8 3 0 1", "1 12 6 5088 2", "1 19 3 18005 3", "1 23 4 22379 4"]);
+    let Some(got) = word_and_sentence("en", "<speak>big spaces and gaps</speak>") else {
+        return;
+    };
+    assert_eq!(
+        got,
+        [
+            "2 8 0 0 1",
+            "1 8 3 0 1",
+            "1 12 6 5088 2",
+            "1 19 3 18005 3",
+            "1 23 4 22379 4"
+        ]
+    );
 }
 
 #[test]
 fn a_two_word_dictionary_phrase_gets_two_events() {
-    let Some(got) = word_and_sentence("en", "<speak>naïve café déjà vu</speak>") else { return };
+    let Some(got) = word_and_sentence("en", "<speak>naïve café déjà vu</speak>") else {
+        return;
+    };
     assert_eq!(got[4], "1 20 4 22329 4", "{got:?}");
 }
 
 #[test]
 fn the_parts_of_a_number_are_words_one_character_on() {
-    let Some(got) = word_and_sentence("en", "<speak>number 123 and 456</speak>") else { return };
+    let Some(got) = word_and_sentence("en", "<speak>number 123 and 456</speak>") else {
+        return;
+    };
     assert_eq!(
         got,
         [
-            "2 8 0 0 1", "1 8 6 0 1", "1 15 3 7406 2", "1 16 3 22852 3", "1 16 3 31951 4", "1 19 3 39986 5",
-            "1 23 3 44395 6", "1 24 3 60379 7", "1 24 3 68423 8"
+            "2 8 0 0 1",
+            "1 8 6 0 1",
+            "1 15 3 7406 2",
+            "1 16 3 22852 3",
+            "1 16 3 31951 4",
+            "1 19 3 39986 5",
+            "1 23 3 44395 6",
+            "1 24 3 60379 7",
+            "1 24 3 68423 8"
         ]
     );
 }
 
 #[test]
 fn a_decimal_is_three_words() {
-    let Some(got) = word_and_sentence("en", "<speak>it is 3.5 km</speak>") else { return };
-    assert_eq!(got[3..6], ["1 14 3 6052 3", "1 15 3 11017 4", "1 15 3 17700 5"], "{got:?}");
+    let Some(got) = word_and_sentence("en", "<speak>it is 3.5 km</speak>") else {
+        return;
+    };
+    assert_eq!(
+        got[3..6],
+        ["1 14 3 6052 3", "1 15 3 11017 4", "1 15 3 17700 5"],
+        "{got:?}"
+    );
 }
 
 #[test]
 fn two_sentences_start_after_the_empty_leading_clause() {
-    let Some(got) = word_and_sentence("en", "<s>One</s><s>Two</s>") else { return };
-    assert_eq!(got, ["2 4 0 11620 1", "1 4 3 11620 1", "2 14 0 30497 2", "1 14 3 30497 2"]);
+    let Some(got) = word_and_sentence("en", "<s>One</s><s>Two</s>") else {
+        return;
+    };
+    assert_eq!(
+        got,
+        [
+            "2 4 0 11620 1",
+            "1 4 3 11620 1",
+            "2 14 0 30497 2",
+            "1 14 3 30497 2"
+        ]
+    );
 }
 
 #[test]
 fn word_numbers_continue_across_a_mark() {
-    let Some(got) = word_and_sentence("en", "<speak>Hi <mark name=\"m1\"/> there.</speak>") else { return };
+    let Some(got) = word_and_sentence("en", "<speak>Hi <mark name=\"m1\"/> there.</speak>") else {
+        return;
+    };
     assert_eq!(got, ["2 8 0 0 1", "1 8 2 0 1", "1 29 5 5074 2"]);
 }
 
 #[test]
 fn multibyte_positions_count_characters() {
-    let Some(got) = word_and_sentence("en", "café <mark name=\"m\"/>über") else { return };
+    let Some(got) = word_and_sentence("en", "café <mark name=\"m\"/>über") else {
+        return;
+    };
     assert_eq!(got.len(), 3, "{got:?}");
     assert_eq!(got[0], "2 1 0 0 1");
     assert_eq!(got[1], "1 1 4 0 1");
@@ -160,10 +212,18 @@ fn a_sourceless_name_keeps_the_previous_clause_position() {
 
 #[test]
 fn word_numbers_continue_across_a_voice_change() {
-    let Some(got) = word_and_sentence("en", "hello <voice xml:lang=\"de\">welt</voice> end") else { return };
-    let heads: Vec<String> = got.iter().map(|l| l.split(' ').take(3).collect::<Vec<_>>().join(" ")).collect();
+    let Some(got) = word_and_sentence("en", "hello <voice xml:lang=\"de\">welt</voice> end") else {
+        return;
+    };
+    let heads: Vec<String> = got
+        .iter()
+        .map(|l| l.split(' ').take(3).collect::<Vec<_>>().join(" "))
+        .collect();
     assert_eq!(heads, ["2 1 0", "1 1 5", "1 28 4", "1 41 3"]);
-    let numbers: Vec<&str> = got.iter().map(|l| l.rsplit(' ').next().unwrap_or("")).collect();
+    let numbers: Vec<&str> = got
+        .iter()
+        .map(|l| l.rsplit(' ').next().unwrap_or(""))
+        .collect();
     assert_eq!(numbers, ["1", "1", "2", "3"]);
 }
 
@@ -216,7 +276,11 @@ fn recorded(id: &str) -> (Vec<String>, String) {
 }
 
 /// C cuts a say-as number into several words; the tokenizer reads it as one.
-const SEGMENTED_DIFFERENTLY: [&str; 3] = ["ssml_say_as_digits", "multi_say_as_cardinal", "multi_say_as_date"];
+const SEGMENTED_DIFFERENTLY: [&str; 3] = [
+    "ssml_say_as_digits",
+    "multi_say_as_cardinal",
+    "multi_say_as_date",
+];
 
 /// Cases whose audio length equals C's must give C's word and sentence events.  The rest
 /// differ in audio or word segmentation and stay in `known_diff.txt`.
@@ -229,7 +293,9 @@ fn fixture_cases_with_c_audio_match_c_words_and_sentences() {
         }
         let Some(e) = engine(&voice) else { return };
         let text = unescape(&text);
-        let Ok((pcm, _, _)) = e.synth_with_events(&text) else { continue };
+        let Ok((pcm, _, _)) = e.synth_with_events(&text) else {
+            continue;
+        };
         let (want, total) = recorded(&id);
         if total != format!("samples={}", pcm.len()) {
             continue;

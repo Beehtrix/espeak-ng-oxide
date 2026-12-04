@@ -13,13 +13,19 @@ fn run(flag: &str, text: &str) -> Duration {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     start.elapsed()
 }
 
 #[test]
 fn thousands_of_script_switches_stay_fast() {
-    let switching: String = (0..6000u32).filter_map(|i| char::from_u32(0x4e00 + i * 3)).collect();
+    let switching: String = (0..6000u32)
+        .filter_map(|i| char::from_u32(0x4e00 + i * 3))
+        .collect();
     let baseline: String = "abcdefghij ".repeat(switching.chars().count() / 11 + 1);
     for flag in ["-x", "-X", "--ipa"] {
         let base = run(flag, &baseline);

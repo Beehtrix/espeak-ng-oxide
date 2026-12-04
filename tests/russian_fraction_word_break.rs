@@ -12,7 +12,10 @@ fn mnemonics(text: &str) -> Option<String> {
 #[test]
 fn hundreds_numerator_joins_the_decimal_word() {
     let cases = [
-        ("1,234", "V#d;'in_ _:'i_:dv;'es;t;I t@-r;'i_:tsVt;tS;It'yR;I_t'ys;itS;nYx"),
+        (
+            "1,234",
+            "V#d;'in_ _:'i_:dv;'es;t;I t@-r;'i_:tsVt;tS;It'yR;I_t'ys;itS;nYx",
+        ),
         ("12,100", "dv;In'A_:tsVt; _:'i_:st'o _t'ys;itS;nYx"),
         ("1,101", "V#d;'in_ _:'i_:st'o V#dn'A_t'ys;itS;nV#ja"),
         ("1,5", "V#d;'in_ _:'i_: p;'At;_d;Is;'AtYx"),

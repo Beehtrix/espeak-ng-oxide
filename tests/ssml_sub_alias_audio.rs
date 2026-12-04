@@ -18,10 +18,30 @@ use pcm_cases::check;
 #[test]
 fn alias_at_the_clause_end() {
     check(&[
-        (&["-m", "-v", "en"], "<speak>a <sub alias=\"foo\">x</sub><mark name=\"m\"/></speak>", 15258, 0xec9724bf166c82e9),
-        (&["-m", "-v", "en"], "<speak><sub alias=\"foo\">x</sub><mark name=\"m\"/></speak>", 13650, 0x2100ff95a347155a),
-        (&["-m", "-v", "en"], "<speak>a <sub alias=\"foo\">x</sub></speak>", 15258, 0xec9724bf166c82e9),
-        (&["-m", "-v", "en"], "<speak>a <sub alias=\"foo bar\">x</sub><mark name=\"m\"/></speak>", 20504, 0xcd3c57f81657b8b6),
+        (
+            &["-m", "-v", "en"],
+            "<speak>a <sub alias=\"foo\">x</sub><mark name=\"m\"/></speak>",
+            15258,
+            0xec9724bf166c82e9,
+        ),
+        (
+            &["-m", "-v", "en"],
+            "<speak><sub alias=\"foo\">x</sub><mark name=\"m\"/></speak>",
+            13650,
+            0x2100ff95a347155a,
+        ),
+        (
+            &["-m", "-v", "en"],
+            "<speak>a <sub alias=\"foo\">x</sub></speak>",
+            15258,
+            0xec9724bf166c82e9,
+        ),
+        (
+            &["-m", "-v", "en"],
+            "<speak>a <sub alias=\"foo bar\">x</sub><mark name=\"m\"/></speak>",
+            20504,
+            0xcd3c57f81657b8b6,
+        ),
     ]);
 }
 
@@ -37,7 +57,10 @@ fn alias_before_other_markup() {
 }
 
 fn phonemes(flag: &str, lang: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli")).args(["-q", flag, "-m", "-v", lang, text]).output().expect("run");
+    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+        .args(["-q", flag, "-m", "-v", lang, text])
+        .output()
+        .expect("run");
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -58,8 +81,23 @@ fn alias_at_the_clause_end_starts_no_word_in_the_phoneme_output() {
 #[test]
 fn alias_in_other_languages() {
     check(&[
-        (&["-m", "-v", "de"], "<speak>a <sub alias=\"Welt\">x</sub><mark name=\"m\"/></speak>", 19085, 0xf23865eaa8ddd656),
-        (&["-m", "-v", "ku"], "<speak>roj <sub alias=\"baş\">x</sub><mark name=\"m\"/></speak>", 20293, 0x33d9b9ebc930d64b),
-        (&["-m", "-v", "ru"], "<speak>мир <sub alias=\"привет\">x</sub><mark name=\"m\"/></speak>", 21078, 0x862ae92951ba7b71),
+        (
+            &["-m", "-v", "de"],
+            "<speak>a <sub alias=\"Welt\">x</sub><mark name=\"m\"/></speak>",
+            19085,
+            0xf23865eaa8ddd656,
+        ),
+        (
+            &["-m", "-v", "ku"],
+            "<speak>roj <sub alias=\"baş\">x</sub><mark name=\"m\"/></speak>",
+            20293,
+            0x33d9b9ebc930d64b,
+        ),
+        (
+            &["-m", "-v", "ru"],
+            "<speak>мир <sub alias=\"привет\">x</sub><mark name=\"m\"/></speak>",
+            21078,
+            0x862ae92951ba7b71,
+        ),
     ]);
 }

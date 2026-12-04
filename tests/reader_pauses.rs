@@ -12,7 +12,11 @@ fn cli(args: &[&str]) -> String {
         .args(args)
         .output()
         .expect("run espeak-ng-rs");
-    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).expect("utf-8")
 }
 
@@ -20,7 +24,15 @@ fn cli(args: &[&str]) -> String {
 /// `-m` markup.
 fn markup_pcm_bytes(voice: &str, text: &str, nth: usize) -> u64 {
     let wav = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("reader_pauses_{nth}.wav"));
-    cli(&["-v", voice, "-m", "-w", wav.to_str().expect("path"), "--", text]);
+    cli(&[
+        "-v",
+        voice,
+        "-m",
+        "-w",
+        wav.to_str().expect("path"),
+        "--",
+        text,
+    ]);
     std::fs::metadata(&wav).expect("wav").len() - 44
 }
 
@@ -63,20 +75,36 @@ fn a_dash_next_to_a_blank_line_keeps_a_pause_on_the_plain_path() {
         "cat -\n \ndog",
         "cat -\n\n\n- dog",
     ] {
-        assert_eq!(cli(&["-v", "en", "-q", "-x", "--", text]), "k'at_:_: d'0g\n", "{text:?}");
+        assert_eq!(
+            cli(&["-v", "en", "-q", "-x", "--", text]),
+            "k'at_:_: d'0g\n",
+            "{text:?}"
+        );
     }
-    assert_eq!(cli(&["-v", "en", "-q", "-x", "--", "cat -\u{2029}dog"]), "k'at d'0g\n");
+    assert_eq!(
+        cli(&["-v", "en", "-q", "-x", "--", "cat -\u{2029}dog"]),
+        "k'at d'0g\n"
+    );
 }
 
 fn end_event_at_phoneme_input(engine: &mut EspeakNg) -> bool {
     engine.set_markup(true);
-    let synthesis = engine.synth_markup_clauses("[[ma::]] b", None).expect("synth");
-    synthesis.events.iter().any(|e| matches!(e.kind, EventKind::End(_)) && e.text_position == 6)
+    let synthesis = engine
+        .synth_markup_clauses("[[ma::]] b", None)
+        .expect("synth");
+    synthesis
+        .events
+        .iter()
+        .any(|e| matches!(e.kind, EventKind::End(_)) && e.text_position == 6)
 }
 
 #[test]
 fn double_brackets_are_not_phoneme_input_unless_asked_for() {
-    let mut engine = EspeakNg::builder().voice("en").data_dir(Path::new("espeak-ng-data")).build().expect("engine");
+    let mut engine = EspeakNg::builder()
+        .voice("en")
+        .data_dir(Path::new("espeak-ng-data"))
+        .build()
+        .expect("engine");
     assert!(end_event_at_phoneme_input(&mut engine));
     engine.set_phoneme_input(true);
     assert!(!end_event_at_phoneme_input(&mut engine));
@@ -88,7 +116,11 @@ fn a_word_cut_after_a_number_keeps_its_own_length() {
         ("en", "T50\n\no", &[(1, 1), (2, 2), (6, 1)][..]),
         ("xex", "3rd.", &[(1, 1), (2, 2)][..]),
     ] {
-        let engine = EspeakNg::builder().voice(voice).data_dir(Path::new("espeak-ng-data")).build().expect("engine");
+        let engine = EspeakNg::builder()
+            .voice(voice)
+            .data_dir(Path::new("espeak-ng-data"))
+            .build()
+            .expect("engine");
         let (_, _, events) = engine.synth_with_events(text).expect("synth");
         let words: Vec<(u32, u32)> = events
             .iter()
@@ -101,9 +133,15 @@ fn a_word_cut_after_a_number_keeps_its_own_length() {
 
 #[test]
 fn symbols_around_an_embedded_command_keep_their_word_positions() {
-    let mut engine = EspeakNg::builder().voice("fa").data_dir(Path::new("espeak-ng-data")).build().expect("engine");
+    let mut engine = EspeakNg::builder()
+        .voice("fa")
+        .data_dir(Path::new("espeak-ng-data"))
+        .build()
+        .expect("engine");
     engine.set_punctuation_list(Some(vec!['。', '、']));
-    let synthesis = engine.synth_markup_clauses("+\u{1}Y<", None).expect("synth");
+    let synthesis = engine
+        .synth_markup_clauses("+\u{1}Y<", None)
+        .expect("synth");
     let words: Vec<(u32, u32)> = synthesis
         .events
         .iter()

@@ -10,7 +10,9 @@ fn cli(lang: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 #[test]
@@ -18,7 +20,10 @@ fn plural_quote_follows_the_single_quoted_state() {
     for (text, want) in [
         ("'Bob's cats' toys", "b'0bz k'ats t'OIz"),
         ("'don't dogs' bones", "d'oUnt d'0gz b'oUnz"),
-        ("he said 'it's the boss' car'", "hi: s'Ed_:_: Its D@ b'0s k'A@"),
+        (
+            "he said 'it's the boss' car'",
+            "hi: s'Ed_:_: Its D@ b'0s k'A@",
+        ),
         ("DOGS' BONES", "d'0gz b'oUnz"),
         ("dogz' bones", "d'0gz_:_: b'oUnz"),
         ("'yes' cats' toys", "j'Es_:_: k'ats t'OIz"),

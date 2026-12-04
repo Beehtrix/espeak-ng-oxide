@@ -43,7 +43,10 @@ fn audio_alternative_text_is_not_printed() {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let wav = dir.join("clip.wav");
     std::fs::write(&wav, icon_wav()).expect("write wav");
-    let text = format!("<speak><audio src=\"{}\">alt</audio> done.</speak>", wav.display());
+    let text = format!(
+        "<speak><audio src=\"{}\">alt</audio> done.</speak>",
+        wav.display()
+    );
     let ipa = run("--ipa", &text);
     let mnemonics = run("-x", &text);
     let _ = std::fs::remove_dir_all(&dir);

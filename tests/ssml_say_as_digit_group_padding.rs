@@ -16,7 +16,12 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 }
 
 const CASES: [(&str, &str, &str, &str); 9] = [
-    ("es", "12345", "ˈunoðˈospunto tɾˈeskwˈatɾoθˈinko", "'unoD'os_!punto t**'eskw'at**o_!T'inko"),
+    (
+        "es",
+        "12345",
+        "ˈunoðˈospunto tɾˈeskwˈatɾoθˈinko",
+        "'unoD'os_!punto t**'eskw'at**o_!T'inko",
+    ),
     (
         "es",
         "1234567",

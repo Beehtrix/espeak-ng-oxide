@@ -7,7 +7,9 @@ fn cli(lang: &str, flag: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 fn cases(lang: &str, flag: &str, rows: &[(&str, &str)]) {
@@ -40,11 +42,18 @@ fn a_word_with_an_unknown_letter_inside_is_spelled() {
         "shn",
         "-x",
         &[
-            ("သွၼ်", "s _:(en)mj'A:1nmA@1(shn)l'e1t@1_|n'E3N_|s'o1n_|s'a:1m_|d'i:1_: n"),
+            (
+                "သွၼ်",
+                "s _:(en)mj'A:1nmA@1(shn)l'e1t@1_|n'E3N_|s'o1n_|s'a:1m_|d'i:1_: n",
+            ),
             ("abc", "_:(en)'eI1 _:b'i:1 _:s'i:1(shn)"),
         ],
     );
-    cases("my", "-x", &[("hello", "_:(en)'eItS _:'i: _:'El _:'El _:'oU(my)")]);
+    cases(
+        "my",
+        "-x",
+        &[("hello", "_:(en)'eItS _:'i: _:'El _:'El _:'oU(my)")],
+    );
 }
 
 #[test]

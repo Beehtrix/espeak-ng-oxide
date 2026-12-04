@@ -44,7 +44,9 @@ fn pre_pause_of_a_spelled_word_follows_the_switch_back() {
         for (flag, want) in [("--ipa", ipa), ("-x", x)] {
             let got = run(lang, flag, text);
             if got != want {
-                failures.push(format!("{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"));
+                failures.push(format!(
+                    "{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"
+                ));
             }
         }
     }

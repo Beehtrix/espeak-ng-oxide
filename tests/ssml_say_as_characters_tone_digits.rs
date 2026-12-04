@@ -18,9 +18,24 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 const CASES: [Case; 3] = [
-    ("th", "<speak><say-as interpret-as=\"characters\">A1</say-as></speak>", "(en)ˈeɪ(th) nˈu5enɡ", "(en)'eI_!(th) n'u5eng_!"),
-    ("th", "<speak><say-as interpret-as=\"characters\">A2b</say-as></speak>", "(en)ˈeɪ(th) sˈo5nɡ (en)bˈiː(th)", "(en)'eI_!(th) s'o5ng_! (en)b'i:_!(th)"),
-    ("th", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">A1</say-as></speak>", "(en)kˌapətəlˈeɪ(th) nˈu5enɡ", "(en)k,ap@-t@L'eI_!(th) n'u5eng_!"),
+    (
+        "th",
+        "<speak><say-as interpret-as=\"characters\">A1</say-as></speak>",
+        "(en)ˈeɪ(th) nˈu5enɡ",
+        "(en)'eI_!(th) n'u5eng_!",
+    ),
+    (
+        "th",
+        "<speak><say-as interpret-as=\"characters\">A2b</say-as></speak>",
+        "(en)ˈeɪ(th) sˈo5nɡ (en)bˈiː(th)",
+        "(en)'eI_!(th) s'o5ng_! (en)b'i:_!(th)",
+    ),
+    (
+        "th",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">A1</say-as></speak>",
+        "(en)kˌapətəlˈeɪ(th) nˈu5enɡ",
+        "(en)k,ap@-t@L'eI_!(th) n'u5eng_!",
+    ),
 ];
 
 #[test]

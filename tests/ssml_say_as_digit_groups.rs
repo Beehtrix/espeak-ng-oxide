@@ -20,18 +20,48 @@ fn say_as(mode: &str, digits: &str) -> String {
 }
 
 const CASES: [(&str, &str, &str, &str); 7] = [
-    ("tts:digits", "1234567", "wˈɒn tˈuːθɹˈiːfˈɔː fˈaɪvsˈɪkssˈɛvən", "w'0n t'u:Tr'i:_!f'o@ f'aIvs'Iks_!s'Ev@n"),
-    ("tts:digits", "90210", "nˈaɪnzˈiəɹəʊ tˈuːwˈɒnzˈiəɹəʊ", "n'aInz'i@roU_! t'u:w'0n_!z'i@roU"),
-    ("tts:digits", "12345", "wˈɒntˈuː θɹˈiːfˈɔːfˈaɪv", "w'0nt'u:_! Tr'i:f'o@_!f'aIv"),
-    ("tts:digits", "123456", "wˈɒntˈuːθɹˈiː fˈɔːfˈaɪvsˈɪks", "w'0nt'u:_!Tr'i: f'o@f'aIv_!s'Iks"),
-    ("telephone", "5551234", "fˈaɪv fˈaɪvfˈaɪvwˈɒn tˈuːθɹˈiːfˈɔː", "f'aIv f'aIvf'aIv_!w'0n t'u:Tr'i:_!f'o@"),
+    (
+        "tts:digits",
+        "1234567",
+        "wˈɒn tˈuːθɹˈiːfˈɔː fˈaɪvsˈɪkssˈɛvən",
+        "w'0n t'u:Tr'i:_!f'o@ f'aIvs'Iks_!s'Ev@n",
+    ),
+    (
+        "tts:digits",
+        "90210",
+        "nˈaɪnzˈiəɹəʊ tˈuːwˈɒnzˈiəɹəʊ",
+        "n'aInz'i@roU_! t'u:w'0n_!z'i@roU",
+    ),
+    (
+        "tts:digits",
+        "12345",
+        "wˈɒntˈuː θɹˈiːfˈɔːfˈaɪv",
+        "w'0nt'u:_! Tr'i:f'o@_!f'aIv",
+    ),
+    (
+        "tts:digits",
+        "123456",
+        "wˈɒntˈuːθɹˈiː fˈɔːfˈaɪvsˈɪks",
+        "w'0nt'u:_!Tr'i: f'o@f'aIv_!s'Iks",
+    ),
+    (
+        "telephone",
+        "5551234",
+        "fˈaɪv fˈaɪvfˈaɪvwˈɒn tˈuːθɹˈiːfˈɔː",
+        "f'aIv f'aIvf'aIv_!w'0n t'u:Tr'i:_!f'o@",
+    ),
     (
         "telephone",
         "0123456789",
         "zˈiəɹəʊ wˈɒntˈuːθɹˈiː fˈɔːfˈaɪvsˈɪks sˈɛvənˈeɪtnˈaɪn",
         "z'i@roU w'0nt'u:_!Tr'i: f'o@f'aIv_!s'Iks s'Ev@n'eIt_!n'aIn",
     ),
-    ("tts:digits", "1234", "wˈɒntˈuːθɹˈiːfˈɔː", "w'0nt'u:_!Tr'i:f'o@_!"),
+    (
+        "tts:digits",
+        "1234",
+        "wˈɒntˈuːθɹˈiːfˈɔː",
+        "w'0nt'u:_!Tr'i:f'o@_!",
+    ),
 ];
 
 #[test]

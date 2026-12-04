@@ -10,7 +10,9 @@
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    Translator::new(lang, None).ok().map(|t| t.text_to_ipa(text).unwrap())
+    Translator::new(lang, None)
+        .ok()
+        .map(|t| t.text_to_ipa(text).unwrap())
 }
 
 macro_rules! check {

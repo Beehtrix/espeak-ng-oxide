@@ -22,7 +22,9 @@ fn check(cases: &[Case]) {
     }
     let bad: Vec<String> = cases
         .iter()
-        .flat_map(|&(text, ipa, x)| [("--ipa", ipa), ("-x", x)].map(move |(f, want)| (text, f, want)))
+        .flat_map(|&(text, ipa, x)| {
+            [("--ipa", ipa), ("-x", x)].map(move |(f, want)| (text, f, want))
+        })
         .filter_map(|(text, flag, want)| {
             let got = run(flag, text);
             (got != want).then(|| format!("{flag} {text:?}: got {got:?}, C {want:?}"))
@@ -34,10 +36,22 @@ fn check(cases: &[Case]) {
 #[test]
 fn block_tags_end_clauses_and_leave_empty_lines() {
     check(&[
-        ("<h1>Title</h1>body", "\ntˈaɪtəl\nbˈɒdi\n", "\nt'aIt@L\nb'0di\n"),
+        (
+            "<h1>Title</h1>body",
+            "\ntˈaɪtəl\nbˈɒdi\n",
+            "\nt'aIt@L\nb'0di\n",
+        ),
         ("<h1>Title</h1>", "\ntˈaɪtəl\n\n", "\nt'aIt@L\n\n"),
-        ("<ul><li>one</li><li>two</li></ul>", "\nwˈɒn\n\ntˈuː\n\n", "\nw'0n\n\nt'u:\n\n"),
-        ("<s>One</s><s>Two</s>", "\nwˈɒn\n\ntˈuː\n\n", "\nw'0n\n\nt'u:\n\n"),
+        (
+            "<ul><li>one</li><li>two</li></ul>",
+            "\nwˈɒn\n\ntˈuː\n\n",
+            "\nw'0n\n\nt'u:\n\n",
+        ),
+        (
+            "<s>One</s><s>Two</s>",
+            "\nwˈɒn\n\ntˈuː\n\n",
+            "\nw'0n\n\nt'u:\n\n",
+        ),
         ("hello <br/>", "həlˈəʊ\n\n", "h@l'oU\n\n"),
     ]);
 }
@@ -47,7 +61,11 @@ fn speak_tags_leave_an_empty_closing_clause() {
     check(&[
         ("<speak></speak>", "\n\n", "\n\n"),
         ("<speak>hello?</speak>", "həlˈəʊ\n\n\n", "h@l'oU\n\n\n"),
-        ("<p>!</p>", "\nˈɛkskləmˌeɪʃən\n\n", "\n_:'Ekskl@m,eIS@n_:\n\n"),
+        (
+            "<p>!</p>",
+            "\nˈɛkskləmˌeɪʃən\n\n",
+            "\n_:'Ekskl@m,eIS@n_:\n\n",
+        ),
     ]);
 }
 
@@ -68,8 +86,16 @@ fn voice_changes_switch_after_the_clause_that_ends_them() {
             "həlˈəʊ\nbɔ̃ʒˈuʁ\nwˈɜːld\n\n",
             "h@l'oU\nbO~Z'ur\nw'3:ld\n\n",
         ),
-        ("<speak xml:lang=\"fr\">bonjour</speak>", "\nbɔ̃ʒˈuʁ\n\n", "\nbO~Z'ur\n\n"),
-        ("<voice xml:lang=\"en\">hello</voice> there", "həlˈəʊ ðˈeə\n", "h@l'oU D'e@\n"),
+        (
+            "<speak xml:lang=\"fr\">bonjour</speak>",
+            "\nbɔ̃ʒˈuʁ\n\n",
+            "\nbO~Z'ur\n\n",
+        ),
+        (
+            "<voice xml:lang=\"en\">hello</voice> there",
+            "həlˈəʊ ðˈeə\n",
+            "h@l'oU D'e@\n",
+        ),
         ("<voice xml:lang=\"de\"></voice>", "\n\n\n", "\n\n\n"),
     ]);
 }
@@ -77,7 +103,11 @@ fn voice_changes_switch_after_the_clause_that_ends_them() {
 /// C quirk: `</s>` pops a by-value copy of the stack depth, so the language stays German.
 #[test]
 fn closing_sentence_keeps_its_language() {
-    check(&[("<s xml:lang=\"de\">hallo</s> hello", "\nhˈaloː\nhˈɛloː\n", "\nh'alo:\nh'Elo:\n")]);
+    check(&[(
+        "<s xml:lang=\"de\">hallo</s> hello",
+        "\nhˈaloː\nhˈɛloː\n",
+        "\nh'alo:\nh'Elo:\n",
+    )]);
 }
 
 /// An ellipsis speaks its name only when the character itself has a list entry
@@ -92,7 +122,15 @@ fn ellipsis_name_comes_only_from_its_own_entry() {
 #[test]
 fn full_stop_kept_inside_a_clause_is_silent() {
     check(&[
-        ("Hello. <mark name=\"x\"/>world", "həlˈəʊ wˈɜːld\n", "h@l'oU w'3:ld\n"),
-        ("Hello.<mark name=\"x\"/> World", "həlˈəʊ\nwˈɜːld\n", "h@l'oU\nw'3:ld\n"),
+        (
+            "Hello. <mark name=\"x\"/>world",
+            "həlˈəʊ wˈɜːld\n",
+            "h@l'oU w'3:ld\n",
+        ),
+        (
+            "Hello.<mark name=\"x\"/> World",
+            "həlˈəʊ\nwˈɜːld\n",
+            "h@l'oU\nw'3:ld\n",
+        ),
     ]);
 }

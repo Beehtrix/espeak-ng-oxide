@@ -7,7 +7,10 @@ use std::process::Command;
 fn samples(text: &str) -> usize {
     let dir = std::env::temp_dir().join(format!("ssml_clause_audio_{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
-    let path = dir.join(format!("{:x}.wav", text.len() * 131 + text.bytes().map(usize::from).sum::<usize>()));
+    let path = dir.join(format!(
+        "{:x}.wav",
+        text.len() * 131 + text.bytes().map(usize::from).sum::<usize>()
+    ));
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-m", "-v", "en", "-w"])
         .arg(&path)
@@ -51,12 +54,19 @@ fn block_tags_end_clauses_with_their_pauses() {
 /// Empty clauses still render their pause, ending in the 10 ms end-of-text pause.
 #[test]
 fn empty_clauses_render() {
-    check(&[("<speak></speak>", 6791), ("<voice xml:lang=\"de\"></voice>", 154), ("<speak>Hello</speak>", 15952)]);
+    check(&[
+        ("<speak></speak>", 6791),
+        ("<voice xml:lang=\"de\"></voice>", 154),
+        ("<speak>Hello</speak>", 15952),
+    ]);
 }
 
 #[test]
 fn audio_tags_end_clauses() {
-    check(&[("Hello <audio src=\"nofile.wav\">alt text</audio> world", 37490)]);
+    check(&[(
+        "Hello <audio src=\"nofile.wav\">alt text</audio> world",
+        37490,
+    )]);
 }
 
 #[test]

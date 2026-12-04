@@ -31,7 +31,10 @@ fn polish_voicing_crosses_number_word_boundaries() {
         ("1100", &["tˈɨɕɔnts stˈɔ"][..]),
     ] {
         let got = pl.text_to_ipa(num).unwrap_or_default();
-        assert!(ipas.contains(&got.as_str()), "{num}: {got:?} not in {ipas:?}");
+        assert!(
+            ipas.contains(&got.as_str()),
+            "{num}: {got:?} not in {ipas:?}"
+        );
     }
 }
 
@@ -41,7 +44,12 @@ fn polish_final_l_after_y_is_kept() {
         eprintln!("[SKIP] no pl data");
         return;
     };
-    for (word, ipa) in [("był", "bˈɨw"), ("szył", "ʃˈɨw"), ("tył", "tˈɨw"), ("dał", "dˈaw")] {
+    for (word, ipa) in [
+        ("był", "bˈɨw"),
+        ("szył", "ʃˈɨw"),
+        ("tył", "tˈɨw"),
+        ("dał", "dˈaw"),
+    ] {
         assert_eq!(pl.text_to_ipa(word).ok().as_deref(), Some(ipa), "{word}");
     }
 }

@@ -14,7 +14,12 @@ const PARAGRAPHS: &str = "Hello\n\nworld";
 
 #[test]
 fn reader_path_prints_a_line_per_paragraph() {
-    assert_reader_rows(&[Row { voice: "en", input: PARAGRAPHS, x: Some("h@l'oU\nw'3:ld\n"), ..Row::default() }]);
+    assert_reader_rows(&[Row {
+        voice: "en",
+        input: PARAGRAPHS,
+        x: Some("h@l'oU\nw'3:ld\n"),
+        ..Row::default()
+    }]);
 }
 
 #[test]
@@ -31,14 +36,30 @@ fn reader_path_speaks_paragraphs_as_c_does() {
 
 #[test]
 fn translator_options_reach_the_text_fields() {
-    let row = Row { voice: "en", input: PARAGRAPHS, x: Some("h_@_l_'oU\nw_'3:_l_d\n"), ..Row::default() };
-    assert_reader_rows_with(&[row], |translator| translator.options.ipa_separator = Some('_'));
+    let row = Row {
+        voice: "en",
+        input: PARAGRAPHS,
+        x: Some("h_@_l_'oU\nw_'3:_l_d\n"),
+        ..Row::default()
+    };
+    assert_reader_rows_with(&[row], |translator| {
+        translator.options.ipa_separator = Some('_')
+    });
 }
 
 #[test]
 fn engine_options_reach_the_audio() {
-    let row = Row { voice: "en", input: PARAGRAPHS, wav: Some((30378, 0x550c_b894_cd03_3031)), ..Row::default() };
-    assert_reader_rows_tuned(&[row], |_| {}, |engine| engine.set_parameter(Parameter::Rate, 300));
+    let row = Row {
+        voice: "en",
+        input: PARAGRAPHS,
+        wav: Some((30378, 0x550c_b894_cd03_3031)),
+        ..Row::default()
+    };
+    assert_reader_rows_tuned(
+        &[row],
+        |_| {},
+        |engine| engine.set_parameter(Parameter::Rate, 300),
+    );
 }
 
 #[test]
@@ -50,11 +71,20 @@ fn an_empty_table_is_rejected() {
 #[test]
 #[should_panic(expected = "a row has no field to check")]
 fn a_row_without_fields_is_rejected() {
-    assert_reader_rows(&[Row { voice: "en", input: PARAGRAPHS, ..Row::default() }]);
+    assert_reader_rows(&[Row {
+        voice: "en",
+        input: PARAGRAPHS,
+        ..Row::default()
+    }]);
 }
 
 #[test]
 #[should_panic(expected = r#"en -x "Hello\n\nworld": C "h@l'oU w'3:ld\n", got "h@l'oU\nw'3:ld\n""#)]
 fn a_wrong_expectation_shows_both_values() {
-    assert_reader_rows(&[Row { voice: "en", input: PARAGRAPHS, x: Some("h@l'oU w'3:ld\n"), ..Row::default() }]);
+    assert_reader_rows(&[Row {
+        voice: "en",
+        input: PARAGRAPHS,
+        x: Some("h@l'oU w'3:ld\n"),
+        ..Row::default()
+    }]);
 }

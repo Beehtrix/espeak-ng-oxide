@@ -15,11 +15,19 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 }
 
 const CASES: [(&str, &str, &str); 9] = [
-    ("<emphasis>bon voyage</emphasis>", "bˈɒn vˈɔɪɪdʒ", "_!b'0n_! v'OII2dZ"),
+    (
+        "<emphasis>bon voyage</emphasis>",
+        "bˈɒn vˈɔɪɪdʒ",
+        "_!b'0n_! v'OII2dZ",
+    ),
     ("<emphasis>each of</emphasis>", "ˈiːtʃ ˈɒv", "_!'i:tS_! '0v"),
     ("<emphasis>each</emphasis> of", "ˈiːtʃ ɒv", "_!'i:tS 0v"),
     ("each <emphasis>of</emphasis>", "ˌiːtʃ ˈɒv", ",i:tS_! '0v"),
-    ("bon <mark name=\"a\"/>voyage", "bˌɒn vɔɪˈɑːʒ", "b,0n vOI'A:Z"),
+    (
+        "bon <mark name=\"a\"/>voyage",
+        "bˌɒn vɔɪˈɑːʒ",
+        "b,0n vOI'A:Z",
+    ),
     ("each <mark name=\"a\"/>of", "ˈiːtʃ əv", "'i:tS @v"),
     ("bon voyage", "bˌɒn vɔɪˈɑːʒ", "b,0n vOI'A:Z"),
     ("each of", "ˈiːtʃ əv", "'i:tS @v"),
@@ -39,7 +47,9 @@ fn emphasized_words_block_multiword_entries() {
         eprintln!("[SKIP] no data");
         return;
     }
-    let full = CASES.iter().flat_map(|&(t, i, x)| [("--ipa", i, t), ("-x", x, t)]);
+    let full = CASES
+        .iter()
+        .flat_map(|&(t, i, x)| [("--ipa", i, t), ("-x", x, t)]);
     let ipa_only = DOTTED_IPA_ONLY.iter().map(|&(t, i)| ("--ipa", i, t));
     let bad: Vec<String> = full
         .chain(ipa_only)

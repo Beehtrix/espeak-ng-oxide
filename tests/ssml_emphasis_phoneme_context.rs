@@ -36,9 +36,29 @@ fn check(cases: &[Case]) {
 #[test]
 fn emphasized_word_phonemes_see_through_the_tonic_mark() {
     check(&[
-        ("en", "<speak><emphasis>red</emphasis></speak>", "ɹˈɛd\n\n", "_!r'Ed\n\n"),
-        ("en", "<speak><emphasis>really</emphasis></speak>", "ɹˈiəlɪ\n\n", "_!r'i@lI\n\n"),
-        ("en", "<speak><emphasis>pm</emphasis></speak>", "pˌiːˈɛm\n\n", "_!p,i:;'Em\n\n"),
-        ("it", "<speak><emphasis>nazione</emphasis></speak>", "natsiˈone\n\n", "_!natsi;'one\n\n"),
+        (
+            "en",
+            "<speak><emphasis>red</emphasis></speak>",
+            "ɹˈɛd\n\n",
+            "_!r'Ed\n\n",
+        ),
+        (
+            "en",
+            "<speak><emphasis>really</emphasis></speak>",
+            "ɹˈiəlɪ\n\n",
+            "_!r'i@lI\n\n",
+        ),
+        (
+            "en",
+            "<speak><emphasis>pm</emphasis></speak>",
+            "pˌiːˈɛm\n\n",
+            "_!p,i:;'Em\n\n",
+        ),
+        (
+            "it",
+            "<speak><emphasis>nazione</emphasis></speak>",
+            "natsiˈone\n\n",
+            "_!natsi;'one\n\n",
+        ),
     ]);
 }

@@ -18,24 +18,54 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 const CASES: [Case; 8] = [
-    ("en", "<speak><emphasis>x</emphasis>.</speak>", "ˈɛks dˈɒt", "_!'Eks d'0t"),
-    ("en", "<speak><prosody rate=\"slow\">x</prosody>.</speak>", "ˈɛks dˈɒt", "'Eks d'0t"),
-    ("en", "<speak>x<mark name=\"m\"/>.</speak>", "ˈɛks dˈɒt", "'Eks d'0t"),
-    ("nl", "<speak><emphasis>iedereen</emphasis>.</speak>", "ˌidɪːrˈeːn pˈɵnt", "_!_|,idI:r'e:n p'8nt"),
+    (
+        "en",
+        "<speak><emphasis>x</emphasis>.</speak>",
+        "ˈɛks dˈɒt",
+        "_!'Eks d'0t",
+    ),
+    (
+        "en",
+        "<speak><prosody rate=\"slow\">x</prosody>.</speak>",
+        "ˈɛks dˈɒt",
+        "'Eks d'0t",
+    ),
+    (
+        "en",
+        "<speak>x<mark name=\"m\"/>.</speak>",
+        "ˈɛks dˈɒt",
+        "'Eks d'0t",
+    ),
+    (
+        "nl",
+        "<speak><emphasis>iedereen</emphasis>.</speak>",
+        "ˌidɪːrˈeːn pˈɵnt",
+        "_!_|,idI:r'e:n p'8nt",
+    ),
     (
         "de",
         "<speak>Ich habe 123.</speak>",
         "ɪç hɑːbə ˈaɪnhˈʊndɜt dɾˈaɪ ʊnttsvˈantsɪçstə",
         "_|IC hA:b@ _'aInh'Und3t dr'aI _|Unttsv'antsICst@",
     ),
-    ("en", "<speak>e.g. <break/>this one.</speak>", "fˌɔːɹɛɡzˈampəl\nðˈɪswˌɒn", "f,O@rEgz'aamp@L\nD'Isw,0n"),
+    (
+        "en",
+        "<speak>e.g. <break/>this one.</speak>",
+        "fˌɔːɹɛɡzˈampəl\nðˈɪswˌɒn",
+        "f,O@rEgz'aamp@L\nD'Isw,0n",
+    ),
     (
         "en",
         "<speak>e.g. <emphasis>this</emphasis> one.</speak>",
         "fˌɔːɹɛɡzˌampəl ðˈɪs wˌɒn",
         "f,O@rEgz,aamp@L_! D'Is w,0n",
     ),
-    ("en", "<speak>Wait.<break/>now</speak>", "wˈeɪt\nnˈaʊ", "w'eIt\nn'aU"),
+    (
+        "en",
+        "<speak>Wait.<break/>now</speak>",
+        "wˈeɪt\nnˈaʊ",
+        "w'eIt\nn'aU",
+    ),
 ];
 
 #[test]

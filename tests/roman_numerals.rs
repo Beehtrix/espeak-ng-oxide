@@ -13,7 +13,10 @@ fn en() -> Option<Translator> {
 
 #[test]
 fn valid_numerals_read_as_roman_plus_number() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else {
+        eprintln!("[SKIP] no en data");
+        return;
+    };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     assert_eq!(ipa("Chapter IV"), "tʃˈaptə ɹˌəʊmən fˈɔː");
     assert_eq!(ipa("World War II"), "wˈɜːld wˈɔː ɹˌəʊmən tˈuː");

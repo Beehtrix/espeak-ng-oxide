@@ -8,7 +8,8 @@ use espeak_ng::EspeakNg;
 /// The engine carries C's `phoneme_list` and wave-generator state from call to call, so each
 /// render that is compared with another one starts from the same, empty, state.
 fn reset(e: &EspeakNg) {
-    e.globals().restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
+    e.globals()
+        .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
 }
 
 /// Build a minimal mono 16-bit PCM WAV at 22050 Hz.
@@ -143,7 +144,10 @@ fn write_long_icon(name: &str) -> std::path::PathBuf {
 }
 
 fn mark_event(events: &[espeak_ng::SynthEvent]) -> &espeak_ng::SynthEvent {
-    events.iter().find(|e| matches!(e.kind, espeak_ng::EventKind::Mark(_))).expect("mark event")
+    events
+        .iter()
+        .find(|e| matches!(e.kind, espeak_ng::EventKind::Mark(_)))
+        .expect("mark event")
 }
 
 /// The icon is rendered between two text runs that are synthesised on their own, so a mark in
@@ -156,7 +160,8 @@ fn mark_after_an_icon_counts_the_icon_audio() {
     let tail = " eight <mark name=\"m\"/> nine";
     // The tail run starts from the state the run before the icon left behind.
     reset(&eng);
-    eng.synth_with_events("one two three four five six seven ").expect("head");
+    eng.synth_with_events("one two three four five six seven ")
+        .expect("head");
     let (tail_pcm, _, tail_events) = eng.synth_with_events(tail).expect("tail");
     let in_tail = mark_event(&tail_events).sample;
     let text = format!("one two three four five six seven #{tail}");
@@ -171,10 +176,20 @@ fn mark_after_an_icon_counts_the_icon_audio() {
     let _ = std::fs::remove_file(&icon);
 
     let mark = mark_event(&events);
-    assert_eq!(mark.sample, pcm.len() as u64 - tail_pcm.len() as u64 + in_tail);
-    assert!(mark.sample > 70_560, "the 3.2 s icon comes before the mark: {}", mark.sample);
+    assert_eq!(
+        mark.sample,
+        pcm.len() as u64 - tail_pcm.len() as u64 + in_tail
+    );
+    assert!(
+        mark.sample > 70_560,
+        "the 3.2 s icon comes before the mark: {}",
+        mark.sample
+    );
     assert_eq!(mark.audio_position_ms, (mark.sample * 1000 / 22_050) as u32);
-    assert_eq!(mark.text_position, mark_event(&no_icon_events).text_position);
+    assert_eq!(
+        mark.text_position,
+        mark_event(&no_icon_events).text_position
+    );
     reset(&eng);
     assert_eq!(pcm, eng.synth(&text).expect("synth").0);
 }

@@ -14,9 +14,27 @@ use spoken::assert_spoken;
 type Case = (&'static str, &'static str, &'static str, usize, u64);
 
 const CASES: [Case; 3] = [
-    ("<speak>10:30.</speak>", "t'En k'oUl@n T'3:ti", "tˈɛn kˈəʊlən θˈɜːti", 30968, 0x1b47_dff8_c22e_d914),
-    ("<speak>x 10:30.</speak>", "'Eks t'En k'oUl@n T'3:ti", "ˈɛks tˈɛn kˈəʊlən θˈɜːti", 35984, 0x5e37_e5b3_e03a_40f4),
-    ("<speak>3:2.</speak>", "Tr'i: k'oUl@n t'u:", "θɹˈiː kˈəʊlən tˈuː", 27636, 0x7d17_14ad_2415_29e1),
+    (
+        "<speak>10:30.</speak>",
+        "t'En k'oUl@n T'3:ti",
+        "tˈɛn kˈəʊlən θˈɜːti",
+        30968,
+        0x1b47_dff8_c22e_d914,
+    ),
+    (
+        "<speak>x 10:30.</speak>",
+        "'Eks t'En k'oUl@n T'3:ti",
+        "ˈɛks tˈɛn kˈəʊlən θˈɜːti",
+        35984,
+        0x5e37_e5b3_e03a_40f4,
+    ),
+    (
+        "<speak>3:2.</speak>",
+        "Tr'i: k'oUl@n t'u:",
+        "θɹˈiː kˈəʊlən tˈuː",
+        27636,
+        0x7d17_14ad_2415_29e1,
+    ),
 ];
 
 #[test]
@@ -25,6 +43,8 @@ fn a_dot_before_a_tag_keeps_the_time_a_ratio() {
         eprintln!("[SKIP] no data");
         return;
     }
-    let cases = CASES.map(|(input, x, ipa, samples, hash)| (vec!["-v", "en", "-m"], input, (x, ipa, 2 * samples, hash)));
+    let cases = CASES.map(|(input, x, ipa, samples, hash)| {
+        (vec!["-v", "en", "-m"], input, (x, ipa, 2 * samples, hash))
+    });
     assert_spoken((&["-D"], &[]), cases);
 }

@@ -55,8 +55,14 @@ fn special_properties_set_their_flags() {
     assert_eq!(T::from_codepoint(0x3002), Some(T::PERIOD.with(opt)));
     assert_eq!(T::from_codepoint(0xbf), Some(T::SEMICOLON.with(opt)));
     assert_eq!(T::from_codepoint(0xa1), Some(T::SEMICOLON.with(opt)));
-    assert_eq!(T::from_codepoint(0x2026), Some(T::SEMICOLON.with(T::SPEAK_PUNCTUATION_NAME).with(opt)));
+    assert_eq!(
+        T::from_codepoint(0x2026),
+        Some(T::SEMICOLON.with(T::SPEAK_PUNCTUATION_NAME).with(opt))
+    );
     assert_eq!(T::from_codepoint(0x2014), Some(T::SEMICOLON));
-    assert_eq!(T::from_codepoint(0x55e), Some(T::QUESTION.with(T::PUNCTUATION_IN_WORD)));
+    assert_eq!(
+        T::from_codepoint(0x55e),
+        Some(T::QUESTION.with(T::PUNCTUATION_IN_WORD))
+    );
     assert_eq!(T::from_codepoint(0x2048), None);
 }

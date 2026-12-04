@@ -35,7 +35,10 @@ fn lines(text: &str, accept_audio: bool) -> Option<Vec<String>> {
                     EventKind::Play(uri) => (4, format!("name={uri}")),
                     _ => return None,
                 };
-                Some(format!("{ty} {} {} {} {} {value}", e.text_position, e.length, e.audio_position_ms, e.sample))
+                Some(format!(
+                    "{ty} {} {} {} {} {value}",
+                    e.text_position, e.length, e.audio_position_ms, e.sample
+                ))
             })
             .collect(),
     )
@@ -43,13 +46,17 @@ fn lines(text: &str, accept_audio: bool) -> Option<Vec<String>> {
 
 #[test]
 fn plain_words_end_at_the_text_length() {
-    let Some(got) = lines("hello world", false) else { return };
+    let Some(got) = lines("hello world", false) else {
+        return;
+    };
     assert_eq!(got, ["8 0 0 0 0 num=22050", "5 11 0 1028 22675 num=1"]);
 }
 
 #[test]
 fn each_sentence_clause_ends_with_its_count() {
-    let Some(got) = lines("<s>One</s><s>Two</s>", false) else { return };
+    let Some(got) = lines("<s>One</s><s>Two</s>", false) else {
+        return;
+    };
     assert_eq!(
         got,
         [
@@ -65,7 +72,9 @@ fn each_sentence_clause_ends_with_its_count() {
 
 #[test]
 fn accepted_audio_plays_one_past_the_clause_end() {
-    let Some(got) = lines("one <audio src=\"x.wav\">alt</audio> two", true) else { return };
+    let Some(got) = lines("one <audio src=\"x.wav\">alt</audio> two", true) else {
+        return;
+    };
     assert_eq!(
         got,
         [
@@ -80,7 +89,9 @@ fn accepted_audio_plays_one_past_the_clause_end() {
 
 #[test]
 fn a_voice_change_reports_the_sample_rate_again() {
-    let Some(got) = lines("hello <voice xml:lang=\"de\">welt</voice> end", false) else { return };
+    let Some(got) = lines("hello <voice xml:lang=\"de\">welt</voice> end", false) else {
+        return;
+    };
     assert_eq!(
         got,
         [

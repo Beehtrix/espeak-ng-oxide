@@ -10,14 +10,56 @@ mod spoken;
 use spoken::assert_spoken;
 
 /// (voice, input, `-x`, `--ipa`, PCM bytes, PCM hash)
-type Case = (&'static str, &'static str, &'static str, &'static str, usize, u64);
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    u64,
+);
 
 const CASES: [Case; 12] = [
-    ("en", "## ## ##", "h'aShaS h'aShaS h'aShaS", "hˈaʃhaʃ hˈaʃhaʃ hˈaʃhaʃ", 81708, 0xe02113896422fe6c),
-    ("en", "## ## ## ##", "h'aShaS h'aShaS h'aShaS h'aShaS", "hˈaʃhaʃ hˈaʃhaʃ hˈaʃhaʃ hˈaʃhaʃ", 102960, 0x57579751aec93d07),
-    ("en", "a ##. ## b", "a# h'aShaS\nh'aShaS b'i:", "ɐ hˈaʃhaʃ\nhˈaʃhaʃ bˈiː", 89296, 0xf172a312688ad974),
-    ("en", "a ##. ## ## b", "a# h'aShaS\nh'aShaS h'aShaS b'i:", "ɐ hˈaʃhaʃ\nhˈaʃhaʃ hˈaʃhaʃ bˈiː", 111232, 0x2ee7167413d6652e),
-    ("fr", "a ++ x ++ ++ b", "a plyspl'ys _!'iks plyspl'ys plyspl'ys b'e", "a plysplˈys ˈiks plysplˈys plysplˈys bˈe", 101666, 0x7ae067aef04f3c96),
+    (
+        "en",
+        "## ## ##",
+        "h'aShaS h'aShaS h'aShaS",
+        "hˈaʃhaʃ hˈaʃhaʃ hˈaʃhaʃ",
+        81708,
+        0xe02113896422fe6c,
+    ),
+    (
+        "en",
+        "## ## ## ##",
+        "h'aShaS h'aShaS h'aShaS h'aShaS",
+        "hˈaʃhaʃ hˈaʃhaʃ hˈaʃhaʃ hˈaʃhaʃ",
+        102960,
+        0x57579751aec93d07,
+    ),
+    (
+        "en",
+        "a ##. ## b",
+        "a# h'aShaS\nh'aShaS b'i:",
+        "ɐ hˈaʃhaʃ\nhˈaʃhaʃ bˈiː",
+        89296,
+        0xf172a312688ad974,
+    ),
+    (
+        "en",
+        "a ##. ## ## b",
+        "a# h'aShaS\nh'aShaS h'aShaS b'i:",
+        "ɐ hˈaʃhaʃ\nhˈaʃhaʃ hˈaʃhaʃ bˈiː",
+        111232,
+        0x2ee7167413d6652e,
+    ),
+    (
+        "fr",
+        "a ++ x ++ ++ b",
+        "a plyspl'ys _!'iks plyspl'ys plyspl'ys b'e",
+        "a plysplˈys ˈiks plysplˈys plysplˈys bˈe",
+        101666,
+        0x7ae067aef04f3c96,
+    ),
     (
         "en",
         "==== ====",
@@ -26,9 +68,30 @@ const CASES: [Case; 12] = [
         155444,
         0x0aac_b4ba_485b_ad9d,
     ),
-    ("en", "## # ## #", "h'aShaS h'aS h'aShaS h'aS", "hˈaʃhaʃ hˈaʃ hˈaʃhaʃ hˈaʃ", 84162, 0x2be212d02bbe3af3),
-    ("en", "a ++ ++ b", "a# pl'Vspl'Vs pl'Vspl'Vs b'i:", "ɐ plˈʌsplˈʌs plˈʌsplˈʌs bˈiː", 73732, 0xd780638fb14db73f),
-    ("en", "a // // b", "a# sl'aSslaS sl'aSslaS b'i:", "ɐ slˈaʃslaʃ slˈaʃslaʃ bˈiː", 80086, 0x8eac2625c8cab283),
+    (
+        "en",
+        "## # ## #",
+        "h'aShaS h'aS h'aShaS h'aS",
+        "hˈaʃhaʃ hˈaʃ hˈaʃhaʃ hˈaʃ",
+        84162,
+        0x2be212d02bbe3af3,
+    ),
+    (
+        "en",
+        "a ++ ++ b",
+        "a# pl'Vspl'Vs pl'Vspl'Vs b'i:",
+        "ɐ plˈʌsplˈʌs plˈʌsplˈʌs bˈiː",
+        73732,
+        0xd780638fb14db73f,
+    ),
+    (
+        "en",
+        "a // // b",
+        "a# sl'aSslaS sl'aSslaS b'i:",
+        "ɐ slˈaʃslaʃ slˈaʃslaʃ bˈiː",
+        80086,
+        0x8eac2625c8cab283,
+    ),
     (
         "en",
         "a ~ ~ ~ ~. ~ ~ ~ ~ b",
@@ -57,6 +120,8 @@ const CASES: [Case; 12] = [
 
 #[test]
 fn symbol_runs_and_clauses_start_the_repeat_count_again() {
-    let cases = CASES.map(|(voice, input, x, ipa, bytes, hash)| (vec!["-v", voice], input, (x, ipa, bytes, hash)));
+    let cases = CASES.map(|(voice, input, x, ipa, bytes, hash)| {
+        (vec!["-v", voice], input, (x, ipa, bytes, hash))
+    });
     assert_spoken((&[], &["--"]), cases);
 }

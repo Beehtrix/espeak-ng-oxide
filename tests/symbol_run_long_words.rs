@@ -22,7 +22,15 @@
 
 use espeak_ng::Translator;
 
-type Row = (&'static str, &'static str, &'static str, usize, &'static str, usize, u64);
+type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    &'static str,
+    usize,
+    u64,
+);
 
 const ROWS: &[Row] = &[
     ("en", "x //", "a", 159, "// y", 336, 0xc979709c1514365e),
@@ -116,7 +124,9 @@ const CUT_ROWS: &[Row] = &[
 ];
 
 fn fnv1a(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn cli_output(lang: &str, text: &str) -> Option<String> {

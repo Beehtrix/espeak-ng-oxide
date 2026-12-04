@@ -13,9 +13,22 @@ fn cli(text: &str) -> std::process::Output {
 
 #[test]
 fn trailing_open_angle_bracket_does_not_panic() {
-    for (text, want) in [("b <", "b'i:"), ("ab c<", "'ab s'i:"), ("<", ""), ("<<", "")] {
+    for (text, want) in [
+        ("b <", "b'i:"),
+        ("ab c<", "'ab s'i:"),
+        ("<", ""),
+        ("<<", ""),
+    ] {
         let out = cli(text);
-        assert!(out.status.success(), "{text:?}: {}", String::from_utf8_lossy(&out.stderr));
-        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), want, "{text:?}");
+        assert!(
+            out.status.success(),
+            "{text:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            want,
+            "{text:?}"
+        );
     }
 }

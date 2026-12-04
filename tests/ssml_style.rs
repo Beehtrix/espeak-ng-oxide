@@ -28,7 +28,9 @@ fn check(cases: &[Case]) {
     }
     let bad: Vec<String> = cases
         .iter()
-        .flat_map(|&(text, ipa, x)| [("--ipa", ipa), ("-x", x)].map(move |(f, want)| (text, f, want)))
+        .flat_map(|&(text, ipa, x)| {
+            [("--ipa", ipa), ("-x", x)].map(move |(f, want)| (text, f, want))
+        })
         .filter_map(|(text, flag, want)| {
             let got = run(flag, text);
             (got != want).then(|| format!("{flag} {text:?}: got {got:?}, C {want:?}"))
@@ -40,7 +42,10 @@ fn check(cases: &[Case]) {
 fn samples(text: &str) -> usize {
     let dir = std::env::temp_dir().join(format!("ssml_style_{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
-    let path = dir.join(format!("{:x}.wav", text.bytes().map(usize::from).sum::<usize>() * 31 + text.len()));
+    let path = dir.join(format!(
+        "{:x}.wav",
+        text.bytes().map(usize::from).sum::<usize>() * 31 + text.len()
+    ));
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-m", "-v", "en", "-w"])
         .arg(&path)
@@ -66,11 +71,21 @@ fn style_modes_match_c() {
             "kˌapətəl həlˈəʊ\n",
             "k,ap@-t@L h@l'oU\n",
         ),
-        (r#"<tts:style field="punctuation" mode="none">a, b.</tts:style>"#, "ˈeɪ\nbˈiː\n", "'eI\nb'i:\n"),
+        (
+            r#"<tts:style field="punctuation" mode="none">a, b.</tts:style>"#,
+            "ˈeɪ\nbˈiː\n",
+            "'eI\nb'i:\n",
+        ),
     ]);
     if have_data() {
-        assert_eq!(samples(r#"<tts:style field="punctuation" mode="all">a, b.</tts:style>"#), 32859);
-        assert_eq!(samples(r#"<tts:style field="capital_letters" mode="spelling">Hello</tts:style>"#), 25279);
+        assert_eq!(
+            samples(r#"<tts:style field="punctuation" mode="all">a, b.</tts:style>"#),
+            32859
+        );
+        assert_eq!(
+            samples(r#"<tts:style field="capital_letters" mode="spelling">Hello</tts:style>"#),
+            25279
+        );
     }
 }
 

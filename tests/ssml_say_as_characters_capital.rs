@@ -21,17 +21,72 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 const CASES: [Case; 11] = [
-    ("he", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>", "(en)kˌapətəlˈeɪ kˌapətəlbˈiː(he)", "(en)k,ap@-t@L'eI_! k,ap@-t@Lb'i:_!(he)"),
-    ("he", "<speak><say-as interpret-as=\"characters\">abc</say-as></speak>", "(en)ˈeɪ bˈiː sˈiː(he)", "(en)'eI_! b'i:_! s'i:_!(he)"),
-    ("he", "<speak><say-as interpret-as=\"tts:char\">A</say-as></speak>", "(en)kˌapətəlˈeɪ(he)", "(en)k,ap@-t@L'eI_!(he)"),
-    ("zh", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>", "(en)kˌa5pəətələlˈeɪ5 kˌa5pəətələlbˈiː5(cmn)", "(en)k,a55p@-55t@L55'eI55_!_| k,a55p@-55t@L55b'i:55_!(cmn)_|"),
-    ("fa", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">aB</say-as></speak>", "(en)ˈeɪ kˌapətəlbˈiː(fa)", "(en)'eI_! k,ap@-t@Lb'i:_!(fa)"),
-    ("th", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>", "(en)kˌapətəlˈeɪ kˌapətəlbˈiː(th)", "(en)k,ap@-t@L'eI_! k,ap@-t@Lb'i:_!(th)"),
-    ("ru", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>", "(en)ˌeɪ(ru)(en)bˈiː(ru)", "_:(en),eI(ru)_!_:(en)b'i:(ru)_!"),
-    ("ru", "<speak><say-as interpret-as=\"characters\">ab</say-as></speak>", "(en)ˌeɪ(ru)(en)bˈiː(ru)", "_:(en),eI(ru)_|_:(en)b'i:(ru)_!"),
-    ("ar", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>", "(en)ˌeɪ(ar)(en)bˈiː(ar)", "_:(en),eI(ar)_!_:(en)b'i:(ar)_!"),
-    ("fr", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>", "ˌamaʒyskˌylbˌemaʒyskˈyl", ",amaZysk,yl_!b,emaZysk'yl_!"),
-    ("it", "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">Ab</say-as></speak>", "ˌaːmajˌʊskolabˈi", ",a:maj,Uskola_!b'i_!"),
+    (
+        "he",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>",
+        "(en)kˌapətəlˈeɪ kˌapətəlbˈiː(he)",
+        "(en)k,ap@-t@L'eI_! k,ap@-t@Lb'i:_!(he)",
+    ),
+    (
+        "he",
+        "<speak><say-as interpret-as=\"characters\">abc</say-as></speak>",
+        "(en)ˈeɪ bˈiː sˈiː(he)",
+        "(en)'eI_! b'i:_! s'i:_!(he)",
+    ),
+    (
+        "he",
+        "<speak><say-as interpret-as=\"tts:char\">A</say-as></speak>",
+        "(en)kˌapətəlˈeɪ(he)",
+        "(en)k,ap@-t@L'eI_!(he)",
+    ),
+    (
+        "zh",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>",
+        "(en)kˌa5pəətələlˈeɪ5 kˌa5pəətələlbˈiː5(cmn)",
+        "(en)k,a55p@-55t@L55'eI55_!_| k,a55p@-55t@L55b'i:55_!(cmn)_|",
+    ),
+    (
+        "fa",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">aB</say-as></speak>",
+        "(en)ˈeɪ kˌapətəlbˈiː(fa)",
+        "(en)'eI_! k,ap@-t@Lb'i:_!(fa)",
+    ),
+    (
+        "th",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>",
+        "(en)kˌapətəlˈeɪ kˌapətəlbˈiː(th)",
+        "(en)k,ap@-t@L'eI_! k,ap@-t@Lb'i:_!(th)",
+    ),
+    (
+        "ru",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>",
+        "(en)ˌeɪ(ru)(en)bˈiː(ru)",
+        "_:(en),eI(ru)_!_:(en)b'i:(ru)_!",
+    ),
+    (
+        "ru",
+        "<speak><say-as interpret-as=\"characters\">ab</say-as></speak>",
+        "(en)ˌeɪ(ru)(en)bˈiː(ru)",
+        "_:(en),eI(ru)_|_:(en)b'i:(ru)_!",
+    ),
+    (
+        "ar",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>",
+        "(en)ˌeɪ(ar)(en)bˈiː(ar)",
+        "_:(en),eI(ar)_!_:(en)b'i:(ar)_!",
+    ),
+    (
+        "fr",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">AB</say-as></speak>",
+        "ˌamaʒyskˌylbˌemaʒyskˈyl",
+        ",amaZysk,yl_!b,emaZysk'yl_!",
+    ),
+    (
+        "it",
+        "<speak><say-as interpret-as=\"characters\" format=\"glyphs\">Ab</say-as></speak>",
+        "ˌaːmajˌʊskolabˈi",
+        ",a:maj,Uskola_!b'i_!",
+    ),
 ];
 
 #[test]

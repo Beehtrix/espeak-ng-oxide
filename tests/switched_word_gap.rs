@@ -7,13 +7,18 @@
 use std::process::Command;
 
 fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn render(lang: &str, text: &str) -> Vec<u8> {
     let dir = std::env::temp_dir().join(format!("switched_word_gap_{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
-    let path = dir.join(format!("{lang}_{:x}.wav", text.bytes().map(usize::from).sum::<usize>()));
+    let path = dir.join(format!(
+        "{lang}_{:x}.wav",
+        text.bytes().map(usize::from).sum::<usize>()
+    ));
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-v", lang, "-w"])
         .arg(&path)
@@ -45,7 +50,8 @@ fn afrikaans_latin_words_match_c_sample_for_sample() {
         .iter()
         .filter_map(|&(text, n, hash)| {
             let pcm = render("af", text);
-            (pcm.len() / 2 != n || fnv1a(&pcm) != hash).then(|| format!("{text:?}: {} samples (C {n})", pcm.len() / 2))
+            (pcm.len() / 2 != n || fnv1a(&pcm) != hash)
+                .then(|| format!("{text:?}: {} samples (C {n})", pcm.len() / 2))
         })
         .collect();
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
