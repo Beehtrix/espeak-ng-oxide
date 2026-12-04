@@ -7,6 +7,7 @@
 //! what the events need: how many words C made, and where each one starts and how long it is.
 
 use super::letters;
+use super::plain_events::next_position;
 use crate::phoneme::{PHON_PAUSE, PHON_PAUSE_NOLINK};
 use super::ucd_alpha::{is_alpha, is_emoji};
 
@@ -46,6 +47,8 @@ pub(crate) struct CutWord {
     /// The word ends in a tone number the reader kept with its syllable (`有3`): the word is
     /// translated as several, and each reports the whole cut word.
     pub tone: bool,
+    /// The word has no phonemes, so no phoneme code takes its position.
+    pub silent: bool,
 }
 
 /// The word being cut: where it starts in `sbuf` and its position, length and first
@@ -119,11 +122,14 @@ impl super::Translator {
 /// for the word it lies inside when C translated that one word in several pieces.
 pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
     let switched: Vec<bool> = (0..codes.len()).map(|i| opens_switch(&codes[i..])).collect();
+    let cut: Vec<CutWord> = cut.iter().copied().filter(|w| !w.silent).collect();
     let starts = codes.iter().filter(|c| c.source.is_some()).count();
     let in_order = starts == cut.len() && cut.iter().any(|w| w.first == 0 || w.sourceix == 0);
     let mut nth = 0;
+    let mut owner: Option<(super::SourceIx, super::SourceIx)> = None;
     for (code, switched) in codes.iter_mut().zip(switched) {
         let Some(source) = code.source.as_mut() else { continue };
+        let original = *source;
         nth += 1;
         let found = if in_order {
             cut.get(nth - 1)
@@ -133,7 +139,11 @@ pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord])
         let inside = |w: &&CutWord| (switched || w.tone) && covers(w, source.ix);
         if let Some(word) = found.or_else(|| cut.iter().find(inside)) {
             *source = super::SourceIx { ix: word.sourceix.max(0) as u32, len: word.length.min(31) as u8 };
+        } else if let Some((_, word)) = owner.filter(|&(was, _)| next_position(was) == original) {
+            *source = next_position(word);
+            continue;
         }
+        owner = Some((original, *source));
     }
 }
 
@@ -319,7 +329,7 @@ impl Cut<'_> {
             self.step(&mut scan);
         }
         if self.words.is_empty() && self.embedded_count > 0 {
-            self.words.push(CutWord { sourceix: 0, length: 0, first: 0, tone: false });
+            self.words.push(CutWord { sourceix: 0, length: 0, first: 0, tone: false, silent: false });
         }
     }
 
@@ -673,7 +683,9 @@ impl Cut<'_> {
 
     fn push_word(&mut self, s: &mut Scan) {
         self.embedded_count = 0;
+        let text = s.sbuf.get(s.cur.start..).unwrap_or_default();
         self.words.push(CutWord {
+            silent: is_silent(text),
             sourceix: s.cur.sourceix,
             length: s.cur.length,
             first: s.cur.first.unwrap_or(0),
@@ -773,6 +785,14 @@ fn is_char(c: u32, ch: char) -> bool {
 
 fn within_word(o: &CutOptions, x: u32) -> bool {
     x == u32::from('\'') || x == 0x2019 || char::from_u32(x).is_some_and(|x| o.word_punct.contains(&x))
+}
+
+/// Whether the word holds an announced-bracket marker and otherwise only clause punctuation,
+/// spaces or NULs, which C translates to no phonemes.
+fn is_silent(word: &[u32]) -> bool {
+    let marker = u32::from(super::readclause::ANNOUNCED_BRACKET);
+    let clause_punct = |c: u32| char::from_u32(c).is_some_and(|c| ".,;:!?".contains(c));
+    word.contains(&marker) && word.iter().all(|&c| c == marker || c == 0 || c == 0x20 || clause_punct(c))
 }
 
 fn is_regional_indicator(x: u32) -> bool {

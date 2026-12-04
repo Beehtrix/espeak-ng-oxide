@@ -2,7 +2,7 @@
 //! characters after it are cut into words (`option_sayas2`), and how each word is spoken
 //! (`option_sayas`).
 
-use super::{tokenize_opts, NumberGrammar, NumberToken, Token};
+use super::{tokenize_marked, NumberGrammar, NumberToken, Token};
 
 const CHARS_GROUP: i32 = 0x10;
 const KEY: i32 = 0x24;
@@ -69,13 +69,13 @@ pub(crate) fn tokenize_clause(text: &str, grammar: &NumberGrammar, state: &mut S
     let pieces = pieces(text);
     let sets_mode = pieces.iter().any(|p| matches!(p, Piece::Command(c) if c.ends_with('Y')));
     if state.mode == 0 && !sets_mode {
-        return tokenize_opts(text, grammar);
+        return tokenize_marked(text, grammar);
     }
     let mut tokens = Vec::new();
     for piece in pieces {
         match piece {
             Piece::Command(c) => {
-                let command = tokenize_opts(c, grammar);
+                let command = tokenize_marked(c, grammar);
                 command.iter().for_each(|t| note_mode(t, state));
                 tokens.extend(command);
             }
@@ -99,7 +99,7 @@ fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<
         m if m & 0xf0 == CHARS_GROUP => spelled_words(text, (m & 0xf) as u8, true, grammar),
         KEY => key_words(text, grammar),
         m if m & 0xf0 == DIGITS => digit_words(&group_digits(text, (m & 0xf) as usize, state), grammar),
-        _ => tokenize_opts(text, grammar),
+        _ => tokenize_marked(text, grammar),
     }
 }
 
@@ -108,7 +108,7 @@ fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<
 fn digit_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     whitespace_words(text, |w| match w.chars().any(char::is_alphabetic) {
         true => vec![Token::Word(w.to_string())],
-        false => tokenize_opts(w, grammar),
+        false => tokenize_marked(w, grammar),
     })
 }
 
@@ -144,7 +144,7 @@ fn spelled_words(text: &str, mode: u8, pause: bool, grammar: &NumberGrammar) -> 
 fn key_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     whitespace_words(text, |w| match w.chars().count() {
         1 => vec![Token::Spelled { text: w.to_lowercase(), mode: KEY_CHAR, pause: false, continues: false }],
-        _ => tokenize_opts(&w.to_lowercase(), grammar).into_iter().map(key_token).collect(),
+        _ => tokenize_marked(&w.to_lowercase(), grammar).into_iter().map(key_token).collect(),
     })
 }
 

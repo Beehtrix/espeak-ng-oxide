@@ -90,7 +90,8 @@ fn say_as_date_and_time() {
 
 #[test]
 fn phoneme_ph_matches_inline_phonemes() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(mut t) = en() else { eprintln!("[SKIP] no en data"); return };
+    t.set_phoneme_input(true);
     // C honours only `alphabet="espeak"`, and still reads the content.
     assert_markup_eq_plain(&t, r#"<phoneme alphabet="espeak" ph="k">see</phoneme>"#, "[[k]]see");
     assert_markup_eq_plain(&t, r#"x <phoneme alphabet="espeak" ph="t"/> y"#, "x [[t]] y");

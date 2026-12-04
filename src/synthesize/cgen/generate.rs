@@ -224,6 +224,17 @@ impl<'a> Generator<'a> {
         self
     }
 
+    /// Sets the starting value of `Generate`'s `static int sourceix`, which words with no source
+    /// position keep. The caller passes the value of the clause before.
+    pub fn with_sourceix(mut self, sourceix: u32) -> Self {
+        self.sourceix = sourceix;
+        self
+    }
+
+    pub fn sourceix(&self) -> u32 {
+        self.sourceix
+    }
+
     /// `DoMarker(espeakEVENT_SENTENCE)` and `DoMarker(espeakEVENT_WORD)` of `Generate`.
     fn word_markers(&mut self, p: &Ph) {
         let Some(k) = self.counters else {

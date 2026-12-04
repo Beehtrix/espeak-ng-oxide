@@ -30,6 +30,7 @@ enum Command {
     Speak(String),
     SetParameter(Parameter, i32),
     SetVoice(String),
+    SetPhonemeInput(bool),
 }
 
 /// One streamed audio chunk handed to the [`AsyncSynth`] callback.  Return
@@ -111,6 +112,11 @@ impl AsyncSynth {
         self.enqueue(Command::SetVoice(name.into()));
     }
 
+    /// Enqueue [`EspeakNg::set_phoneme_input`] for all *subsequent* queued utterances.
+    pub fn set_phoneme_input(&self, on: bool) {
+        self.enqueue(Command::SetPhonemeInput(on));
+    }
+
     /// Clear the queue and stop the in-flight utterance's delivery (`espeak_Cancel`).
     pub fn cancel(&self) {
         let mut st = self.shared.state.lock().unwrap();
@@ -172,6 +178,7 @@ fn worker_loop(
         match cmd {
             Command::SetParameter(p, v) => engine.set_parameter(p, v),
             Command::SetVoice(name) => engine.set_voice(&name),
+            Command::SetPhonemeInput(on) => engine.set_phoneme_input(on),
             Command::Speak(text) => {
                 // Render clause by clause: the first chunk goes out as soon as
                 // the first clause is done, instead of after the whole
@@ -304,6 +311,28 @@ mod tests {
                 + e.synth("goodbye").unwrap().0.len()
         };
         assert_eq!(total.load(Ordering::SeqCst), direct, "streamed samples must match direct synth");
+    }
+
+    #[test]
+    fn set_phoneme_input_applies_to_later_utterances() {
+        if !have_data() {
+            return;
+        }
+        let total = Arc::new(AtomicUsize::new(0));
+        let t = Arc::clone(&total);
+        let synth = AsyncSynth::new("en", None, move |chunk| {
+            t.fetch_add(chunk.samples.len(), Ordering::SeqCst);
+            false
+        })
+        .unwrap();
+
+        synth.set_phoneme_input(true);
+        synth.speak("[[h@l'oU]]");
+        synth.synchronize();
+
+        let mut direct = EspeakNg::new("en").unwrap();
+        direct.set_phoneme_input(true);
+        assert_eq!(total.load(Ordering::SeqCst), direct.synth("[[h@l'oU]]").unwrap().0.len());
     }
 
     #[test]

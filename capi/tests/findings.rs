@@ -177,6 +177,14 @@ fn phonemes_follow_a_word_gap_change_inside_a_run() {
     );
 }
 
+#[test]
+fn phonemes_read_double_brackets_as_the_last_synth_asked() {
+    assert_probe(
+        &["switched", "en", "[[ma]] say [[k]]", "0x101", "0x1"],
+        "[_:_:m'A:_:_: s'eI_:_: k'eI]\n[ma s'eI k]\n[_:_:m'A:_:_: s'eI_:_: k'eI]\n",
+    );
+}
+
 // ------------------------------------------------------------ Synth_Mark
 
 const SPEAK_FLAGS: &str = "0x1011";

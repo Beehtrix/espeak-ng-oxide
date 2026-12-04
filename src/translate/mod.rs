@@ -583,6 +583,8 @@ pub struct NumberGrammar {
     /// The text is one clause the clause reader already cut: a dot left in it is text, not a
     /// clause end.
     pub clause_text: bool,
+    /// C's `option_phoneme_input`: `[[ ]]` in the text is phonemes.
+    pub phoneme_input: bool,
     /// C's `langopts.lowercase_sentence`: a dot before a lower-case word still ends the clause.
     pub lowercase_sentence: bool,
     /// Longest run of 5 to 32 digits read as a cardinal; longer runs up to 32
@@ -1048,6 +1050,7 @@ impl Default for NumberGrammar {
             elide_tens_vowel: false,
             thousands_variant: SlavicThousands::None,
             clause_text: false,
+            phoneme_input: false,
             lowercase_sentence: false,
             max_digits: 14,
             break_numbers: BREAK_THOUSANDS,
@@ -1228,6 +1231,8 @@ pub enum Token {
     /// Follows a `.` boundary that C ends the clause at although a lower-case word comes next
     /// (a newline between them); `suppress_abbreviation_periods` keeps that boundary and drops
     /// this marker.
+    /// In translation it also follows a `-` that C leaves as text, where it stays:
+    /// `dash_is_blank` then sees no space after the dash, so the dash does not pause.
     DotEndsClause,
     /// Precedes the two-digit hour with a leading zero of a time whose one-digit minute is
     /// two characters wide in C's buffer (`true`: the zero goes) or wider than the tokens show
@@ -2189,610 +2194,755 @@ fn split_overlong_clauses(tokens: Vec<Token>) -> Vec<Token> {
     out
 }
 
+/// Follows `[` in phoneme text the library writes itself, read as phonemes whatever
+/// [`NumberGrammar::phoneme_input`] says.
+pub(crate) const PHONEME_TEXT_MARK: char = '\u{2}';
+
 pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
+    tokenize_with(text, grammar, false)
+}
+
+/// [`tokenize_opts`] for translation. A [`Token::DotEndsClause`] also follows each `-` that
+/// C's `TranslateClause` leaves as text: one with blanks on both sides, not a space on both, and
+/// no blank line after it.
+pub(crate) fn tokenize_marked(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
+    tokenize_with(text, grammar, true)
+}
+
+fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) -> Vec<Token> {
     let text = normalize_number_symbols_except(text, &grammar.listed_symbols);
     let text = ellipsis_for_dot_runs(text.as_ref());
     let text = dots_blanked_before_hyphens(text.as_ref());
-    let text = text.as_ref();
-    let mut tokens = Vec::new();
-    let mut chars = CountedChars::new(text);
-    let mut before: Option<char> = None;
-    let mut blank_run = 0usize;
+    let mut tokenizer = Tokenizer {
+        grammar,
+        mark_text_dashes,
+        chars: CountedChars::new(text.as_ref()),
+        tokens: Vec::new(),
+        before: None,
+        blank_run: 0,
+    };
+    while let Some(c) = tokenizer.chars.next() {
+        tokenizer.step(c);
+    }
+    tokenizer.finish()
+}
 
-    while let Some(c) = chars.next() {
-        let previous = before.replace(c);
+/// The state [`tokenize_with`] carries from one character to the next.
+struct Tokenizer<'t, 'g> {
+    grammar: &'g NumberGrammar,
+    mark_text_dashes: bool,
+    chars: CountedChars<'t>,
+    tokens: Vec<Token>,
+    before: Option<char>,
+    blank_run: usize,
+}
+
+/// A word being read, and its last character for the capital splits.
+struct WordRun {
+    text: String,
+    prev: char,
+    stress_marked: bool,
+}
+
+/// What ends a word: nothing, a capital or apostrophe break, or a hyphen join.
+enum WordEnd {
+    Here,
+    Space,
+    Join,
+}
+
+/// The digits of a number as written.
+struct NumberLiteral {
+    digits: String,
+    fractional: String,
+    has_dot: bool,
+    separated: bool,
+}
+
+impl Tokenizer<'_, '_> {
+    fn step(&mut self, c: char) {
+        let previous = self.before.replace(c);
         if clause_punctuation_class(c).is_some() {
-            while chars.next_if(|&n| clause_punctuation_class(n).is_some()).is_some() {}
+            while self.chars.next_if(|&n| clause_punctuation_class(n).is_some()).is_some() {}
         }
+        let Some((c, blanks)) = self.embedded(c, previous) else { return };
+        if c.is_whitespace() {
+            self.blank(blanks);
+        } else if c == '[' && self.opens_phonemes() {
+            self.inline_phonemes();
+        } else if c == self.grammar.decimal_separator && self.chars.peek().is_some_and(char::is_ascii_digit) {
+            self.bare_fraction(c);
+        } else if self.is_wide_clause_mark(c) {
+            self.wide_clause_mark(c);
+        } else if matches!(c, '.' | ',' | '!' | '?' | ';' | ':') {
+            self.ascii_mark(c, previous);
+        } else if let Some(dash) = self.dash_before_number(c) {
+            self.tokens.push(dash);
+        } else if c.is_ascii_digit() && !self.grammar.listed_symbols.contains(&c) {
+            self.number(c);
+        } else if is_cjk_ideograph(c) {
+            self.ideographs(c);
+        } else if self.starts_word(c) {
+            self.word(c);
+        } else if is_emoji_char(c) && !is_clause_punctuation(c) {
+            // `❓`, `❗` and `‼` are clause punctuation to C: they end a clause unread.
+            self.emoji(c);
+        } else if lone_foreign_digit(c, previous, self.chars.peek().copied()) {
+            self.tokens.push(Token::Word(c.to_string()));
+        } else {
+            self.other(c, previous);
+        }
+    }
+
+    fn finish(mut self) -> Vec<Token> {
+        if self.chars.has_blanked_dot() {
+            close_text_after_blanked_dot(&mut self.tokens);
+        }
+        self.tokens
+    }
+
+    /// The character to go on with and the blanks it counts for, or `None` for an embedded
+    /// command, which is consumed here.
+    fn embedded(&mut self, c: char, previous: Option<char>) -> Option<(char, usize)> {
         // `\x01[±]<value><letter>` — keep it as a token so the change applies
         // from here on rather than to the whole utterance.  Without a command
         // letter only the `\x01` is blanked, as C does.
-        let mut blanks = 1;
-        let c = if c == CTRL_EMBEDDED {
-            let was_alnum = chars.any_alnum();
-            match read_embedded_command(&mut chars) {
-                Some(cmd) if is_punctuation_command(cmd) => {
-                    blanks = PUNCTUATION_COMMAND_BLANKS + punctuation_argument(&mut chars.chars).0;
-                    chars.any_alnum = was_alnum;
-                    ' '
-                }
-                Some(cmd) => {
-                    chars.any_alnum = embedded_keeps_any_alnum(cmd);
-                    if is_bare_voice_change(cmd) {
-                        end_clause_at_voice_change(&mut chars, &mut tokens);
-                        before = None;
-                    } else {
-                        tokens.push(Token::Embedded(with_default_value(cmd)));
-                    }
-                    continue;
-                }
-                None => {
-                    // C breaks the word before it, so a `\x01` after a non-blank adds a second blank.
-                    blanks += usize::from(previous.is_some_and(|p| !p.is_whitespace()));
-                    ' '
-                }
+        if c != CTRL_EMBEDDED {
+            return Some((c, 1));
+        }
+        let was_alnum = self.chars.any_alnum();
+        match read_embedded_command(&mut self.chars) {
+            Some(cmd) if is_punctuation_command(cmd) => {
+                let blanks = PUNCTUATION_COMMAND_BLANKS + punctuation_argument(&mut self.chars.chars).0;
+                self.chars.any_alnum = was_alnum;
+                Some((' ', blanks))
             }
+            Some(cmd) => {
+                self.chars.any_alnum = embedded_keeps_any_alnum(cmd);
+                if is_bare_voice_change(cmd) {
+                    end_clause_at_voice_change(&mut self.chars, &mut self.tokens);
+                    self.before = None;
+                } else {
+                    self.tokens.push(Token::Embedded(with_default_value(cmd)));
+                }
+                None
+            }
+            // C breaks the word before it, so a `\x01` after a non-blank adds a second blank.
+            None => Some((' ', 1 + usize::from(previous.is_some_and(|p| !p.is_whitespace())))),
+        }
+    }
+
+    /// Collapses a run of whitespace into a single `Space` token.
+    fn blank(&mut self, mut blanks: usize) {
+        while let Some(next) = self.chars.next_if(|c| c.is_whitespace()) {
+            self.before = self.before.and_then(|last| char_before_next(last, next));
+            blanks += 1;
+        }
+        let joins = matches!(self.tokens.last(), Some(Token::Space));
+        self.blank_run = if joins { self.blank_run + blanks } else { blanks };
+        self.tokens.push(Token::Space);
+    }
+
+    /// C `TranslateClause`: whether the next character completes a phoneme input opener. The
+    /// text mark always does, `[` only with phoneme input on.
+    fn opens_phonemes(&mut self) -> bool {
+        let next = self.chars.peek().copied();
+        next == Some(PHONEME_TEXT_MARK) || next == Some('[') && self.grammar.phoneme_input
+    }
+
+    /// Inline phonemes: `[[ mnemonics ]]`, read verbatim to the closing `]]`.
+    fn inline_phonemes(&mut self) {
+        self.chars.next();
+        let mut content = String::new();
+        while let Some(nc) = self.chars.next() {
+            if nc == ']' && self.chars.next_if(|&n| n == ']').is_some() {
+                break;
+            }
+            content.push(nc);
+        }
+        self.tokens.push(Token::InlinePhonemes(content));
+        let mut ahead = self.chars.clone();
+        if ahead.next() == Some('-') && ahead.next().is_some_and(char::is_alphabetic) {
+            self.chars.next();
+            self.tokens.push(Token::WordJoin);
+        }
+    }
+
+    /// A decimal point with no integer part.
+    fn bare_fraction(&mut self, c: char) {
+        // Standalone (".5") it reads "zero point five"; but immediately after a number it
+        // is a *continued* decimal separator — "1.2.3" → "one point two point three" —
+        // and takes no "zero".
+        let continued = matches!(self.tokens.last(), Some(Token::Number(_)));
+        let mut fractional = String::new();
+        while let Some(d) = self.chars.next_if(char::is_ascii_digit) {
+            fractional.push(d);
+        }
+        // C speaks no second separator in a decimal-comma language
+        // ("1,234,567"): the digits after it are a cardinal of their own.
+        if c == ',' && matches!(self.tokens.last(), Some(Token::Number(NumberToken::Decimal { .. }))) {
+            self.tokens.push(Token::Space);
+            self.tokens.push(Token::Number(NumberToken::Cardinal(fractional)));
+            return;
+        }
+        self.tokens.push(Token::Number(if continued {
+            NumberToken::Decimal { integer: String::new(), fractional, grouped: false }
         } else {
-            c
-        };
-        if c.is_whitespace() {
-            // Collapse runs of whitespace into a single Space token.
-            while chars.peek().map(|c| c.is_whitespace()).unwrap_or(false) {
-                chars.next();
-                blanks += 1;
-            }
-            blank_run = if matches!(tokens.last(), Some(Token::Space)) { blank_run + blanks } else { blanks };
-            tokens.push(Token::Space);
-        } else if c == '[' && chars.peek() == Some(&'[') {
-            // Inline phonemes: [[ mnemonics ]] — read verbatim to the closing ]].
-            chars.next(); // consume second '['
-            let mut content = String::new();
-            while let Some(nc) = chars.next() {
-                if nc == ']' {
-                    if chars.peek() == Some(&']') {
-                        chars.next(); // consume the closing ']]'
-                        break;
-                    }
-                    content.push(']');
-                } else {
-                    content.push(nc);
-                }
-            }
-            tokens.push(Token::InlinePhonemes(content));
-            let mut ahead = chars.clone();
-            if ahead.next() == Some('-') && ahead.next().is_some_and(char::is_alphabetic) {
-                chars.next();
-                tokens.push(Token::WordJoin);
-            }
-        } else if c == grammar.decimal_separator
-            && chars.peek().is_some_and(char::is_ascii_digit)
-        {
-            // A decimal point with no integer part.  Standalone (".5") it reads
-            // "zero point five"; but immediately after a number it is a *continued*
-            // decimal separator — a dotted "1.2.3" version → "one point two point
-            // three" — and takes no "zero".
-            let continued = matches!(tokens.last(), Some(Token::Number(_)));
-            let mut fractional = String::new();
-            while let Some(&d) = chars.peek() {
-                if d.is_ascii_digit() {
-                    fractional.push(d);
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            // C speaks no second separator in a decimal-comma language
-            // ("1,234,567"): the digits after it are a cardinal of their own.
-            let after_decimal =
-                c == ',' && matches!(tokens.last(), Some(Token::Number(NumberToken::Decimal { .. })));
-            if after_decimal {
-                tokens.push(Token::Space);
-                tokens.push(Token::Number(NumberToken::Cardinal(fractional)));
-                continue;
-            }
-            tokens.push(Token::Number(if continued {
-                NumberToken::Decimal { integer: String::new(), fractional, grouped: false }
-            } else {
-                NumberToken::Bare { separator: c, digits: fractional }
-            }));
-        } else if !matches!(c, '.' | ',' | '!' | '?' | ';' | ':')
+            NumberToken::Bare { separator: c, digits: fractional }
+        }));
+    }
+
+    /// Whether `c` is non-ASCII clause punctuation that ends the clause here.
+    fn is_wide_clause_mark(&mut self, c: char) -> bool {
+        !matches!(c, '.' | ',' | '!' | '?' | ';' | ':')
             && clause_punctuation_class(c).is_some_and(|(_, optional_space)| {
                 // C only ends the clause when the character is followed by
                 // space, a bracket or end of text — unless the character's
                 // property says a space is optional, which is what gives
                 // space-less scripts their sentence breaks (`।`, `。`).
                 optional_space
-                    || chars.peek().is_none_or(|&n| n.is_whitespace() || is_bracket(n))
+                    || self.chars.peek().is_none_or(|&n| n.is_whitespace() || is_bracket(n))
             })
-        {
-            // Non-ASCII clause punctuation: the Devanagari danda, the CJK full
-            // stop and comma, the Armenian/Syriac/Ethiopic/Mongolian/Tibetan
-            // terminators, the ellipsis, the en/em dash.  Unspaced (`a–b`) they
-            // are dropped instead, which is C's behaviour too.
-            let newline = newline_follows(chars.clone());
-            while chars.peek().map(|ch| ch.is_whitespace()).unwrap_or(false) {
-                chars.next();
-                before = Some(' ');
-            }
-            if chars.any_alnum() || newline {
-                tokens.push(Token::ClauseBoundary(c));
-                chars.end_clause();
-            } else {
-                tokens.push(Token::Operator(c));
-            }
-        } else if matches!(c, '.' | ',' | '!' | '?' | ';' | ':') {
-            // A '.' immediately followed by a letter or digit is not a sentence
-            // end — espeak reads it as the "dot"/"point"/"punkt" symbol
-            // ("cat.Dog" → "cat dot dog", "5.and" → "five dot and", and in a
-            // comma-decimal locale de "3.14" → "drei punkt vierzehn").  A real
-            // full stop is always followed by whitespace or end of text.  (An
-            // English "3.14" never reaches here — its '.' is the decimal
-            // separator, consumed by the number tokenizer above.)
-            let glued = chars.peek().is_some_and(|&n| dot_stays_before(n)) || apostrophe_s_follows(chars.clone());
-            if c == '.' && glued {
-                tokens.push(Token::Punctuation('.'));
-                continue;
-            }
-            let apart = previous.is_none_or(|p| p.is_whitespace() || p == CTRL_EMBEDDED || p == '-' || is_bracket(p));
-            if c == '.' && apart && (grammar.clause_text || (chars.any_alnum() && dot_stays_in_clause(chars.clone(), grammar.lowercase_sentence))) {
-                tokens.push(Token::Punctuation('.'));
-                continue;
-            }
-            // A word that follows a spoken dot keeps its own dot too: C drops a
-            // dot only after a word that does not itself follow punctuation.
-            if c == '.'
-                && matches!(tokens.as_slice(), [.., Token::Punctuation('.'), Token::Word(_)])
-                && dot_stays_in_clause(chars.clone(), grammar.lowercase_sentence)
-            {
-                tokens.push(Token::Punctuation('.'));
-                continue;
-            }
-            // A ':' immediately followed by a digit is a time or ratio separator,
-            // not a clause break: `apply_time_reading` makes it a word the rules
-            // read in context.  A ':' before whitespace/end ("Note: this") stays a
-            // clause boundary below.
-            if c == ':' && matches!(chars.peek(), Some(n) if n.is_ascii_digit()) {
-                tokens.push(Token::Punctuation(':'));
-                continue;
-            }
-            if c == '.' && chars.peek() == Some(&'.') {
-                if apart && chars.any_alnum() && dot_stays_in_clause(chars.clone().skip(1), grammar.lowercase_sentence) {
-                    tokens.push(Token::Punctuation('.'));
-                }
-                tokens.push(Token::Space);
-                continue;
-            }
-            if matches!(c, '?' | '!') {
-                while chars.next_if(|n| matches!(n, '?' | '!')).is_some() {}
-            }
-            let ends_clause = ascii_clause_end_follows(c, chars.clone());
-            if !chars.any_alnum() && !(ends_clause && newline_follows(chars.clone())) {
-                if c == '.' && ends_clause || matches!(c, '?' | '!') && !ends_clause {
-                    chars.blank_dot();
-                }
-                tokens.push(match c {
-                    '.' if ends_clause => blanked_dot(&tokens),
-                    '.' => Token::Punctuation(' '),
-                    '?' | '!' if !ends_clause => Token::Punctuation(c),
-                    _ if glued_to_clause_mark(&tokens, previous) => Token::Punctuation(' '),
-                    _ => Token::Operator(c),
-                });
-                continue;
-            }
-            if c != '.' && !ends_clause {
-                tokens.push(Token::Punctuation(c));
-                continue;
-            }
-            let dot_ends = c == '.'
-                && (dot_ends_before_lower_case(chars.clone(), grammar.lowercase_sentence)
-                    || no_break_space_after_blanks(chars.clone()));
-            // Absorb trailing whitespace after punctuation
-            while chars.peek().is_some_and(|&ch| readclause::ctype::is_blank(ch)) {
-                chars.next();
-                before = Some(' ');
-            }
-            tokens.push(Token::ClauseBoundary(c));
-            chars.end_clause();
-            if dot_ends {
-                tokens.push(Token::DotEndsClause);
-            }
-        } else if c == '-'
-            && minus_precedes_number(&chars)
-            && blank_run >= 2
-            && word_before_blanks(&tokens)
-        {
-            // After a word and two or more blanks C does not read `-5` as a sign: the
-            // rules see one word break (`_) - (_D`), not two (`__) - (_D`).
-            // `hyphen_after_blanks` finds this token again.
-            tokens.push(Token::Punctuation('-'));
-        } else if c == '-'
-            && minus_precedes_number(&chars)
-            && matches!(
-                tokens.last(),
-                None | Some(Token::Space | Token::WordJoin) | Some(Token::ClauseBoundary(_))
-            )
-        {
-            // A unary minus written with an ASCII hyphen directly before a
-            // number ("-5") reads as the language's "minus" word.  Gated to a clause start or just-after-a-space — a
-            // hyphen following a word or number ("COVID-19", "5-10") is a
-            // separator/range, not a sign, and is left to the punctuation path.
-            // Keep the hyphen as written and mark it an *operator*: C reads a
-            // leading `-` by translating the character as a word — Finnish
-            // `*_rules` has `__) - (  mi:nus`, Greek a `- m'ion` list entry —
-            // and reads the *operation*, not the dictionary's name for the sign,
-            // which in several languages is "minus sign" (uk "знак мінуса", he
-            // "סימן מינוס").  The currency symbol and digits tokenise normally
-            // on the following iterations.
-            tokens.push(Token::Operator('-'));
-        } else if c.is_ascii_digit() && !grammar.listed_symbols.contains(&c) {
-            let mut digits = String::new();
-            digits.push(c);
-            let mut has_dot = false;
-            let mut separated = false;
-            let mut fractional = String::new();
-            while let Some(&next) = chars.peek() {
-                if next.is_ascii_digit() && !grammar.listed_symbols.contains(&next) {
-                    if has_dot {
-                        fractional.push(next);
-                    } else {
-                        digits.push(next);
-                    }
-                    chars.next();
-                } else if next == grammar.decimal_separator && !has_dot {
-                    // Peek ahead to see if followed by a digit (a real decimal).
-                    let mut lookahead = chars.clone();
-                    lookahead.next(); // skip the decimal separator
-                    if lookahead.peek().is_some_and(char::is_ascii_digit) {
-                        has_dot = true;
-                        chars.next();
-                    } else {
-                        break;
-                    }
-                } else if grammar.group_separator == Some(next) && !has_dot {
-                    // Digit-group separator (e.g. `1,000`): only a genuine group —
-                    // exactly three digits that are *not* themselves followed by a
-                    // digit — is absorbed; otherwise the char is left as punctuation.
-                    let mut lookahead = chars.clone();
-                    lookahead.next(); // skip the separator
-                    let d1 = lookahead.next();
-                    let d2 = lookahead.next();
-                    let d3 = lookahead.next();
-                    let three_digits = [d1, d2, d3]
-                        .iter()
-                        .all(|c| c.is_some_and(|c| c.is_ascii_digit()));
-                    let more_digits = lookahead.peek().is_some_and(char::is_ascii_digit);
-                    let lakh_group = grammar.break_numbers != BREAK_THOUSANDS
-                        && lakh_group_follows(chars.clone().skip(1), next);
-                    if (three_digits && !more_digits) || lakh_group {
-                        chars.next(); // consume the separator; the 3 digits accumulate below
-                        separated = true;
-                    } else {
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-            if has_dot {
-                let grouped = separated && digits.len() == MAX_UNSPLIT_DIGITS;
-                tokens.push(Token::Number(NumberToken::Decimal {
-                    integer: digits,
-                    fractional,
-                    grouped,
-                }));
-                continue;
-            }
+    }
 
-            // Check for an ordinal suffix immediately after the digits ("1st",
-            // "2nd", "3º", Dutch "1e").  Only a *recognised* ordinal suffix is
-            // absorbed — other trailing letters (a plural "1990s", a unit "5km")
-            // are left for the next token so the number is still spoken instead of
-            // being swallowed into a bogus ordinal.
-            let mut lookahead = chars.clone();
-            let mut suffix = String::new();
-            let mut consumed = 0usize;
-            // A hyphen, after a dot where the language writes ordinals with one,
-            // opens a suffix the dictionary lists with the hyphen (`_#-én`).
-            let dotted = grammar.ordinals.dot_marks_ordinal && lookahead.peek() == Some(&'.');
-            let mut hyphen = lookahead.clone();
-            if dotted {
-                hyphen.next();
-            }
-            if hyphen.peek() == Some(&'-') && hyphen.clone().nth(1).is_some_and(char::is_alphabetic) {
-                consumed = usize::from(dotted) + 1;
-                suffix.push('-');
-                hyphen.next();
-                lookahead = hyphen;
-            }
-            while let Some(&next) = lookahead.peek() {
-                if next.is_alphabetic() || next == 'º' || next == 'ª' {
-                    suffix.push(next);
-                    lookahead.next();
-                } else {
-                    break;
-                }
-            }
-            let suffix_lc = suffix.to_lowercase();
-            let gated = grammar.ordinals.alt2_suffixes.contains(&suffix_lc)
-                && !follows_alt_word(&tokens, &grammar.ordinals.alt_words);
-            if !suffix.is_empty() && suffix != "-" && !gated && is_ordinal_suffix(&suffix_lc, &digits, grammar) {
-                for _ in 0..consumed + suffix.chars().count() - usize::from(consumed > 0) {
-                    chars.next(); // now consume the suffix from the real iterator
-                }
-                tokens.push(Token::Number(NumberToken::Ordinal(OrdinalNumber {
-                    digits,
-                    marker: OrdinalMarker::Suffix(suffix_lc),
-                })));
-                continue;
-            }
-
-            // NUM_ORDINAL_DOT: if enabled, a trailing dot after digits marks ordinal
-            // (e.g. German "3." → "dritte"). Only when NOT followed by a digit.
-            // C does not look for the dot of an ordinal after a number with a leading zero.
-            // The last group of a space-grouped number joins the groups before it, so it is
-            // not an ordinal of its own (`dot_marks_ordinal_before` is stricter there).
-            let group_of_thousands = grammar.space_group
-                && digits.len() == 3
-                && matches!(tokens.as_slice(), [.., Token::Number(NumberToken::Cardinal(_)), Token::Space]);
-            let leading_zero = digits.starts_with('0');
-            if grammar.ordinals.dot_marks_ordinal && !leading_zero && chars.peek() == Some(&'.') {
-                let mut lookahead = chars.clone();
-                lookahead.next(); // skip '.'
-                if dot_marks_ordinal_before(lookahead.clone(), &grammar.ordinals.alt_words, grammar.clause_text, group_of_thousands) {
-                    chars.next();
-                    tokens.push(Token::Number(NumberToken::Ordinal(OrdinalNumber {
-                        digits,
-                        marker: OrdinalMarker::Dot,
-                    })));
-                    continue;
-                }
-                // A word that starts with a titlecase letter is no ordinal (C reads it as a capital),
-                // but it is lower case to the clause reader, so the dot stays in the clause.
-                if blank_then_titlecase(lookahead) {
-                    chars.next();
-                    tokens.push(Token::Number(NumberToken::Cardinal(digits)));
-                    continue;
-                }
-            }
-
-            if !separated && digits.len() == 2 && digits.starts_with('0') {
-                if let Some(pad) = minute_pad_follows(chars.clone(), grammar.decimal_separator, grammar.clause_text) {
-                    tokens.push(Token::MinutePad(pad));
-                }
-            }
-            tokens.push(Token::Number(if separated {
-                NumberToken::separated(digits, grammar)
-            } else {
-                NumberToken::Cardinal(digits)
-            }));
-        } else if is_cjk_ideograph(c) {
-            // Each ideograph is its own word.  Upstream *joins* a pair that
-            // undergoes tone sandhi (你好 → `ni35X'Au214_|`, no gap and no
-            // stress on the first syllable), which `apply_tone_sandhi` does on
-            // the code list rather than here.
-            tokens.push(Token::Word(c.to_string()));
-            while let Some(&next) = chars.peek() {
-                if is_cjk_ideograph(next) {
-                    tokens.push(Token::Space);
-                    tokens.push(Token::Word(next.to_string()));
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-        } else if (is_word_letter(c) && !is_emoji_char(c))
-            || (c.is_ascii_digit() && grammar.listed_symbols.contains(&c))
-            || (c == '\''
-                && (grammar.apostrophe & 1 != 0
-                    || matches!(tokens.last(), Some(Token::Number(_))))
-                && chars.peek().is_some_and(|n| n.is_alphabetic()))
-        {
-            // (An apostrophe between a digit and a letter stays in the word, as
-            // in C: `2024'an` is the number and the word `'an`.)
-            // Accumulate a word (letters, apostrophes, hyphens within words).
-            let mut word = String::new();
-            // Lojban (`caps_mark_stress`): a capital marks the stressed syllable,
-            // so the first capital — even a leading one — gets a `ˈ` before it
-            // and the letter is kept (lowercased downstream at lookup).
-            let mut syllable_marked = false;
-            if grammar.caps_mark_stress && c.is_uppercase() {
-                word.push('\u{02c8}');
-                syllable_marked = true;
-            }
-            word.push(c);
-            // Track the last consumed character for the CamelCase splits (espeak
-            // breaks at a lowercase→uppercase boundary, and at the last uppercase
-            // of a run when it is followed by lowercase + another letter).
-            let mut prev_char = c;
-            let mut word_break = false;
-            let mut hyphen_join = false;
-            while let Some(&next) = chars.peek() {
-                if is_cjk_ideograph(next) {
-                    // Stop word accumulation at CJK boundary.
-                    break;
-                } else if grammar.caps_mark_stress && next.is_uppercase() {
-                    // Lojban: keep the word whole; the first capital inserts a
-                    // primary-stress mark, later capitals are just lowercased.
-                    chars.next();
-                    if !syllable_marked {
-                        word.push('\u{02c8}');
-                        syllable_marked = true;
-                    }
-                    word.push(next);
-                    prev_char = next;
-                } else if grammar.caps_word_split
-                    && prev_char.is_lowercase()
-                    && next.is_uppercase()
-                    && !(grammar.irish_prefix_capitals && irish_prefix_keeps_capital(word.chars(), next))
-                {
-                    // lowercase→uppercase: CamelCase word boundary.  Leave `next`
-                    // for the outer loop to start the following word (`CamelCase`
-                    // → "Camel" + "Case", `iPhone` → "i" + "Phone").  A `Space` is
-                    // emitted below so the boundary is identical to a literal
-                    // space (espeak sets `c = ' '`), spacing every output surface.
-                    word_break = true;
-                    break;
-                } else if grammar.caps_word_split
-                    && prev_char.is_uppercase()
-                    && next.is_uppercase()
-                    && caps_run_ends_here(&chars, next, &word, prev_char, grammar.dutch_ij)
-                {
-                    // upper→lower: split at the LAST uppercase of a run when it is
-                    // followed by a lowercase letter + another letter, so an
-                    // acronym glued to a capitalised word separates (`HTMLParser`
-                    // → "HTML" + "Parser", `JABberwocky` → "JA" + "Bberwocky").
-                    // `next` starts the new word.
-                    word_break = true;
-                    break;
-                } else if (grammar.tone_numbers || grammar.listed_symbols.contains(&next))
-                    && next.is_ascii_digit()
-                {
-                    // Tone digit belongs to the syllable (`ni3`), not to a number.
-                    word.push(next);
-                    chars.next();
-                    prev_char = next;
-                } else if next == '\'' && grammar.apostrophe & 2 == 0 && is_char_plus_apostrophe(&word, grammar) {
-                    // A single letter and its apostrophe are a word that takes what follows
-                    // them: C skips the blank behind the apostrophe, whatever comes after it,
-                    // and then reads a dash that stood between blanks as a pause.
-                    chars.next();
-                    word.push('\'');
-                    prev_char = '\'';
-                    let mut behind = chars.clone();
-                    let spaced_dash = (behind.next(), behind.next(), behind.next()) == (Some(' '), Some('-'), Some(' '));
-                    if chars.clone().next() == Some(' ') && !spaced_dash {
-                        chars.next();
-                        if chars.clone().next() == Some('.') {
-                            chars.next();
-                            word.push('.');
-                            word_break = true;
-                            break;
-                        }
-                    }
-                } else if grammar.word_punct.contains(&next)
-                    && word_punct_stays(next, chars.clone().skip(1))
-                {
-                    chars.next();
-                    word.push(next);
-                    prev_char = next;
-                } else if next == '\''
-                    && !(grammar.apostrophe & 2 != 0
-                        || chars.clone().nth(1).is_some_and(char::is_alphanumeric))
-                {
-                    // C keeps an apostrophe in the word only *between* two
-                    // letters (`don't`, `O'Brien`); elsewhere it becomes a space
-                    // — so `hello'` is "hello", not a word the dictionary has
-                    // never seen.  Leave it for the outer loop.
-                    break;
-                } else if (is_word_letter(next) && !is_emoji_char(next))
-                    || next == '\''
-                    || is_indic_combining(next)
-                {
-                    // Indic combining marks (virama ्, nukta ़) aren't classed as
-                    // alphabetic but are part of the word — keeping them lets the
-                    // rules see a conjunct (`स्त`) instead of two broken words.
-                    word.push(next);
-                    chars.next();
-                    prev_char = next;
-                } else if next == '.'
-                    && word.rsplit('.').next().is_some_and(|last| last.chars().count() == 1)
-                    && word.chars().last().is_some_and(char::is_alphabetic)
-                    && chars.clone().nth(1).is_some_and(char::is_alphabetic)
-                    && !chars.clone().nth(2).is_some_and(char::is_alphabetic)
-                {
-                    // A '.' between single letters (`e.g`, `U.S.A`, `a.u.b`)
-                    // keeps the letters in one word, as C does.
-                    word.push('.');
-                    chars.next();
-                    prev_char = '.';
-                } else if next == '.' && is_dotted_letters(&word) && (grammar.clause_text || dot_stays_in_clause(chars.clone().skip(1), grammar.lowercase_sentence) || apostrophe_s_follows(chars.clone().skip(1))) {
-                    word.push('.');
-                    chars.next();
-                    break;
-                } else if next == '?'
-                    && chars.clone().nth(1).is_some_and(char::is_alphabetic)
-                    && !ascii_clause_end_follows('?', chars.clone().skip(1))
-                {
-                    // An unspaced `?` is dropped by the letter rules, so the
-                    // letters either side of it read as one word.
-                    chars.next();
-                } else if next == '-' {
-                    // A hyphen between two letters is a word break, not part of
-                    // the word (espeak `TranslateClause`: `well-known` → "well
-                    // known", `X-ray` → "eks ray").  Consume and drop the hyphen
-                    // and emit a `Space` so the two parts read as separate words;
-                    // a trailing/standalone hyphen just ends the word.
-                    let mut lookahead = chars.clone();
-                    lookahead.next(); // skip '-'
-                    if lookahead.peek().map(|c| c.is_alphabetic()).unwrap_or(false) {
-                        chars.next(); // consume (drop) the hyphen
-                        word_break = true;
-                        hyphen_join = true;
-                        break;
-                    } else {
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-            tokens.push(Token::Word(word));
-            if word_break {
-                tokens.push(if hyphen_join { Token::WordJoin } else { Token::Space });
-            }
-        } else if is_emoji_char(c) && !is_clause_punctuation(c) {
-            // Emoji read via the dict's emoji-name entries.  A whole sequence
-            // (variation selector, skin-tone modifier, ZWJ-joined parts, or a
-            // regional-indicator flag pair) stays one word so it matches the
-            // multi-codepoint dictionary entry.
-            //
-            // A few codepoints in the emoji blocks are *clause punctuation* to C
-            // (`❓` and `❗` are a question and an exclamation mark, `‼` a double
-            // one): those end a clause instead of being read, so they fall
-            // through to the punctuation arm below.  `⁉` carries both properties,
-            // matches none of C's cases, and so is read by name — as it is here.
-            let mut emoji = String::from(c);
-            let is_regional = |ch: char| (0x1F1E6..=0x1F1FF).contains(&(ch as u32));
-            if is_regional(c) {
-                if matches!(chars.peek(), Some(&n) if is_regional(n)) {
-                    emoji.push(chars.next().unwrap());
-                }
-            } else {
-                while let Some(&m) = chars.peek() {
-                    if is_emoji_tag(m) {
-                        // Tag sequence (subdivision flag): keep every tag byte.
-                        chars.next();
-                        emoji.push(m);
-                    } else if is_emoji_modifier(m) {
-                        chars.next();
-                        // Drop the emoji-presentation variation selector (U+FE0F) —
-                        // the dictionary keys the base emoji without it — but keep
-                        // the ZWJ and skin-tone, which change the emoji's identity.
-                        if m != '\u{FE0F}' {
-                            emoji.push(m);
-                        }
-                        // A ZWJ binds the following emoji into the same sequence.
-                        if m == '\u{200D}'
-                            && matches!(chars.peek(), Some(&n) if is_emoji_char(n)) {
-                                emoji.push(chars.next().unwrap());
-                            }
-                    } else {
-                        break;
-                    }
-                }
-            }
-            tokens.push(Token::Word(emoji));
-        } else if lone_foreign_digit(c, previous, chars.peek().copied()) {
-            tokens.push(Token::Word(c.to_string()));
+    /// Non-ASCII clause punctuation: the danda, the CJK full stop and comma, the Armenian,
+    /// Syriac, Ethiopic, Mongolian and Tibetan terminators, the ellipsis, the en/em dash.
+    fn wide_clause_mark(&mut self, c: char) {
+        // Unspaced (`a–b`) they are dropped instead, which is C's behaviour too.
+        let newline = newline_follows(self.chars.clone());
+        while self.chars.next_if(|ch| ch.is_whitespace()).is_some() {
+            self.before = Some(' ');
+        }
+        if self.chars.any_alnum() || newline {
+            self.tokens.push(Token::ClauseBoundary(c));
+            self.chars.end_clause();
         } else {
-            tokens.push(Token::Punctuation(c));
+            self.tokens.push(Token::Operator(c));
         }
     }
 
-    if chars.has_blanked_dot() {
-        close_text_after_blanked_dot(&mut tokens);
+    /// One of `. , ! ? ; :`.
+    fn ascii_mark(&mut self, c: char, previous: Option<char>) {
+        let apart = previous.is_none_or(|p| p.is_whitespace() || p == CTRL_EMBEDDED || p == '-' || is_bracket(p));
+        if self.mark_stays_text(c, apart) {
+            self.tokens.push(Token::Punctuation(c));
+            return;
+        }
+        if c == '.' && self.chars.peek() == Some(&'.') {
+            self.doubled_dot(apart);
+            return;
+        }
+        if matches!(c, '?' | '!') {
+            while self.chars.next_if(|n| matches!(n, '?' | '!')).is_some() {}
+        }
+        let ends_clause = ascii_clause_end_follows(c, self.chars.clone());
+        if !self.chars.any_alnum() && !(ends_clause && newline_follows(self.chars.clone())) {
+            self.mark_before_text(c, previous, ends_clause);
+        } else if c != '.' && !ends_clause {
+            self.tokens.push(Token::Punctuation(c));
+        } else {
+            self.end_clause_at(c);
+        }
     }
-    tokens
+
+    /// Whether a `.` or `:` is read as part of the clause rather than ending it.
+    fn mark_stays_text(&mut self, c: char, apart: bool) -> bool {
+        // A ':' immediately followed by a digit is a time or ratio separator,
+        // not a clause break: `apply_time_reading` makes it a word the rules
+        // read in context.
+        if c == ':' {
+            return self.chars.peek().is_some_and(char::is_ascii_digit);
+        }
+        // One case: a '.' immediately followed by a letter or digit is not a
+        // sentence end — espeak reads it as the "dot"/"point"/"punkt" symbol
+        // ("cat.Dog" → "cat dot dog", "5.and" → "five dot and").
+        c == '.'
+            && (self.chars.peek().is_some_and(|&n| dot_stays_before(n))
+                || apostrophe_s_follows(self.chars.clone())
+                || self.dot_stays_apart(apart)
+                || self.dot_after_spoken_dot())
+    }
+
+    fn dot_stays_apart(&self, apart: bool) -> bool {
+        apart
+            && (self.grammar.clause_text
+                || (self.chars.any_alnum()
+                    && dot_stays_in_clause(self.chars.clone(), self.grammar.lowercase_sentence)))
+    }
+
+    /// A word that follows a spoken dot keeps its own dot too: C drops a dot only after a
+    /// word that does not itself follow punctuation.
+    fn dot_after_spoken_dot(&self) -> bool {
+        matches!(self.tokens.as_slice(), [.., Token::Punctuation('.'), Token::Word(_)])
+            && dot_stays_in_clause(self.chars.clone(), self.grammar.lowercase_sentence)
+    }
+
+    fn doubled_dot(&mut self, apart: bool) {
+        if apart
+            && self.chars.any_alnum()
+            && dot_stays_in_clause(self.chars.clone().skip(1), self.grammar.lowercase_sentence)
+        {
+            self.tokens.push(Token::Punctuation('.'));
+        }
+        self.tokens.push(Token::Space);
+    }
+
+    /// A mark in a clause that has read no letter or digit yet.
+    fn mark_before_text(&mut self, c: char, previous: Option<char>, ends_clause: bool) {
+        if c == '.' && ends_clause || matches!(c, '?' | '!') && !ends_clause {
+            self.chars.blank_dot();
+        }
+        let token = match c {
+            '.' if ends_clause => blanked_dot(&self.tokens),
+            '.' => Token::Punctuation(' '),
+            '?' | '!' if !ends_clause => Token::Punctuation(c),
+            _ if glued_to_clause_mark(&self.tokens, previous) => Token::Punctuation(' '),
+            _ => Token::Operator(c),
+        };
+        self.tokens.push(token);
+    }
+
+    fn end_clause_at(&mut self, c: char) {
+        let dot_ends = c == '.'
+            && (dot_ends_before_lower_case(self.chars.clone(), self.grammar.lowercase_sentence)
+                || no_break_space_after_blanks(self.chars.clone()));
+        // Absorb trailing whitespace after punctuation
+        while self.chars.next_if(|&ch| readclause::ctype::is_blank(ch)).is_some() {
+            self.before = Some(' ');
+        }
+        self.tokens.push(Token::ClauseBoundary(c));
+        self.chars.end_clause();
+        if dot_ends {
+            self.tokens.push(Token::DotEndsClause);
+        }
+    }
+
+    /// The token of an ASCII hyphen directly before a number, unless it is a plain hyphen.
+    fn dash_before_number(&self, c: char) -> Option<Token> {
+        if c != '-' || !minus_precedes_number(&self.chars) {
+            return None;
+        }
+        // After a word and two or more blanks C does not read `-5` as a sign: the
+        // rules see one word break (`_) - (_D`), not two (`__) - (_D`).
+        // `hyphen_after_blanks` finds this token again.
+        if self.blank_run >= 2 && word_before_blanks(&self.tokens) {
+            return Some(Token::Punctuation('-'));
+        }
+        // A unary minus reads as the language's "minus" word.  Gated to a clause start or
+        // just-after-a-space or word join — a hyphen following a word or number ("COVID-19", "5-10")
+        // is a separator/range, not a sign, and is left to the punctuation path.
+        // Keep the hyphen as written and mark it an *operator*: C reads a
+        // leading `-` by translating the character as a word — Finnish
+        // `*_rules` has `__) - (  mi:nus`, Greek a `- m'ion` list entry —
+        // and reads the *operation*, not the dictionary's name for the sign,
+        // which in several languages is "minus sign" (uk "знак мінуса", he
+        // "סימן מינוס").  The currency symbol and digits tokenise normally
+        // on the following iterations.
+        matches!(
+            self.tokens.last(),
+            None | Some(Token::Space | Token::WordJoin) | Some(Token::ClauseBoundary(_))
+        )
+        .then_some(Token::Operator('-'))
+    }
+
+    fn number(&mut self, first: char) {
+        let NumberLiteral { digits, fractional, has_dot, separated } = self.number_literal(first);
+        if has_dot {
+            let grouped = separated && digits.len() == MAX_UNSPLIT_DIGITS;
+            self.tokens.push(Token::Number(NumberToken::Decimal { integer: digits, fractional, grouped }));
+        } else if !self.suffix_ordinal(&digits) && !self.dot_ordinal(&digits) {
+            self.cardinal(digits, separated);
+        }
+    }
+
+    fn number_literal(&mut self, first: char) -> NumberLiteral {
+        let grammar = self.grammar;
+        let mut number = NumberLiteral {
+            digits: first.to_string(),
+            fractional: String::new(),
+            has_dot: false,
+            separated: false,
+        };
+        while let Some(next) = self.chars.peek().copied() {
+            if next.is_ascii_digit() && !grammar.listed_symbols.contains(&next) {
+                let part = if number.has_dot { &mut number.fractional } else { &mut number.digits };
+                part.push(next);
+            } else if number.has_dot {
+                break;
+            } else if next == grammar.decimal_separator {
+                if !self.digit_after_next() {
+                    break;
+                }
+                number.has_dot = true;
+            } else if grammar.group_separator == Some(next) && self.digit_group_follows(next) {
+                // The separator is consumed; the 3 digits accumulate on later turns.
+                number.separated = true;
+            } else {
+                break;
+            }
+            self.chars.next();
+        }
+        number
+    }
+
+    /// Whether a digit follows the next character, which makes a separator a real decimal.
+    fn digit_after_next(&self) -> bool {
+        let mut lookahead = self.chars.clone();
+        lookahead.next();
+        lookahead.peek().is_some_and(char::is_ascii_digit)
+    }
+
+    /// Whether the separator ahead opens a digit group: exactly three digits that are not
+    /// themselves followed by a digit, or a lakh group.
+    fn digit_group_follows(&self, separator: char) -> bool {
+        let mut lookahead = self.chars.clone();
+        lookahead.next(); // skip the separator
+        let group = [lookahead.next(), lookahead.next(), lookahead.next()];
+        let three_digits = group.iter().all(|c| c.is_some_and(|c| c.is_ascii_digit()));
+        let more_digits = lookahead.peek().is_some_and(char::is_ascii_digit);
+        let lakh_group = self.grammar.break_numbers != BREAK_THOUSANDS
+            && lakh_group_follows(self.chars.clone().skip(1), separator);
+        (three_digits && !more_digits) || lakh_group
+    }
+
+    /// The letters that follow the digits, lower case or not, and how many characters of a
+    /// leading dot and hyphen they take.
+    fn suffix_ahead(&self) -> (String, usize) {
+        let mut lookahead = self.chars.clone();
+        let mut suffix = String::new();
+        let mut consumed = 0usize;
+        // A hyphen after the digits, or after the ordinal dot, opens a suffix
+        // the dictionary lists with the hyphen (`_#-én`).
+        let dotted = self.grammar.ordinals.dot_marks_ordinal && lookahead.peek() == Some(&'.');
+        let mut hyphen = lookahead.clone();
+        if dotted {
+            hyphen.next();
+        }
+        if hyphen.peek() == Some(&'-') && hyphen.clone().nth(1).is_some_and(char::is_alphabetic) {
+            consumed = usize::from(dotted) + 1;
+            suffix.push('-');
+            hyphen.next();
+            lookahead = hyphen;
+        }
+        while let Some(next) = lookahead.next_if(|&n| n.is_alphabetic() || n == 'º' || n == 'ª') {
+            suffix.push(next);
+        }
+        (suffix, consumed)
+    }
+
+    /// Reads an ordinal suffix immediately after the digits ("1st", "2nd", "3º", Dutch "1e").
+    fn suffix_ordinal(&mut self, digits: &str) -> bool {
+        // Only a *recognised* ordinal suffix is absorbed — other trailing letters (a plural
+        // "1990s", a unit "5km") are left for the next token so the number is still spoken.
+        let grammar = self.grammar;
+        let (suffix, consumed) = self.suffix_ahead();
+        let suffix_lc = suffix.to_lowercase();
+        let gated = grammar.ordinals.alt2_suffixes.contains(&suffix_lc)
+            && !follows_alt_word(&self.tokens, &grammar.ordinals.alt_words);
+        if suffix.is_empty() || suffix == "-" || gated || !is_ordinal_suffix(&suffix_lc, digits, grammar) {
+            return false;
+        }
+        for _ in 0..consumed + suffix.chars().count() - usize::from(consumed > 0) {
+            self.chars.next(); // now consume the suffix from the real iterator
+        }
+        self.tokens.push(Token::Number(NumberToken::Ordinal(OrdinalNumber {
+            digits: digits.to_string(),
+            marker: OrdinalMarker::Suffix(suffix_lc),
+        })));
+        true
+    }
+
+    /// NUM_ORDINAL_DOT: a trailing dot after digits marks an ordinal (German "3." → "dritte").
+    /// Returns whether the dot was consumed with the number.
+    fn dot_ordinal(&mut self, digits: &str) -> bool {
+        let grammar = self.grammar;
+        // C does not look for the dot of an ordinal after a number with a leading zero.
+        // The last group of a space-grouped number joins the groups before it, so it is
+        // not an ordinal of its own (`dot_marks_ordinal_before` is stricter there).
+        let group_of_thousands = grammar.space_group
+            && digits.len() == 3
+            && matches!(self.tokens.as_slice(), [.., Token::Number(NumberToken::Cardinal(_)), Token::Space]);
+        let leading_zero = digits.starts_with('0');
+        if !grammar.ordinals.dot_marks_ordinal || leading_zero || self.chars.peek() != Some(&'.') {
+            return false;
+        }
+        let mut lookahead = self.chars.clone();
+        lookahead.next(); // skip '.'
+        let digits = digits.to_string();
+        let words = &grammar.ordinals.alt_words;
+        let number = if dot_marks_ordinal_before(lookahead.clone(), words, grammar.clause_text, group_of_thousands) {
+            NumberToken::Ordinal(OrdinalNumber { digits, marker: OrdinalMarker::Dot })
+        } else if blank_then_titlecase(lookahead) {
+            // A word that starts with a titlecase letter is no ordinal (C reads it as a capital),
+            // but it is lower case to the clause reader, so the dot stays in the clause.
+            NumberToken::Cardinal(digits)
+        } else {
+            return false;
+        };
+        self.chars.next();
+        self.tokens.push(Token::Number(number));
+        true
+    }
+
+    fn cardinal(&mut self, digits: String, separated: bool) {
+        let grammar = self.grammar;
+        if !separated && digits.len() == 2 && digits.starts_with('0') {
+            let rest = self.chars.clone();
+            if let Some(pad) = minute_pad_follows(rest, grammar.decimal_separator, grammar.clause_text) {
+                self.tokens.push(Token::MinutePad(pad));
+            }
+        }
+        self.tokens.push(Token::Number(if separated {
+            NumberToken::separated(digits, grammar)
+        } else {
+            NumberToken::Cardinal(digits)
+        }));
+    }
+
+    /// Each ideograph is its own word.
+    fn ideographs(&mut self, first: char) {
+        // Upstream *joins* a pair that undergoes tone sandhi (你好 → `ni35X'Au214_|`),
+        // which `apply_tone_sandhi` does on the code list rather than here.
+        self.tokens.push(Token::Word(first.to_string()));
+        while let Some(next) = self.chars.next_if(|&n| is_cjk_ideograph(n)) {
+            self.tokens.push(Token::Space);
+            self.tokens.push(Token::Word(next.to_string()));
+        }
+    }
+
+    fn starts_word(&mut self, c: char) -> bool {
+        // (An apostrophe between a digit and a letter stays in the word, as
+        // in C: `2024'an` is the number and the word `'an`.)
+        (is_word_letter(c) && !is_emoji_char(c))
+            || (c.is_ascii_digit() && self.grammar.listed_symbols.contains(&c))
+            || (c == '\''
+                && (self.grammar.apostrophe & 1 != 0
+                    || matches!(self.tokens.last(), Some(Token::Number(_))))
+                && self.chars.peek().is_some_and(|n| n.is_alphabetic()))
+    }
+
+    /// Accumulates a word: letters, apostrophes, hyphens within words.
+    fn word(&mut self, first: char) {
+        let mut word = WordRun { text: String::new(), prev: first, stress_marked: false };
+        // Lojban (`caps_mark_stress`): a capital marks the stressed syllable,
+        // so the first capital — even a leading one — gets a `ˈ` before it
+        // and the letter is kept (lowercased downstream at lookup).
+        if self.grammar.caps_mark_stress && first.is_uppercase() {
+            word.text.push('\u{02c8}');
+            word.stress_marked = true;
+        }
+        word.text.push(first);
+        let end = loop {
+            let Some(next) = self.chars.peek().copied() else { break WordEnd::Here };
+            if let Some(end) = self.word_char(&mut word, next) {
+                break end;
+            }
+        };
+        self.tokens.push(Token::Word(word.text));
+        match end {
+            WordEnd::Here => {}
+            WordEnd::Space => self.tokens.push(Token::Space),
+            WordEnd::Join => self.tokens.push(Token::WordJoin),
+        }
+    }
+
+    /// Takes `next` into the word, or says how the word ends before it.
+    fn word_char(&mut self, word: &mut WordRun, next: char) -> Option<WordEnd> {
+        let grammar = self.grammar;
+        if is_cjk_ideograph(next) {
+            Some(WordEnd::Here)
+        } else if grammar.caps_mark_stress && next.is_uppercase() {
+            self.take_stressed(word, next);
+            None
+        } else if self.caps_split_before(word, next) {
+            // A `Space` follows, so the boundary is identical to a literal
+            // space (espeak sets `c = ' '`), spacing every output surface.
+            Some(WordEnd::Space)
+        } else if (grammar.tone_numbers || grammar.listed_symbols.contains(&next)) && next.is_ascii_digit() {
+            // Tone digit belongs to the syllable (`ni3`), not to a number.
+            self.take(word, next)
+        } else if next == '\'' && grammar.apostrophe & 2 == 0 && is_char_plus_apostrophe(&word.text, grammar) {
+            self.letter_apostrophe(word)
+        } else if grammar.word_punct.contains(&next) && word_punct_stays(next, self.chars.clone().skip(1)) {
+            self.take(word, next)
+        } else if next == '\'' && !self.apostrophe_stays() {
+            // Unless the language's flag keeps it, C keeps an apostrophe only before
+            // a letter or digit (`don't`, `O'Brien`); elsewhere it becomes a space
+            // — so `hello'` is "hello", not a word the dictionary has
+            // never seen.  Leave it for the outer loop.
+            Some(WordEnd::Here)
+        } else if (is_word_letter(next) && !is_emoji_char(next)) || next == '\'' || is_indic_combining(next) {
+            // Indic combining marks (virama ्, nukta ़) aren't classed as
+            // alphabetic but are part of the word — keeping them lets the
+            // rules see a conjunct (`स्त`) instead of two broken words.
+            self.take(word, next)
+        } else {
+            self.word_mark(word, next)
+        }
+    }
+
+    /// [`Self::word_char`] for a `.`, `?`, `-` or any other mark.
+    fn word_mark(&mut self, word: &mut WordRun, next: char) -> Option<WordEnd> {
+        if next == '.' {
+            self.word_dot(word)
+        } else if next == '?' && self.question_mark_joins() {
+            // An unspaced `?` is dropped by the letter rules, so the
+            // letters either side of it read as one word.
+            self.chars.next();
+            None
+        } else if next == '-' {
+            Some(self.word_hyphen())
+        } else {
+            Some(WordEnd::Here)
+        }
+    }
+
+    fn take(&mut self, word: &mut WordRun, next: char) -> Option<WordEnd> {
+        word.text.push(next);
+        self.chars.next();
+        word.prev = next;
+        None
+    }
+
+    /// Lojban: keep the word whole; the first capital inserts a primary-stress mark, later
+    /// capitals are kept as written.
+    fn take_stressed(&mut self, word: &mut WordRun, next: char) {
+        if !word.stress_marked {
+            word.text.push('\u{02c8}');
+            word.stress_marked = true;
+        }
+        self.take(word, next);
+    }
+
+    /// The CamelCase splits: espeak breaks at a lowercase→uppercase boundary (`iPhone` →
+    /// "i" + "Phone"), and at the last uppercase of a run when it is followed by lowercase
+    /// and another letter (`HTMLParser` → "HTML" + "Parser").
+    fn caps_split_before(&self, word: &WordRun, next: char) -> bool {
+        let grammar = self.grammar;
+        if !grammar.caps_word_split || !next.is_uppercase() {
+            return false;
+        }
+        if word.prev.is_lowercase() {
+            return !(grammar.irish_prefix_capitals && irish_prefix_keeps_capital(word.text.chars(), next));
+        }
+        word.prev.is_uppercase()
+            && caps_run_ends_here(&self.chars, next, &word.text, word.prev, grammar.dutch_ij)
+    }
+
+    /// A single letter and its apostrophe are a word that takes what follows them.
+    fn letter_apostrophe(&mut self, word: &mut WordRun) -> Option<WordEnd> {
+        // C skips the blank behind the apostrophe, whatever comes after it,
+        // and then reads a dash that stood between blanks as a pause.
+        self.take(word, '\'');
+        let mut behind = self.chars.clone();
+        let spaced_dash = (behind.next(), behind.next(), behind.next()) == (Some(' '), Some('-'), Some(' '));
+        if spaced_dash || self.chars.next_if(|&n| n == ' ').is_none() {
+            return None;
+        }
+        self.chars.next_if(|&n| n == '.')?;
+        word.text.push('.');
+        Some(WordEnd::Space)
+    }
+
+    fn apostrophe_stays(&self) -> bool {
+        self.grammar.apostrophe & 2 != 0 || self.chars.clone().nth(1).is_some_and(char::is_alphanumeric)
+    }
+
+    fn word_dot(&mut self, word: &mut WordRun) -> Option<WordEnd> {
+        // A '.' between single letters (`e.g`, `U.S.A`, `a.u.b`)
+        // keeps the letters in one word, as C does.
+        if self.dot_between_letters(&word.text) {
+            return self.take(word, '.');
+        }
+        if is_dotted_letters(&word.text) && self.dot_closes_letters() {
+            word.text.push('.');
+            self.chars.next();
+        }
+        Some(WordEnd::Here)
+    }
+
+    fn dot_between_letters(&self, word: &str) -> bool {
+        word.rsplit('.').next().is_some_and(|last| last.chars().count() == 1)
+            && word.chars().last().is_some_and(char::is_alphabetic)
+            && self.chars.clone().nth(1).is_some_and(char::is_alphabetic)
+            && !self.chars.clone().nth(2).is_some_and(char::is_alphabetic)
+    }
+
+    fn dot_closes_letters(&self) -> bool {
+        self.grammar.clause_text
+            || dot_stays_in_clause(self.chars.clone().skip(1), self.grammar.lowercase_sentence)
+            || apostrophe_s_follows(self.chars.clone().skip(1))
+    }
+
+    fn question_mark_joins(&self) -> bool {
+        self.chars.clone().nth(1).is_some_and(char::is_alphabetic)
+            && !ascii_clause_end_follows('?', self.chars.clone().skip(1))
+    }
+
+    /// A hyphen between two letters is a word break, not part of the word (espeak
+    /// `TranslateClause`: `well-known` → "well known").
+    fn word_hyphen(&mut self) -> WordEnd {
+        // A trailing or standalone hyphen just ends the word.
+        if !self.chars.clone().nth(1).is_some_and(char::is_alphabetic) {
+            return WordEnd::Here;
+        }
+        self.chars.next(); // consume (drop) the hyphen
+        WordEnd::Join
+    }
+
+    /// Emoji read via the dict's emoji-name entries: a whole sequence (ZWJ-joined parts, a
+    /// regional-indicator flag pair) stays one word so it matches its dictionary entry.
+    fn emoji(&mut self, first: char) {
+        let mut emoji = String::from(first);
+        let is_regional = |ch: char| (0x1F1E6..=0x1F1FF).contains(&(ch as u32));
+        if is_regional(first) {
+            emoji.extend(self.chars.next_if(|&n| is_regional(n)));
+        } else {
+            self.emoji_tail(&mut emoji);
+        }
+        self.tokens.push(Token::Word(emoji));
+    }
+
+    fn emoji_tail(&mut self, emoji: &mut String) {
+        // Tag characters (subdivision flags) are all kept.
+        while let Some(m) = self.chars.next_if(|&m| is_emoji_tag(m) || is_emoji_modifier(m)) {
+            // Drop the emoji-presentation variation selector (U+FE0F) —
+            // the dictionary keys the base emoji without it — but keep
+            // the ZWJ and skin-tone, which change the emoji's identity.
+            if is_emoji_tag(m) || m != '\u{FE0F}' {
+                emoji.push(m);
+            }
+            // A ZWJ binds the following emoji into the same sequence.
+            if !is_emoji_tag(m) && m == '\u{200D}' {
+                emoji.extend(self.chars.next_if(|&n| is_emoji_char(n)));
+            }
+        }
+    }
+
+    fn other(&mut self, c: char, previous: Option<char>) {
+        self.tokens.push(Token::Punctuation(c));
+        if self.mark_text_dashes && c == '-' && is_text_dash(previous, self.chars.chars.clone()) {
+            self.tokens.push(Token::DotEndsClause);
+        }
+    }
+}
+
+/// The last character of a blank run that C's `TranslateClause` sees: `ReadClause` keeps a
+/// newline and skips the blanks after it. `None` after a blank line, where C starts a clause.
+fn char_before_next(last: char, next: char) -> Option<char> {
+    match (last, next) {
+        ('\n', '\n') => None,
+        ('\n', _) => Some(last),
+        _ => Some(next),
+    }
+}
+
+/// Whether C leaves the dash between `before` and `rest` as text: `TranslateClause` pauses a dash
+/// between blanks only when both are spaces. A blank line after the dash does not count.
+fn is_text_dash(before: Option<char>, mut rest: impl Iterator<Item = char> + Clone) -> bool {
+    let (Some(before), Some(after)) = (before, rest.clone().next()) else { return false };
+    let blank_line = rest.by_ref().take_while(|c| c.is_whitespace()).try_fold(' ', char_before_next).is_none();
+    before.is_whitespace() && after.is_whitespace() && (before, after) != (' ', ' ') && !blank_line
 }
 
 /// The token of a blanked `.` that a blank follows.  It is a plain space after a token of its
@@ -6875,12 +7025,34 @@ fn only_pauses_since_clause_start(codes: &[PhonemeCode]) -> bool {
 fn spaced_dash(tokens: &[Token], ix: usize) -> bool {
     let is_dash = |t: Option<&Token>| matches!(t, Some(Token::Punctuation('-') | Token::Operator('-')));
     let second_of_pair = ix > 0 && is_dash(tokens.get(ix - 1));
-    let pause_pending = tokens[..ix]
-        .iter()
-        .rev()
-        .find(|t| !matches!(t, Token::Space))
-        .is_some_and(|t| matches!(t, Token::Punctuation(p) if is_bracket(*p) || *p == '-'));
-    dash_is_blank(tokens, ix) && !second_of_pair && !pause_pending
+    dash_is_blank(tokens, ix) && !second_of_pair && !pause_pending(tokens, ix)
+}
+
+/// Whether the pause of an earlier bracket or dash still waits for a word.
+fn pause_pending(tokens: &[Token], ix: usize) -> bool {
+    let last = tokens.iter().take(ix).enumerate().rev().find(|(_, t)| !matches!(t, Token::Space));
+    last.is_some_and(|(at, token)| match token {
+        Token::Punctuation('-') | Token::Operator('-') => {
+            dash_leaves_a_pause(tokens, at) || glued_to_bracket(tokens, at)
+        }
+        Token::Punctuation(p) => is_bracket(*p),
+        _ => false,
+    })
+}
+
+/// Whether the token at `at` follows a bracket directly. A dash there is part of the bracket's
+/// word, so the bracket's pause goes to a later word.
+fn glued_to_bracket(tokens: &[Token], at: usize) -> bool {
+    at > 0 && matches!(tokens.get(at - 1), Some(Token::Punctuation(p)) if is_bracket(*p))
+}
+
+/// `TranslateClause` consumes a run of dashes in pairs, each one a pause, as is a dash alone
+/// between blanks. The last dash of a longer odd run stays text, a word that takes the pause.
+fn dash_leaves_a_pause(tokens: &[Token], at: usize) -> bool {
+    let is_dash = |t: &Token| matches!(t, Token::Punctuation('-') | Token::Operator('-'));
+    let before = tokens.iter().take(at).rev().take_while(|t| is_dash(t)).count();
+    let paired = before % 2 == 1 || tokens.get(at + 1).is_some_and(is_dash);
+    paired || (before == 0 && dash_is_blank(tokens, at))
 }
 
 /// A hyphen C turns into a blank: one between blanks, a doubled one, or the second of a pair.
@@ -8634,7 +8806,7 @@ fn letter_word_phonemes(
     };
     let usable = |r: &crate::dictionary::LookupResult| {
         r.flags1.found()
-            && !r.flags1.textmode()
+            && r.flags1.textmode() == options.reversed_textmode
             && !r.flags2.contains(crate::dictionary::FLAG_ACCENT)
             && r.phonemes.first().is_some_and(|&b| b != 0 && b != crate::phoneme::PHON_SWITCH)
     };
@@ -8644,16 +8816,45 @@ fn letter_word_phonemes(
             && r.phonemes.first().is_none_or(|&b| b == 0)
             && !r.flags2.contains(crate::dictionary::FLAG_ACCENT)
     });
+    let appends_rules = replacement_has_no_entry(entry.as_ref(), dict, options);
     let Some(r) = entry.filter(&usable) else {
         // C `LookupLetter` reads the rules' result with no dictionary flags: a `$u` entry with no
         // phonemes of its own (es `u`) must not unstress the letter's name.
         let word = if flags_only { format!("_{lower}") } else { lower.to_string() };
-        return word_to_phonemes_pos(&word, dict, phdata, stress_opts, options, expect);
+        let mut named = word_to_phonemes_pos(&word, dict, phdata, stress_opts, options, expect);
+        if appends_rules {
+            append_rules_reading(&mut named.phonemes, &rules_phonemes(lower, dict, options), phdata, stress_opts);
+        }
+        return named;
     };
     let mut phonemes: Vec<u8> = r.phonemes.iter().copied().take_while(|&b| b != 0).collect();
     phonemes.push(0);
     set_word_stress(&mut phonemes, phdata, stress_opts, Some(0), -1, 0);
     WordResult { phonemes, dict_flags: r.flags1.0, found_in_list: true, prefix: None, skip_words: 0, late_suffix: Vec::new() }
+}
+
+/// Whether the replacement text of an entry has no dictionary entry of its own, in which case
+/// C's `Lookup` returns flags 0.
+fn replacement_has_no_entry(
+    entry: Option<&crate::dictionary::LookupResult>,
+    dict: &Dictionary,
+    options: &LangOptions,
+) -> bool {
+    let Some(r) = entry.filter(|r| r.flags1.found() && r.flags1.textmode() != options.reversed_textmode) else {
+        return false;
+    };
+    let replacement = String::from_utf8_lossy(&r.phonemes);
+    let ctx = LookupCtx { dict_condition: options.dict_condition, ..Default::default() };
+    lookup(dict, replacement.trim_end_matches('\0'), &ctx).is_none()
+}
+
+/// C `LookupLetter` takes that 0 for "not found", so `TranslateRules` appends its reading of
+/// the letter to the replacement's phonemes.
+fn append_rules_reading(named: &mut Vec<u8>, rules: &[u8], phdata: &PhonemeData, stress_opts: &StressOpts) {
+    named.retain(|&b| b != 0);
+    named.extend(rules.iter().copied().filter(|&b| b != 0));
+    named.push(0);
+    set_word_stress(named, phdata, stress_opts, Some(0), -1, 0);
 }
 
 /// `langopts.accents & 1`: Afrikaans, Croatian, Bosnian, Serbian and Swedish
@@ -9145,8 +9346,17 @@ fn suppress_abbreviation_periods(tokens: &mut Vec<Token>) {
             next_word = Some(i);
         }
     }
-    tokens.retain(|t| !matches!(t, Token::DotEndsClause));
+    drop_dot_markers(tokens);
+}
 
+/// Removes the [`Token::DotEndsClause`] markers of dots; the one after a dash stays.
+fn drop_dot_markers(tokens: &mut Vec<Token>) {
+    let mut after_dash = false;
+    tokens.retain(|t| {
+        let keep = after_dash || !matches!(t, Token::DotEndsClause);
+        after_dash = matches!(t, Token::Punctuation('-') | Token::Operator('-'));
+        keep
+    });
 }
 
 /// The rule context of a colon word: the end of the digit string before it and the one
@@ -11484,6 +11694,7 @@ pub struct Translator {
     /// Resolved espeak-ng data directory.
     data_dir: PathBuf,
     loaded: std::sync::Mutex<Option<std::sync::Arc<LoadedData>>>,
+    phoneme_input: bool,
 }
 
 /// The dictionary and selected phoneme table for one language, loaded once per
@@ -11522,7 +11733,13 @@ impl Translator {
         if let Some(bits) = crate::voices::voice_apostrophe(&dir, base) {
             options.number_grammar.apostrophe = bits as u8;
         }
-        Ok(Translator { options, data_dir: dir, loaded: std::sync::Mutex::new(None) })
+        Ok(Translator { options, data_dir: dir, loaded: std::sync::Mutex::new(None), phoneme_input: false })
+    }
+
+    /// Makes translation read `[[ ]]` as phoneme input, as C's `espeakPHONEMES` does. Off for
+    /// a new translator, which reads the brackets as text.
+    pub fn set_phoneme_input(&mut self, on: bool) {
+        self.phoneme_input = on;
     }
 
     fn loaded_data(&self) -> Result<std::sync::Arc<LoadedData>> {
@@ -12108,6 +12325,7 @@ impl Translator {
         let text = schwa_for_article_apostrophe(&text, lang);
         let number_grammar = NumberGrammar {
             clause_text: matches!(mode, TokenizeMode::Clause { .. }),
+            phoneme_input: self.phoneme_input,
             ..with_dict_ordinal_suffixes(&self.options.number_grammar, &text, dict)
         };
         let say_as_start = carry.as_deref().map_or(0, |c| c.say_as.mode);
@@ -12115,7 +12333,7 @@ impl Translator {
             Some(c) if matches!(mode, TokenizeMode::Clause { .. }) => {
                 say_as::tokenize_clause(&text, &number_grammar, &mut c.say_as)
             }
-            _ => tokenize_opts(&text, &number_grammar),
+            _ => tokenize_marked(&text, &number_grammar),
         };
         let mut tokens = split_overlong_clauses(mode.apply(raw));
         tokens = merge_full_stop_into_tag_boundary(tokens);
@@ -14225,23 +14443,30 @@ pub(crate) fn word_starts(codes: &[PhonemeCode], real: &[usize]) -> Vec<bool> {
     out
 }
 
-/// Each vowel's 1-based position among the vowels of its word — C's
-/// `CountVowelPosition`, which `isFirstVowel`/`isSecondVowel` test.  Non-vowels
-/// get `0`.
-pub(crate) fn vowel_positions(codes: &[PhonemeCode], phdata: &PhonemeData) -> Vec<u8> {
-    let mut out = vec![0u8; codes.len()];
-    let mut n = 0u8;
-    for (i, c) in codes.iter().enumerate() {
-        if c.is_boundary || c.code == crate::phoneme::PHON_END_WORD {
-            n = 0;
-            continue;
-        }
-        if matches!(phdata.get(c.code), Some(p) if p.typ == 2 /* phVOWEL */) {
-            n = n.saturating_add(1);
-            out[i] = n;
-        }
+/// C's `CountVowelPosition`, which `isFirstVowel`/`isSecondVowel` test on any phoneme, kept as a
+/// running count.
+#[derive(Default)]
+struct VowelCount {
+    next: usize,
+    before: u8,
+}
+
+impl VowelCount {
+    /// The number of vowels from the start of the word up to and including code `at`, not counting
+    /// `deleted` codes. Successive calls take a rising `at`; codes before it must be final.
+    fn position(&mut self, codes: &[PhonemeCode], phdata: &PhonemeData, deleted: &[usize], at: usize) -> u8 {
+        let add = |count: u8, (k, c): (usize, &PhonemeCode)| {
+            if c.is_boundary || c.code == crate::phoneme::PHON_END_WORD {
+                0
+            } else {
+                count.saturating_add(u8::from(!deleted.contains(&k) && is_vowel_code(phdata, c.code)))
+            }
+        };
+        let mut unread = codes.iter().enumerate().skip(self.next);
+        self.before = unread.by_ref().take(at.saturating_sub(self.next)).fold(self.before, add);
+        self.next = at;
+        unread.next().map_or(self.before, |code| add(self.before, code))
     }
-    out
 }
 
 /// Per-syllable stress levels for a clause's code list.
@@ -14715,7 +14940,7 @@ fn splice_list_edits(codes: &mut Vec<PhonemeCode>, edits: Vec<(usize, u8, bool)>
     let mut inserted = Vec::with_capacity(old.len() + edits.len());
     let mut deferred: Option<u8> = None;
     let mut pending = edits.into_iter().peekable();
-    for (j, orig) in old.into_iter().enumerate() {
+    for (j, mut orig) in old.into_iter().enumerate() {
         if !is_lengthen(&orig) {
             if let Some(c) = deferred.take() {
                 codes.push(plain(c));
@@ -14730,8 +14955,9 @@ fn splice_list_edits(codes: &mut Vec<PhonemeCode>, edits: Vec<(usize, u8, bool)>
             codes.push(PhonemeCode { marker: Some(CodeMarker::InsertedBefore), ..Default::default() });
             inserted.push(false);
         }
+        let mut word_start = pre.and_then(|_| orig.source.take());
         for c in pre.into_iter().chain(pre.and(post)) {
-            codes.push(plain(c));
+            codes.push(PhonemeCode { source: word_start.take(), ..plain(c) });
             inserted.push(true);
         }
         codes.push(orig);
@@ -14840,19 +15066,20 @@ fn resolve_virtual_phonemes_in_codes(
         reduce,
         level,
         wordstress,
-        vowel_pos: vowel_positions(codes, phdata),
         starts: word_starts(codes, &real),
         real,
     };
     let mut deleted: Vec<usize> = Vec::new();
     let mut dropped: Vec<usize> = Vec::new();
+    let mut vowels = VowelCount::default();
     for (n, &i) in scan.real.iter().enumerate() {
         let code = codes[i].code;
         let Some(ph) = phdata.get(code) else { continue };
         if ph.program == 0 {
             continue;
         }
-        let nb = scan.neighbours(codes, &deleted, n);
+        let vowel_position = vowels.position(codes, phdata, &deleted, i);
+        let nb = scan.neighbours(codes, &deleted, n, vowel_position);
         let extract = crate::synthesize::bytecode::interpret_phoneme_ctl(
             ph.program,
             &phdata.phonindex,
@@ -14928,7 +15155,6 @@ struct VirtualScan<'a> {
     reduce: u32,
     level: Vec<u8>,
     wordstress: Vec<u8>,
-    vowel_pos: Vec<u8>,
     real: Vec<usize>,
     starts: Vec<bool>,
 }
@@ -14981,6 +15207,7 @@ impl VirtualScan<'_> {
         codes: &[PhonemeCode],
         deleted: &[usize],
         n: usize,
+        vowel_position: u8,
     ) -> crate::synthesize::bytecode::Neighbours {
         let real = &self.real;
         let i = real[n];
@@ -15004,7 +15231,7 @@ impl VirtualScan<'_> {
             prev_stress: prev_n.map_or(NO_STRESS_LEVEL, |k| self.level[real[k]]),
             next2_stress: self.level_at(n + 2),
             wordstress: self.wordstress[i],
-            vowel_position: self.vowel_pos[i],
+            vowel_position,
             reduce: self.reduce,
             translation_given: self.from_dict.get(i).copied().unwrap_or(false),
             this_wordstart: self.starts[n],
@@ -15688,6 +15915,35 @@ mod tests {
         let phdata = match make_phdata() { Some(d) => d, None => return };
         let (ipa, _) = phonemes_to_ipa(&[4, 50, 129, 47], &phdata, PendingStress::None, false);
         assert_eq!(ipa, "nˌɒt");
+    }
+
+    /// C `CountVowelPosition` reads the phoneme list as earlier programs have left it.
+    #[test]
+    fn count_vowel_position_skips_changed_and_deleted_vowels() {
+        let phdata = match make_phdata() { Some(d) => d, None => return };
+        let (b, vowel) = (72, 137);
+        let code = |code| PhonemeCode { code, ..Default::default() };
+        let mut codes = vec![code(b), code(vowel), code(b), code(vowel)];
+        let at_3 = |codes: &[PhonemeCode], deleted: &[usize]| VowelCount::default().position(codes, &phdata, deleted, 3);
+        assert_eq!(at_3(&codes, &[]), 2);
+        assert_eq!(at_3(&codes, &[1]), 1);
+        codes[1].code = b;
+        assert_eq!(at_3(&codes, &[]), 1);
+    }
+
+    /// The running count leaves the queried code open, so its own program can still change it.
+    #[test]
+    fn a_running_vowel_count_rereads_the_current_code_and_restarts_at_a_word() {
+        let phdata = match make_phdata() { Some(d) => d, None => return };
+        let (b, vowel) = (72, 137);
+        let code = |code| PhonemeCode { code, ..Default::default() };
+        let end = code(crate::phoneme::PHON_END_WORD);
+        let mut codes = vec![code(vowel), code(vowel), end, code(vowel)];
+        let mut count = VowelCount::default();
+        assert_eq!(count.position(&codes, &phdata, &[], 1), 2);
+        codes[1].code = b;
+        assert_eq!(count.position(&codes, &phdata, &[], 1), 1);
+        assert_eq!(count.position(&codes, &phdata, &[], 3), 1);
     }
 
     #[test]

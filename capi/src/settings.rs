@@ -36,6 +36,8 @@ pub struct Settings {
     pub punct_list: Vec<char>,
     /// C's `option_phoneme_events`: bit 0 reports phoneme events, bit 1 names them in IPA.
     pub phoneme_events: u32,
+    /// C's `option_phoneme_input`: the last synthesis call's `espeakPHONEMES` flag.
+    pub phoneme_input: bool,
 }
 
 pub const PHONEME_EVENTS: u32 = 1;
@@ -51,6 +53,7 @@ impl Settings {
             params: PARAM_DEFAULTS,
             punct_list: Vec::new(),
             phoneme_events: 0,
+            phoneme_input: false,
         }
     }
 

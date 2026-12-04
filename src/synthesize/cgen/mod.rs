@@ -231,6 +231,7 @@ pub struct Renderer<'a> {
     active: Option<String>,
     pending_wvoice: Option<WVoice>,
     wave_flag: bool,
+    sourceix: u32,
     icon_bytes: Vec<u8>,
     icon_clips: Vec<generate::IconClip>,
     voice: WVoice,
@@ -269,11 +270,13 @@ struct Carried {
     /// `SetParameter(espeakVOLUME)` ran (`espeak_Cancel` runs it for every parameter), which
     /// recomputes the generator's amplitude and drops the echo's share of it.
     volume_set: bool,
+    /// `Generate`'s `static int sourceix`, held per engine rather than per process.
+    sourceix: u32,
 }
 
 impl Default for Carried {
     fn default() -> Self {
-        Carried { slots: Vec::new(), wavegen: None, voice_changed: true, volume_set: false }
+        Carried { slots: Vec::new(), wavegen: None, voice_changed: true, volume_set: false, sourceix: 0 }
     }
 }
 
@@ -345,6 +348,7 @@ impl<'a> Renderer<'a> {
             active: None,
             pending_wvoice: None,
             wave_flag: false,
+            sourceix: 0,
             icon_bytes: Vec::new(),
             icon_clips: Vec::new(),
             voice,
@@ -372,6 +376,7 @@ impl<'a> Renderer<'a> {
         let (stored, voice_changed, volume_set) = {
             let mut carried = self.globals.lock();
             let flags = (std::mem::take(&mut carried.voice_changed), std::mem::take(&mut carried.volume_set));
+            self.sourceix = carried.sourceix;
             (carried.wavegen.take(), flags.0, flags.1)
         };
         if let Some(mut wavegen) = stored {
@@ -389,7 +394,10 @@ impl<'a> Renderer<'a> {
 
     /// Hands the generator back for the next call.
     fn store_globals(self) -> Vec<RawEvent> {
-        self.globals.lock().wavegen = Some(self.wavegen);
+        let mut carried = self.globals.lock();
+        carried.wavegen = Some(self.wavegen);
+        carried.sourceix = self.sourceix;
+        drop(carried);
         self.events
     }
 
@@ -425,10 +433,10 @@ impl<'a> Renderer<'a> {
         self.events.iter().filter(|e| e.marker.kind == kind).map(|e| e.sample).collect()
     }
 
-    /// `TranslateClause`'s pause: a clause with no words only makes up the
-    /// previous pause, and the last clause of the text without words, or with
-    /// no end pause wanted, keeps just 10 ms.
-    fn clause_pause(&mut self, pause: i32, empty: bool, last: bool) -> i32 {
+    /// `TranslateClause`'s pause: an `empty` clause only makes up the
+    /// previous pause, and the `last` clause, when `wordless` or with no end
+    /// pause wanted, keeps just 10 ms.
+    fn clause_pause(&mut self, pause: i32, empty: bool, wordless: bool, last: bool) -> i32 {
         let pause = if empty {
             let made_up = (pause - self.max_clause_pause).max(0);
             self.max_clause_pause += made_up;
@@ -437,7 +445,7 @@ impl<'a> Renderer<'a> {
             self.max_clause_pause = pause;
             pause
         };
-        if last && (empty || self.no_final_pause) { 10 } else { pause }
+        if last && (wordless || self.no_final_pause) { 10 } else { pause }
     }
 
     /// The sound-icon table (`soundicon_tab`): 16-bit clips `EMBED_I` plays by index.
@@ -515,7 +523,7 @@ impl<'a> Renderer<'a> {
     /// `SpeakNextClause` while `skipping_text`: the clause is translated and its lengths
     /// set, but nothing reaches the generator.
     pub fn unspoken_clause(&mut self, clause: &ClauseCodes, start_sentence: bool) {
-        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, false, clause.eof);
+        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, false, false, clause.eof);
         let list = self.lengthed_list(clause, start_sentence, post_pause).list;
         Self::remember_slots(&mut self.globals.lock().slots, &list);
     }
@@ -536,7 +544,8 @@ impl<'a> Renderer<'a> {
             .codes
             .iter()
             .all(|c| c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD));
-        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, empty, clause.eof);
+        let wordless = empty || !phlist::has_speech(&clause.codes);
+        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, empty, wordless, clause.eof);
         let mut c = self.lengthed_list(clause, start_sentence, post_pause);
         let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
         self.dump(&c.list);
@@ -544,8 +553,10 @@ impl<'a> Renderer<'a> {
             .with_icons(&self.icon_clips)
             .with_wave_flag(self.wave_flag)
             .with_counters(clause.counters)
-            .with_phoneme_events(self.phoneme_events);
+            .with_phoneme_events(self.phoneme_events)
+            .with_sourceix(self.sourceix);
         g.generate(&mut c.list);
+        self.sourceix = g.sourceix();
         Self::remember_slots(&mut self.globals.lock().slots, &c.list);
         self.speed = g.speed;
         self.wpm_s2 = g.embedded_s2_value();
@@ -756,6 +767,18 @@ mod tests {
         }
         let (_, words, sentences) = Synthesizer::new(params).synthesize_codes_with_marks(&codes, &phdata).ok()?;
         Some((r.events, words, sentences))
+    }
+
+    #[test]
+    fn the_source_position_carries_to_the_next_call() {
+        let dir = Path::new("espeak-ng-data");
+        let Ok(phdata) = PhonemeData::load(dir) else { return };
+        let params = VoiceParams { lang: "en".into(), data_dir: Some(dir.to_path_buf()), ..VoiceParams::default() };
+        let globals = SynthGlobals::default();
+        let mut first = Renderer::new(&phdata, dir, &params).with_globals(&globals);
+        first.sourceix = 7;
+        first.store_globals();
+        assert_eq!(Renderer::new(&phdata, dir, &params).with_globals(&globals).sourceix, 7);
     }
 
     #[test]

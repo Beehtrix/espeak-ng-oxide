@@ -105,6 +105,25 @@ static void ttp(int argc, char **argv) {
 	}
 }
 
+static void phonemes_of(const char *text) {
+	const void *p = text;
+	while (p)
+		printf("[%s]", espeak_TextToPhonemes(&p, espeakCHARS_UTF8, 0));
+	printf("\n");
+}
+
+/* switched <voice> <text> <synth-flags>... : TextToPhonemes at the start and after each Synth */
+static void switched(int n, char **argv) {
+	espeak_SetSynthCallback(NULL);
+	espeak_SetVoiceByName(argv[0]);
+	phonemes_of(argv[1]);
+	for (int i = 2; i < n; i++) {
+		espeak_Synth("a", 2, 0, POS_CHARACTER, 0, strtoul(argv[i], NULL, 0), NULL, NULL);
+		espeak_Synchronize();
+		phonemes_of(argv[1]);
+	}
+}
+
 /* synth <voice> <flags> <position> <type> <text> */
 static void synth(char **argv) {
 	espeak_SetVoiceByName(argv[0]);
@@ -141,6 +160,8 @@ int main(int argc, char **argv) {
 		genders(argc - 2, argv + 2);
 	else if (!strcmp(argv[1], "ttp") && argc >= 6)
 		ttp(argc - 2, argv + 2);
+	else if (!strcmp(argv[1], "switched") && argc >= 4)
+		switched(argc - 2, argv + 2);
 	else if (!strcmp(argv[1], "synth") && argc == 7)
 		synth(argv + 2);
 	else if (!strcmp(argv[1], "mark") && argc == 6)

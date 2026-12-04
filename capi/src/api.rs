@@ -20,7 +20,7 @@ use crate::types::{
     CFile, EspeakVoice, PhonemeCallback, SynthCallback, UriCallback, WChar, AUDIO_OUTPUT_RETRIEVAL,
     AUDIO_OUTPUT_SYNCHRONOUS, EE_INTERNAL_ERROR, EE_NOT_FOUND, EE_OK, ENOUTPUT_MODE_SPEAK_AUDIO,
     ENOUTPUT_MODE_SYNCHRONOUS, ENS_AUDIO_ERROR, ENS_COMPILE_ERROR, ENS_NOT_INITIALIZED, ENS_NOT_SUPPORTED, ENS_OK,
-    ENS_UNKNOWN_TEXT_ENCODING, ENS_VOICE_NOT_FOUND, N_SPEECH_PARAM, PARAM_DEFAULTS, SSML,
+    ENS_UNKNOWN_TEXT_ENCODING, ENS_VOICE_NOT_FOUND, N_SPEECH_PARAM, PARAM_DEFAULTS, PHONEMES, SSML,
 };
 use crate::voicetab::VoiceTable;
 
@@ -170,6 +170,7 @@ fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_i
         let retrieval = !s.synchronous();
         let uid = if retrieval { s.next_uid } else { 0 };
         s.next_uid += u32::from(retrieval);
+        s.settings.phoneme_input = req.flags & PHONEMES != 0;
         (s.settings.clone(), s.buflength_ms, uid, retrieval, (s.phoneme_trace, s.trace_stream))
     });
     let Some((settings, buflength_ms, uid, retrieval, (trace_mode, trace_stream))) = snapshot else {

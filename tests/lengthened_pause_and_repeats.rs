@@ -19,7 +19,8 @@ fn german_highend_has_no_length_mark() {
 
 #[test]
 fn repeated_lengtheners_collapse() {
-    let Some(t) = de() else { return };
+    let Some(mut t) = de() else { return };
+    t.set_phoneme_input(true);
     assert_eq!(t.text_to_ipa("[[ma::]]").unwrap(), "mˈaː");
     assert_eq!(t.text_to_ipa("[[m::a]]").unwrap(), "mːˈa");
 }

@@ -16,7 +16,7 @@ use espeak_ng::{EspeakNg, VoiceSpec};
 use crate::blocks::{build, buffer_samples, Block, Ev};
 use crate::settings::Settings;
 use crate::state::CANCEL;
-use crate::types::{UriCallback, ENDPAUSE, POS_CHARACTER_VALUE, POS_SENTENCE_VALUE, POS_WORD_VALUE, SSML};
+use crate::types::{UriCallback, ENDPAUSE, PHONEMES, POS_CHARACTER_VALUE, POS_SENTENCE_VALUE, POS_WORD_VALUE, SSML};
 
 pub const SAMPLE_RATE: i32 = 22050;
 pub const VERSION: &str = "1.53.0";
@@ -218,6 +218,7 @@ fn recording_hook(known: Vec<i32>, log: UriLog) -> espeak_ng::UriHook {
 fn engine_for(job: &Job, known: &[i32], log: &UriLog) -> espeak_ng::Result<EspeakNg> {
     let mut engine = job.settings.build_engine()?;
     engine.set_markup(job.flags & SSML != 0);
+    engine.set_phoneme_input(job.flags & PHONEMES != 0);
     let wants_uri = crate::state::callbacks().uri.is_some();
     engine.set_uri_callback(wants_uri.then(|| recording_hook(known.to_vec(), log.clone())));
     engine.set_no_final_pause(job.flags & ENDPAUSE == 0);

@@ -30,6 +30,7 @@ pub const CHARS_8BIT: c_uint = 2;
 pub const CHARS_WCHAR: c_uint = 3;
 pub const CHARS_16BIT: c_uint = 4;
 pub const SSML: c_uint = 0x10;
+pub const PHONEMES: c_uint = 0x100;
 pub const ENDPAUSE: c_uint = 0x1000;
 
 pub const POS_CHARACTER_VALUE: i32 = 1;

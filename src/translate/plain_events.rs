@@ -184,7 +184,7 @@ fn word_follows(rest: &[PhonemeCode]) -> bool {
 
 /// `srcix = source_ix + 1` of `TranslateWord2` for a `||` in the pronunciation: the packed
 /// index and length of the word, one up.
-fn next_position(word: SourceIx) -> SourceIx {
+pub(super) fn next_position(word: SourceIx) -> SourceIx {
     let packed = (word.ix as i32 & SOURCE_IX_MASK) | (i32::from(word.len) << 11);
     let next = packed + 1;
     SourceIx { ix: (next & SOURCE_IX_MASK) as u32, len: ((next >> 11) & 0x1f) as u8 }

@@ -11,7 +11,9 @@
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()
+    let mut t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
+    t.set_phoneme_input(true);
+    Some(t)
 }
 
 /// Joining the words reproduces the flat rendering, and every span that is

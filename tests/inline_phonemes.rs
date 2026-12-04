@@ -4,17 +4,33 @@
 //
 // espeak reads phonemes given directly in double square brackets (using the
 // phoneme *mnemonics* from the current phoneme table) and emits them verbatim,
-// bypassing the dictionary.  This is an always-on feature (no `-m` needed).
+// bypassing the dictionary.  It needs phoneme input (`espeakPHONEMES`) switched on.
 //
 // Clean single/simple-mnemonic cases are asserted against exact values that
 // were confirmed identical to the C oracle; the more complex cases only check
 // robust invariants (no bracket leakage, stress rendered) because per-phoneme
 // IPA rendering inherits pre-existing renderer differences.
 
-use espeak_ng::Translator;
+use espeak_ng::translate::readclause::ReaderCarry;
+use espeak_ng::{PhonemeTrace, Translator};
 
 fn en() -> Option<Translator> {
-    Translator::new("en", None).ok()
+    let mut t = Translator::new("en", None).ok()?;
+    t.set_phoneme_input(true);
+    Some(t)
+}
+
+/// Values from C `espeak_TextToPhonemes` while `option_phoneme_input` is off.
+#[test]
+fn double_brackets_are_text_without_phoneme_input() {
+    let Ok(t) = Translator::new("en", None) else { eprintln!("[SKIP] no en data"); return };
+    let format = PhonemeTrace { ipa: false, separator: None, tie: None };
+    let read = |text| t.translate_next_clause(text, ReaderCarry::default(), format).expect("clause").phonemes;
+    assert_eq!(
+        (read("[[ma]]").trim(), read("say [[k]] now").trim()),
+        ("_:_:m'A:", "s'eI_:_: k'eI_:_: n'aU")
+    );
+    assert_eq!(t.text_to_ipa("[[ma]]").unwrap(), t.text_to_ipa("[ma]").unwrap());
 }
 
 #[test]

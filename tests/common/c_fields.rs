@@ -2,17 +2,20 @@
 
 use std::path::Path;
 
-use espeak_ng::{EspeakNg, EventKind};
+use espeak_ng::EspeakNg;
 
 #[path = "c_text.rs"]
 mod c_text;
 #[path = "fnv.rs"]
 mod fnv;
+#[path = "transcript.rs"]
+mod transcript;
 #[path = "wav.rs"]
 mod wav;
 
 use c_text::text;
 use fnv::fnv1a;
+use transcript::transcript;
 
 /// The C result of each field; `None` leaves the field unchecked.
 pub struct Expected<'a> {
@@ -44,16 +47,5 @@ pub fn differing_fields(args: &[&str], voice: &str, input: &str, want: &Expected
 fn transcript_hash(voice: &str, input: &str) -> u64 {
     let engine = EspeakNg::builder().voice(voice).data_dir(Path::new("espeak-ng-data")).build().expect("engine");
     let (samples, _rate, events) = engine.synth_with_events(input).expect("synth");
-    let mut out = String::new();
-    for ev in &events {
-        let kind = match &ev.kind {
-            EventKind::Word(n) => format!("1 num={n}"),
-            EventKind::Sentence(n) => format!("2 num={n}"),
-            EventKind::End(n) => format!("5 num={n}"),
-            _ => continue,
-        };
-        out.push_str(&format!("ev {} {} {} {} {kind}\n", ev.text_position, ev.length, ev.audio_position_ms, ev.sample));
-    }
-    out.push_str(&format!("samples={}\n", samples.len()));
-    fnv1a(out.as_bytes())
+    transcript(&events, samples.len())
 }

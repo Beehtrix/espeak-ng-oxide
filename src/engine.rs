@@ -351,6 +351,8 @@ pub struct EspeakNg {
     soundicons: crate::soundicon::SoundIconTable,
     /// When set, `synth` interprets SSML `<audio src="…">` markup.
     markup:     bool,
+    /// `option_phoneme_input`: the clause reader takes `[[ ]]` as phoneme input.
+    phoneme_input: bool,
     /// `option_phoneme_events`: bit 0 = phoneme events, bit 1 = IPA names.
     phoneme_events: u32,
     /// `espeakSSML_BREAK_MUL` (`--ssml-break`) as a percentage: scales every
@@ -432,6 +434,7 @@ impl EspeakNg {
             data_dir:   data_dir.to_path_buf(),
             soundicons: crate::soundicon::SoundIconTable::new(22_050),
             markup:     false,
+            phoneme_input: false,
             phoneme_events: 0,
             ssml_break: 100,
             voice_pitch: None,
@@ -497,6 +500,11 @@ impl EspeakNg {
     /// default.
     pub fn set_markup(&mut self, on: bool) {
         self.markup = on;
+    }
+
+    /// `espeakPHONEMES`: read `[[ ]]` as phoneme input rather than text. Off by default.
+    pub fn set_phoneme_input(&mut self, on: bool) {
+        self.phoneme_input = on;
     }
 
     /// `espeak_ng_SetPhonemeEvents`: report a [`EventKind::Phoneme`] event per phoneme, named
@@ -1456,6 +1464,7 @@ impl EspeakNg {
             self.voice_spec.effective_lang(),
             Some(&self.data_dir),
         )?;
+        t.set_phoneme_input(self.phoneme_input);
         // Carry the runtime text options through to the audio path so `-g`,
         // `-k` and `--punct` affect synthesis, not just `-x`/`--ipa`.
         t.options.word_gap = self.word_gap;

@@ -27,6 +27,7 @@ pub fn replace_lines(settings: &Settings, text: &str, mode: i32) -> espeak_ng::R
 
 fn translator_for(settings: &Settings, mode: i32) -> espeak_ng::Result<Translator> {
     let mut t = Translator::new(&settings.voice, Some(&settings.data_dir))?;
+    t.set_phoneme_input(settings.phoneme_input);
     let format = crate::ops::trace_format(mode);
     t.options.ipa_tie = format.tie;
     t.options.ipa_separator = format.separator;
@@ -54,6 +55,7 @@ struct Key {
     voice: String,
     voice_file: Option<VoiceEntry>,
     word_gap: i32,
+    phoneme_input: bool,
 }
 
 fn key(settings: &Settings) -> Key {
@@ -61,12 +63,14 @@ fn key(settings: &Settings) -> Key {
         voice: settings.voice.clone(),
         voice_file: settings.voice_file.clone(),
         word_gap: settings.params[PARAM_WORDGAP],
+        phoneme_input: settings.phoneme_input,
     }
 }
 
 fn build_translator(settings: &Settings, key: &Key) -> espeak_ng::Result<Translator> {
     let mut t = Translator::new(&key.voice, Some(&settings.data_dir))?;
     t.options.word_gap = key.word_gap;
+    t.set_phoneme_input(key.phoneme_input);
     if let Some(bits) = key.voice_file.as_ref().and_then(|v| v.apostrophe) {
         t.options.number_grammar.apostrophe = bits as u8;
     }

@@ -142,6 +142,17 @@ impl ClauseCodes {
     }
 }
 
+/// Whether these codes hold a word, as C's `word_count` counts one. A clause of nothing but
+/// characters C turns into blanks holds none.
+pub(crate) fn has_speech(codes: &[PhonemeCode]) -> bool {
+    let blank_mark = |c: &PhonemeCode| matches!(&c.marker, Some(CodeMarker::Punctuation(p)) if crate::translate::is_blank_in_clause(*p));
+    codes.iter().any(|c| match &c.marker {
+        Some(CodeMarker::Punctuation(_)) => !blank_mark(c),
+        Some(_) => true,
+        None => c.code != 0 && !(c.code == PHON_END_WORD && codes.iter().any(blank_mark)),
+    })
+}
+
 /// Split the code stream into clauses.
 pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
     let mut out = Vec::new();
@@ -158,15 +169,7 @@ pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
             cur.push(c.clone());
         }
     }
-    // A clause with no word but a character C turns into a blank has no phoneme list in C, and
-    // so no pause.
-    let blank_mark = |c: &PhonemeCode| matches!(&c.marker, Some(CodeMarker::Punctuation(p)) if crate::translate::is_blank_in_clause(*p));
-    let speaks = |c: &PhonemeCode| match &c.marker {
-        Some(CodeMarker::Punctuation(_)) => !blank_mark(c),
-        Some(_) => true,
-        None => c.code != 0 && !(c.code == PHON_END_WORD && cur.iter().any(blank_mark)),
-    };
-    if cur.iter().any(speaks) {
+    if has_speech(&cur) {
         out.push(ClauseCodes::plain(cur, None));
     }
     if out.is_empty() {

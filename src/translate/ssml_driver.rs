@@ -62,7 +62,8 @@ impl MessageCounts {
     /// `TranslateClause`'s bookkeeping around one clause.  A clause of blanks is no sentence
     /// and hands its sentence start on to the next clause.
     fn clause(&mut self, source: &SourceClause, terminator: Terminator, codes: &[PhonemeCode], words: u32) -> ClauseCounters {
-        let blank = source.text.chars().all(char::is_whitespace);
+        // C's `isspace2`, unlike `char::is_whitespace`, takes only bytes up to the space.
+        let blank = source.text.bytes().all(|b| (1..=b' ').contains(&b));
         let opens = self.new_sentence && !blank;
         self.sentences += u32::from(opens);
         let counters = ClauseCounters {
@@ -321,7 +322,7 @@ impl Translator {
         let env = self.ssml_env(&catalog, load_sound, uri_callback);
         let mut state = self.opening_state(&voices, &catalog, &settings);
         state.skip_marker = start::skip_marker(reading.start);
-        let options = ReaderOptions { ssml: reading.ssml, ..self.reader_options() };
+        let options = ReaderOptions { ssml: reading.ssml, phoneme_input: self.phoneme_input, ..self.reader_options() };
         let mut reader = ClauseReader::new(text, options, SsmlTags::new(state, env));
         start::arm(reading.start, &mut reader);
         let mut doc = SsmlDocument::empty(self);
@@ -521,7 +522,8 @@ impl<'a> SsmlDocument<'a> {
         let dir = &self.base.data_dir;
         let tr = lang.and_then(|l| Translator::new(&l, Some(dir)).ok());
         match tr {
-            Some(tr) => {
+            Some(mut tr) => {
+                tr.set_phoneme_input(self.base.phoneme_input);
                 self.others.push((id.to_string(), tr));
                 self.others.len()
             }
@@ -568,6 +570,10 @@ impl ReaderLang for ClauseLang<'_> {
         self.0.options.number_grammar.ordinals.dot_marks_ordinal
     }
 
+    fn lowercase_sentence(&self) -> bool {
+        self.0.options.number_grammar.lowercase_sentence
+    }
+
     fn ignore_or_replace(&self, _c: u32) -> CharMap {
         CharMap::Keep
     }
@@ -596,9 +602,8 @@ impl Translator {
     /// C `DecodeWithPhonemeMode`: phonemes as text the translator reads back verbatim.
     fn phoneme_mode_text(&self, phonemes: &[u8]) -> Option<String> {
         let loaded = self.loaded_data().ok()?;
-        let codes: Vec<PhonemeCode> =
-            phonemes.iter().filter(|&&b| b != 0).map(|&b| PhonemeCode { code: b, ..Default::default() }).collect();
-        let text = crate::phoneme_text::format_mnemonics(&codes, &loaded.phdata, None, None, &self.data_dir, &self.options.lang);
-        Some(format!("[[{}]]", text.trim()))
+        let decoded = crate::dictionary::decode_phonemes(phonemes, &loaded.phdata);
+        let text = decoded.strip_prefix("* ").unwrap_or(&decoded);
+        Some(format!("[{}{text}]]", super::PHONEME_TEXT_MARK))
     }
 }
