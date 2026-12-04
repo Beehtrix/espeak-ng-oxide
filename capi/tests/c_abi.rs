@@ -10,7 +10,9 @@ use common::*;
 use std::path::{Path, PathBuf};
 
 fn cases_path() -> String {
-    fixture_path("phoneme_cases.tsv").to_string_lossy().into_owned()
+    fixture_path("phoneme_cases.tsv")
+        .to_string_lossy()
+        .into_owned()
 }
 
 struct Scenario {
@@ -37,7 +39,10 @@ const WAV_CASES: &[(&str, &str)] = &[
 fn final_pause_scenarios() -> Vec<Scenario> {
     let text = "Hello world, this is a test.";
     vec![
-        Scenario { fixture: "expected/wav_no_final_pause.txt", args: args(&["wav", "en", "0x0", text]) },
+        Scenario {
+            fixture: "expected/wav_no_final_pause.txt",
+            args: args(&["wav", "en", "0x0", text]),
+        },
         Scenario {
             fixture: "expected/events_no_final_pause.txt",
             args: args(&["events", "1", "en", "0x0", text]),
@@ -47,14 +52,22 @@ fn final_pause_scenarios() -> Vec<Scenario> {
 
 /// A closing quote after the last mark is a clause of its own.
 fn closing_quote_scenarios() -> Vec<Scenario> {
-    [("en", "Come here!\""), ("en", "Hello! \""), ("de", "Komm her.\"")]
-        .iter()
-        .enumerate()
-        .map(|(i, (lang, text))| {
-            let fixture: &'static str = Box::leak(format!("expected/closing_quote_{i}.txt").into_boxed_str());
-            Scenario { fixture, args: args(&["phon", lang, "2", text]) }
-        })
-        .collect()
+    [
+        ("en", "Come here!\""),
+        ("en", "Hello! \""),
+        ("de", "Komm her.\""),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, (lang, text))| {
+        let fixture: &'static str =
+            Box::leak(format!("expected/closing_quote_{i}.txt").into_boxed_str());
+        Scenario {
+            fixture,
+            args: args(&["phon", lang, "2", text]),
+        }
+    })
+    .collect()
 }
 
 const MARK_TEXT: &str = r#"One <mark name="a"/> two. Three, four."#;
@@ -69,7 +82,9 @@ const VOICE_TEXT: &str = r#"<speak>Hi <voice name="de">Hallo Welt.</voice> bye.<
 /// once per tag.
 fn many_audio_text() -> &'static str {
     let tags: String = (0..40)
-        .map(|i| format!(r#"Word {i} <audio src="clip-{i:02}-0123456789-0123456789-0123.wav"/> here. "#))
+        .map(|i| {
+            format!(r#"Word {i} <audio src="clip-{i:02}-0123456789-0123456789-0123.wav"/> here. "#)
+        })
         .collect();
     Box::leak(format!("<speak>{tags}</speak>").into_boxed_str())
 }
@@ -84,7 +99,14 @@ fn event_scenarios() -> Vec<Scenario> {
         ("uri_many_refused_mode1", "1", "en", "0x1010", many, "512"),
         ("uri_many_refused_mode2", "2", "en", "0x1010", many, "512"),
         ("uri_many_accepted_mode1", "1", "en", "0x1010", many, "0"),
-        ("uri_many_alternating_mode1", "1", "en", "0x1010", many, "1024"),
+        (
+            "uri_many_alternating_mode1",
+            "1",
+            "en",
+            "0x1010",
+            many,
+            "1024",
+        ),
         ("uri_timing_mode1", "1", "en", "0x1010", URI_TEXT, "0"),
         ("uri_timing_mode2", "2", "en", "0x1010", URI_TEXT, "0"),
         ("uri_timing_refused", "1", "en", "0x1010", URI_TEXT, "512"),
@@ -98,12 +120,23 @@ fn event_scenarios() -> Vec<Scenario> {
         ("phoneme_mode2", "2", "en", "0x1000", "Hi there.", "1"),
         ("phoneme_ipa_de", "2", "de", "0x1000", "Guten Tag.", "3"),
         ("phoneme_ipa_only_option", "2", "en", "0x1000", "Hi.", "2"),
-        ("phoneme_ng_ipa_mode1", "1", "en", "0x1000", "Hi there.", "259"),
+        (
+            "phoneme_ng_ipa_mode1",
+            "1",
+            "en",
+            "0x1000",
+            "Hi there.",
+            "259",
+        ),
     ];
     rows.iter()
         .map(|(name, mode, voice, flags, text, options)| {
-            let fixture: &'static str = Box::leak(format!("expected/events_{name}.txt").into_boxed_str());
-            Scenario { fixture, args: args(&["events", mode, voice, flags, text, options]) }
+            let fixture: &'static str =
+                Box::leak(format!("expected/events_{name}.txt").into_boxed_str());
+            Scenario {
+                fixture,
+                args: args(&["events", mode, voice, flags, text, options]),
+            }
         })
         .collect()
 }
@@ -111,15 +144,31 @@ fn event_scenarios() -> Vec<Scenario> {
 /// `espeak_SetPhonemeTrace` and `espeak_SetPhonemeCallback`: one phoneme line per clause.
 fn trace_scenarios() -> Vec<Scenario> {
     let rows: [(&str, &str, &str, &str, &str); 3] = [
-        ("mnemonics", "1", "en", "Hello world, this is a test. Second one.", "0"),
-        ("ipa_de_callback", "2", "de", "Guten Tag. Wie geht es dir?", "1"),
+        (
+            "mnemonics",
+            "1",
+            "en",
+            "Hello world, this is a test. Second one.",
+            "0",
+        ),
+        (
+            "ipa_de_callback",
+            "2",
+            "de",
+            "Guten Tag. Wie geht es dir?",
+            "1",
+        ),
         ("callback_only", "0", "en", "Hi. Bye.", "1"),
     ];
     let mut list: Vec<Scenario> = rows
         .iter()
         .map(|(name, mode, voice, text, callback)| {
-            let fixture: &'static str = Box::leak(format!("expected/trace_{name}.txt").into_boxed_str());
-            Scenario { fixture, args: args(&["trace", mode, voice, "0x1000", text, callback]) }
+            let fixture: &'static str =
+                Box::leak(format!("expected/trace_{name}.txt").into_boxed_str());
+            Scenario {
+                fixture,
+                args: args(&["trace", mode, voice, "0x1000", text, callback]),
+            }
         })
         .collect();
     list.extend(ssml_trace_scenarios());
@@ -130,20 +179,35 @@ fn trace_scenarios() -> Vec<Scenario> {
 /// scenarios are recorded in full and compared on those lines alone.
 fn replace_trace_scenarios() -> Vec<Scenario> {
     let rows: [(&str, &str, &str); 3] = [
-        ("en", "en", "Tom & Jerry cost 5 \u{20ac} today \u{1f600} ok."),
-        ("de", "de", "Das ist \u{2211} und \u{c4}pfel \u{a7} 3 \u{b0} C. Zweiter Satz mit \u{20ac}."),
+        (
+            "en",
+            "en",
+            "Tom & Jerry cost 5 \u{20ac} today \u{1f600} ok.",
+        ),
+        (
+            "de",
+            "de",
+            "Das ist \u{2211} und \u{c4}pfel \u{a7} 3 \u{b0} C. Zweiter Satz mit \u{20ac}.",
+        ),
         ("cmn", "cmn", "\u{4f60}\u{597d}\u{1f600}"),
     ];
     rows.iter()
         .map(|(name, voice, text)| {
-            let fixture: &'static str = Box::leak(format!("expected/trace_replace_{name}.txt").into_boxed_str());
-            Scenario { fixture, args: args(&["trace", "9", voice, "0x1000", text, "0"]) }
+            let fixture: &'static str =
+                Box::leak(format!("expected/trace_replace_{name}.txt").into_boxed_str());
+            Scenario {
+                fixture,
+                args: args(&["trace", "9", voice, "0x1000", text, "0"]),
+            }
         })
         .collect()
 }
 
 fn replace_lines(output: &str) -> Vec<&str> {
-    output.lines().filter(|l| l.starts_with("Replace: ")).collect()
+    output
+        .lines()
+        .filter(|l| l.starts_with("Replace: "))
+        .collect()
 }
 
 fn assert_replace_lines(fixture_name: &str) {
@@ -151,10 +215,19 @@ fn assert_replace_lines(fixture_name: &str) {
         eprintln!("[SKIP] no espeak-ng-data");
         return;
     }
-    let s = replace_trace_scenarios().into_iter().find(|s| s.fixture == fixture_name).expect("scenario");
-    let got = run_probe_with(probe_binary(), &s.args.iter().map(String::as_str).collect::<Vec<_>>());
+    let s = replace_trace_scenarios()
+        .into_iter()
+        .find(|s| s.fixture == fixture_name)
+        .expect("scenario");
+    let got = run_probe_with(
+        probe_binary(),
+        &s.args.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
     let want = fixture(s.fixture);
-    assert!(!replace_lines(&want).is_empty(), "{fixture_name} has no Replace line");
+    assert!(
+        !replace_lines(&want).is_empty(),
+        "{fixture_name} has no Replace line"
+    );
     assert_eq!(replace_lines(&got), replace_lines(&want), "{fixture_name}");
 }
 
@@ -181,43 +254,125 @@ fn ssml_trace_scenarios() -> Vec<Scenario> {
     let rows: [(&str, &str, &str, &str, &str, &str); 8] = [
         ("ssml_mode0", "0", "en", "0x1010", SSML_TRACE_TEXT, "0"),
         ("ssml_mode1", "1", "en", "0x1010", SSML_TRACE_TEXT, "0"),
-        ("ssml_mode1_callback", "1", "en", "0x1010", SSML_TRACE_TEXT, "1"),
+        (
+            "ssml_mode1_callback",
+            "1",
+            "en",
+            "0x1010",
+            SSML_TRACE_TEXT,
+            "1",
+        ),
         ("ssml_mode2", "2", "en", "0x1010", SSML_TRACE_TEXT, "0"),
-        ("ssml_mode3_callback", "3", "en", "0x1010", SSML_TRACE_TEXT, "1"),
-        ("ssml_callback_only", "0", "en", "0x1010", SSML_TRACE_TEXT, "1"),
-        ("ssml_clauses_mode1", "1", "en", "0x1010", SSML_TRACE_CLAUSES, "1"),
-        ("ssml_clauses_ipa", "2", "en", "0x1010", SSML_TRACE_CLAUSES, "0"),
+        (
+            "ssml_mode3_callback",
+            "3",
+            "en",
+            "0x1010",
+            SSML_TRACE_TEXT,
+            "1",
+        ),
+        (
+            "ssml_callback_only",
+            "0",
+            "en",
+            "0x1010",
+            SSML_TRACE_TEXT,
+            "1",
+        ),
+        (
+            "ssml_clauses_mode1",
+            "1",
+            "en",
+            "0x1010",
+            SSML_TRACE_CLAUSES,
+            "1",
+        ),
+        (
+            "ssml_clauses_ipa",
+            "2",
+            "en",
+            "0x1010",
+            SSML_TRACE_CLAUSES,
+            "0",
+        ),
     ];
     rows.iter()
         .map(|(name, mode, voice, flags, text, callback)| {
-            let fixture: &'static str = Box::leak(format!("expected/trace_{name}.txt").into_boxed_str());
-            Scenario { fixture, args: args(&["trace", mode, voice, flags, text, callback]) }
+            let fixture: &'static str =
+                Box::leak(format!("expected/trace_{name}.txt").into_boxed_str());
+            Scenario {
+                fixture,
+                args: args(&["trace", mode, voice, flags, text, callback]),
+            }
         })
         .collect()
 }
 
 const LONG_ONCE: &str = "Hello world. How are you?";
-const LONG_THRICE: &str = "Hello world. How are you? Hello world. How are you? Hello world. How are you?";
+const LONG_THRICE: &str =
+    "Hello world. How are you? Hello world. How are you? Hello world. How are you?";
 
 fn scenarios() -> Vec<Scenario> {
     let mut list = vec![
-        Scenario { fixture: "expected/batch.txt", args: vec!["batch".into(), cases_path()] },
-        Scenario { fixture: "expected/voices.txt", args: args(&["voices"]) },
-        Scenario { fixture: "expected/params.txt", args: args(&["params"]) },
-        Scenario { fixture: "expected/ngapi.txt", args: args(&["ngapi"]) },
-        Scenario { fixture: "expected/events_retrieval.txt", args: args(&["events", "1", "en", "0x1000", "Hi."]) },
-        Scenario { fixture: "expected/events_sync_de.txt", args: args(&["events", "2", "de", "0x1000", "Guten Tag."]) },
-        Scenario { fixture: "expected/multi_hu.txt", args: args(&["multi", "hu", "0", "ggy", "ggy", "jó napot kívánok", "ggy"]) },
-        Scenario { fixture: "expected/multi_en.txt", args: args(&["multi", "en", "0", "hello", "hello"]) },
-        Scenario { fixture: "expected/multi_echo.txt", args: args(&["multi", "en+announcer", "0", "hello", "hello"]) },
-        Scenario { fixture: "expected/multi_pitch.txt", args: args(&["multi", "en", "0", "hello", "+P=85", "hello", "hello"]) },
-        Scenario { fixture: "expected/multi_voice_again.txt", args: args(&["multi", "en", "0", "hello", "@en", "hello", "hello"]) },
-        Scenario { fixture: "expected/multi_stop.txt", args: args(&["multi", "en", "0", "!3000", LONG_THRICE, "hello"]) },
-        Scenario { fixture: "expected/multi_cancel.txt", args: args(&["multi", "en", "0", "!1", LONG_ONCE, "#", LONG_ONCE]) },
+        Scenario {
+            fixture: "expected/batch.txt",
+            args: vec!["batch".into(), cases_path()],
+        },
+        Scenario {
+            fixture: "expected/voices.txt",
+            args: args(&["voices"]),
+        },
+        Scenario {
+            fixture: "expected/params.txt",
+            args: args(&["params"]),
+        },
+        Scenario {
+            fixture: "expected/ngapi.txt",
+            args: args(&["ngapi"]),
+        },
+        Scenario {
+            fixture: "expected/events_retrieval.txt",
+            args: args(&["events", "1", "en", "0x1000", "Hi."]),
+        },
+        Scenario {
+            fixture: "expected/events_sync_de.txt",
+            args: args(&["events", "2", "de", "0x1000", "Guten Tag."]),
+        },
+        Scenario {
+            fixture: "expected/multi_hu.txt",
+            args: args(&["multi", "hu", "0", "ggy", "ggy", "jó napot kívánok", "ggy"]),
+        },
+        Scenario {
+            fixture: "expected/multi_en.txt",
+            args: args(&["multi", "en", "0", "hello", "hello"]),
+        },
+        Scenario {
+            fixture: "expected/multi_echo.txt",
+            args: args(&["multi", "en+announcer", "0", "hello", "hello"]),
+        },
+        Scenario {
+            fixture: "expected/multi_pitch.txt",
+            args: args(&["multi", "en", "0", "hello", "+P=85", "hello", "hello"]),
+        },
+        Scenario {
+            fixture: "expected/multi_voice_again.txt",
+            args: args(&["multi", "en", "0", "hello", "@en", "hello", "hello"]),
+        },
+        Scenario {
+            fixture: "expected/multi_stop.txt",
+            args: args(&["multi", "en", "0", "!3000", LONG_THRICE, "hello"]),
+        },
+        Scenario {
+            fixture: "expected/multi_cancel.txt",
+            args: args(&["multi", "en", "0", "!1", LONG_ONCE, "#", LONG_ONCE]),
+        },
     ];
     for (i, (lang, text)) in WAV_CASES.iter().enumerate() {
         let fixture: &'static str = Box::leak(format!("expected/wav_{i}.txt").into_boxed_str());
-        list.push(Scenario { fixture, args: args(&["wav", lang, "0x1000", text]) });
+        list.push(Scenario {
+            fixture,
+            args: args(&["wav", lang, "0x1000", text]),
+        });
     }
     list.extend(final_pause_scenarios());
     list.extend(closing_quote_scenarios());
@@ -239,10 +394,18 @@ fn probe_output_matches_the_c_library() {
     }
     let mismatched: Vec<&str> = scenarios()
         .iter()
-        .filter(|s| run_probe_with(probe_binary(), &s.args.iter().map(String::as_str).collect::<Vec<_>>()) != fixture(s.fixture))
+        .filter(|s| {
+            run_probe_with(
+                probe_binary(),
+                &s.args.iter().map(String::as_str).collect::<Vec<_>>(),
+            ) != fixture(s.fixture)
+        })
         .map(|s| s.fixture)
         .collect();
-    assert!(mismatched.is_empty(), "scenarios differ from the C recording: {mismatched:?}");
+    assert!(
+        mismatched.is_empty(),
+        "scenarios differ from the C recording: {mismatched:?}"
+    );
 }
 
 /// The scenario whose fixture is `fixture`, compared on its own so a failure names the diff.
@@ -251,8 +414,14 @@ fn assert_scenario(fixture_name: &str) {
         eprintln!("[SKIP] no espeak-ng-data");
         return;
     }
-    let s = scenarios().into_iter().find(|s| s.fixture == fixture_name).expect("scenario");
-    let got = run_probe_with(probe_binary(), &s.args.iter().map(String::as_str).collect::<Vec<_>>());
+    let s = scenarios()
+        .into_iter()
+        .find(|s| s.fixture == fixture_name)
+        .expect("scenario");
+    let got = run_probe_with(
+        probe_binary(),
+        &s.args.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
     assert_eq!(got, fixture(s.fixture), "{fixture_name}");
 }
 
@@ -268,7 +437,11 @@ fn closing_pause_slots_carry_across_synth_calls_in_english() {
 
 #[test]
 fn wave_generator_state_carries_across_synth_calls() {
-    for fixture in ["expected/multi_echo.txt", "expected/multi_pitch.txt", "expected/multi_voice_again.txt"] {
+    for fixture in [
+        "expected/multi_echo.txt",
+        "expected/multi_pitch.txt",
+        "expected/multi_voice_again.txt",
+    ] {
         assert_scenario(fixture);
     }
 }
@@ -342,7 +515,10 @@ fn record_fixtures_from_c() {
         build.join("src/speechPlayer/libspeechPlayer.a"),
         build.join("src/ucd-tools/libucd.a"),
     ];
-    let libs: Vec<String> = libs.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    let libs: Vec<String> = libs
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
     let mut extra: Vec<&str> = vec!["-I", &include];
     extra.extend(libs.iter().map(String::as_str));
     extra.extend(["-lm", "-lpthread", "-lstdc++"]);
@@ -359,7 +535,11 @@ fn record_fixtures_from_c() {
 /// Writes `tests/fixtures/c_events/<id>.txt` in the workspace root for every
 /// row of `cases.tsv` (id, options, voice, flags, text).
 fn record_event_transcripts(binary: &Path) {
-    let dir = manifest_dir().join("..").join("tests").join("fixtures").join("c_events");
+    let dir = manifest_dir()
+        .join("..")
+        .join("tests")
+        .join("fixtures")
+        .join("c_events");
     let cases = std::fs::read_to_string(dir.join("cases.tsv")).expect("cases.tsv");
     for line in cases.lines().filter(|l| !l.is_empty()) {
         let f: Vec<&str> = line.splitn(5, '\t').collect();
@@ -380,7 +560,11 @@ fn wav_samples_equal_the_engine_output() {
         let engine = espeak_ng::EspeakNg::with_data_dir(lang, &dir).expect("engine");
         let (pcm, rate) = engine.synth(text).expect("synth");
         let line = run_probe(&["wav", lang, "0x1000", text]);
-        let want = format!("rate={rate} synth=0 samples={} fnv={:016x}\n", pcm.len(), fnv_samples(&pcm));
+        let want = format!(
+            "rate={rate} synth=0 samples={} fnv={:016x}\n",
+            pcm.len(),
+            fnv_samples(&pcm)
+        );
         assert_eq!(line, want, "{lang}: {text}");
     }
 }
@@ -406,18 +590,35 @@ fn multi_clause_events_keep_the_c_structure() {
     let text = "Hello world, this is a test. Second one.";
     let out = run_probe(&["events", "2", "en", "0x1000", text]);
     let types: Vec<&str> = out.lines().filter(|l| l.starts_with("  ev ")).collect();
-    let count = |t: &str| types.iter().filter(|l| l.contains(&format!("type={t} "))).count();
+    let count = |t: &str| {
+        types
+            .iter()
+            .filter(|l| l.contains(&format!("type={t} ")))
+            .count()
+    };
     assert_eq!(count("8"), 1, "one sample-rate event");
     assert_eq!(count("2"), 2, "two sentences");
     assert_eq!(count("1"), 8, "eight words");
     assert_eq!(count("5"), 3, "three clause ends");
-    assert!(out.contains("num=7"), "words are numbered across the message");
-    assert!(out.lines().rev().nth(1).is_some_and(|l| l.contains("wav=null")));
+    assert!(
+        out.contains("num=7"),
+        "words are numbered across the message"
+    );
+    assert!(out
+        .lines()
+        .rev()
+        .nth(1)
+        .is_some_and(|l| l.contains("wav=null")));
 }
 
 #[test]
 fn python_ctypes_round_trip() {
-    if !have_data() || std::process::Command::new("python3").arg("--version").output().is_err() {
+    if !have_data()
+        || std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .is_err()
+    {
         eprintln!("[SKIP] no data or python3");
         return;
     }
@@ -431,7 +632,11 @@ fn python_ctypes_round_trip() {
         .output()
         .expect("run python3");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success() && text.contains("PASS"), "{text}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success() && text.contains("PASS"),
+        "{text}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 /// Plain text has no name table: C delivers `id.name == NULL` for a `\x01NM` mark, which the
@@ -442,7 +647,11 @@ fn plain_text_marks_have_a_null_name() {
         eprintln!("[SKIP] no espeak-ng-data");
         return;
     }
-    let dir = manifest_dir().join("..").join("tests").join("fixtures").join("c_events");
+    let dir = manifest_dir()
+        .join("..")
+        .join("tests")
+        .join("fixtures")
+        .join("c_events");
     let cases = std::fs::read_to_string(dir.join("cases.tsv")).expect("cases.tsv");
     let rows: Vec<Vec<&str>> = cases
         .lines()
@@ -453,7 +662,11 @@ fn plain_text_marks_have_a_null_name() {
     for f in rows {
         let got = run_probe(&["evflat", f[1], f[2], f[3], f[4]]);
         let want = std::fs::read_to_string(dir.join(format!("{}.txt", f[0]))).expect("transcript");
-        assert!(want.contains("name=(null)"), "{}: the recording has a NULL name", f[0]);
+        assert!(
+            want.contains("name=(null)"),
+            "{}: the recording has a NULL name",
+            f[0]
+        );
         assert_eq!(got, want, "{}", f[0]);
     }
 }
@@ -464,6 +677,12 @@ fn mark_events_reach_the_callback() {
         eprintln!("[SKIP] no espeak-ng-data");
         return;
     }
-    let out = run_probe(&["events", "2", "en", "0x1010", r#"<speak>Hi <mark name="m1"/> there.</speak>"#]);
+    let out = run_probe(&[
+        "events",
+        "2",
+        "en",
+        "0x1010",
+        r#"<speak>Hi <mark name="m1"/> there.</speak>"#,
+    ]);
     assert!(out.contains("type=3 ") && out.contains("name=m1"), "{out}");
 }

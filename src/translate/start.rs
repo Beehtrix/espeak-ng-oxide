@@ -5,7 +5,10 @@
 use super::readclause::{ClauseReader, TagProcessor};
 use super::ssml_driver::TranslatedClause;
 use super::{CodeMarker, PhonemeCode};
-use crate::phoneme::{PHON_END_WORD, PHON_PAUSE, PHON_PAUSE_LONG, PHON_PAUSE_NOLINK, PHON_PAUSE_SHORT, PHON_PAUSE_VSHORT};
+use crate::phoneme::{
+    PHON_END_WORD, PHON_PAUSE, PHON_PAUSE_LONG, PHON_PAUSE_NOLINK, PHON_PAUSE_SHORT,
+    PHON_PAUSE_VSHORT,
+};
 
 /// The place speaking starts.  A number of 0 means the beginning.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,9 +37,14 @@ const MARK_NAME_BYTES: usize = 49;
 
 /// `skip_marker` as `espeak_Synth_Mark` stores it, cut to [`MARK_NAME_BYTES`].
 pub(super) fn skip_marker(start: Option<&StartAt>) -> String {
-    let Some(StartAt::Mark(name)) = start else { return String::new() };
+    let Some(StartAt::Mark(name)) = start else {
+        return String::new();
+    };
     let fits = |&(at, c): &(usize, char)| at + c.len_utf8() <= MARK_NAME_BYTES;
-    name.char_indices().take_while(fits).map(|(_, c)| c).collect()
+    name.char_indices()
+        .take_while(fits)
+        .map(|(_, c)| c)
+        .collect()
 }
 
 /// Put `reader` in C's `skipping_text` state when `start` asks for it.
@@ -81,7 +89,12 @@ fn drop_words(clause: &mut TranslatedClause, words: usize) {
 fn sounds(code: &PhonemeCode) -> bool {
     let silent = matches!(
         code.code,
-        PHON_END_WORD | PHON_PAUSE | PHON_PAUSE_SHORT | PHON_PAUSE_NOLINK | PHON_PAUSE_VSHORT | PHON_PAUSE_LONG
+        PHON_END_WORD
+            | PHON_PAUSE
+            | PHON_PAUSE_SHORT
+            | PHON_PAUSE_NOLINK
+            | PHON_PAUSE_VSHORT
+            | PHON_PAUSE_LONG
     );
     code.marker.is_none() && !code.is_boundary && !silent
 }
@@ -92,8 +105,17 @@ fn is_command(code: &PhonemeCode) -> bool {
 
 /// The clause's embedded commands, one group for each word they come before.
 fn command_groups(codes: &[PhonemeCode]) -> Vec<Vec<PhonemeCode>> {
-    let commands = |run: &[PhonemeCode]| run.iter().filter(|c| is_command(c)).cloned().collect::<Vec<_>>();
-    codes.split(sounds).map(commands).filter(|group| !group.is_empty()).collect()
+    let commands = |run: &[PhonemeCode]| {
+        run.iter()
+            .filter(|c| is_command(c))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    codes
+        .split(sounds)
+        .map(commands)
+        .filter(|group| !group.is_empty())
+        .collect()
 }
 
 /// Remove the first `end` codes.  C reads a clause's command groups in order whatever

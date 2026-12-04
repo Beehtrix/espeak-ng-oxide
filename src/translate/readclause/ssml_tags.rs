@@ -42,7 +42,12 @@ impl<'a> SsmlTags<'a> {
 }
 
 impl TagProcessor for SsmlTags<'_> {
-    fn process_tag(&mut self, tag: &[char], out: &mut String, flags: &mut ReaderFlags) -> Option<Terminator> {
+    fn process_tag(
+        &mut self,
+        tag: &[char],
+        out: &mut String,
+        flags: &mut ReaderFlags,
+    ) -> Option<Terminator> {
         self.load(flags);
         let terminator = process_ssml_tag(&mut self.state, &self.env, tag, out);
         self.store(flags);

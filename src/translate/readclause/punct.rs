@@ -52,7 +52,9 @@ impl<T: TagProcessor> ClauseReader<T> {
     }
 
     fn wait_after_tag(&mut self, s: &mut Scan) -> Step {
-        let Some(pending) = s.end_after_tag else { return Step::Go };
+        let Some(pending) = s.end_after_tag else {
+            return Step::Go;
+        };
         if ct::space(s.c1) {
             return Step::Go;
         }
@@ -183,8 +185,12 @@ impl<T: TagProcessor> ClauseReader<T> {
 
     fn dot_ends(&self, lang: &dyn ReaderLang, s: &mut Scan, mut is_end: bool) -> bool {
         let (cprev, cprev2, c_next) = (s.cprev, s.cprev2, s.c_next);
-        let after_number = ct::digit(cprev) || (roman(cprev) && (roman(cprev2) || ct::space(cprev2)));
-        if lang.ordinal_dot() && after_number && (!ct::digit(cprev) || ct::lower(c_next) || is(c_next, '-')) {
+        let after_number =
+            ct::digit(cprev) || (roman(cprev) && (roman(cprev2) || ct::space(cprev2)));
+        if lang.ordinal_dot()
+            && after_number
+            && (!ct::digit(cprev) || ct::lower(c_next) || is(c_next, '-'))
+        {
             is_end = false;
         }
         if ct::lower(c_next) && !lang.lowercase_sentence() {
@@ -197,7 +203,12 @@ impl<T: TagProcessor> ClauseReader<T> {
         is_end
     }
 
-    fn announce_punctuation(&mut self, lang: &dyn ReaderLang, s: &mut Scan, end_clause: bool) -> Option<Terminator> {
+    fn announce_punctuation(
+        &mut self,
+        lang: &dyn ReaderLang,
+        s: &mut Scan,
+        end_clause: bool,
+    ) -> Option<Terminator> {
         let c1 = s.c1;
         let mut buf = String::new();
         if let Some(icon) = lang.soundicon(c1) {
@@ -229,7 +240,13 @@ impl<T: TagProcessor> ClauseReader<T> {
             .unwrap_or_else(|| lang.lookup_char_name(s.c1, false))
     }
 
-    fn name_run(&mut self, lang: &dyn ReaderLang, s: &mut Scan, name: &str, end_clause: bool) -> String {
+    fn name_run(
+        &mut self,
+        lang: &dyn ReaderLang,
+        s: &mut Scan,
+        name: &str,
+        end_clause: bool,
+    ) -> String {
         let mut count = 1;
         while !self.eof() && s.c2 == s.c1 && !is(s.c1, '<') {
             count += 1;
@@ -248,7 +265,11 @@ impl<T: TagProcessor> ClauseReader<T> {
 
 fn repeated_names(name: &str, count: usize, speed: i32) -> String {
     let faster = speed < 300;
-    let mut out = if faster { "\u{1}+10S".to_string() } else { String::new() };
+    let mut out = if faster {
+        "\u{1}+10S".to_string()
+    } else {
+        String::new()
+    };
     out.push_str(&format!(" {name}").repeat(count));
     if faster {
         out.push_str(" \u{1}-10S");
@@ -271,10 +292,22 @@ fn announce_terminator(lang: &dyn ReaderLang, c1: u32, had_text: bool) -> Termin
         return Terminator::NONE;
     }
     let attributes = Terminator::from_codepoint(c1).unwrap_or(Terminator::NONE);
-    let short = if attributes.intonation() == 1 { Terminator::SHORTCOMMA } else { Terminator::SHORTFALL };
+    let short = if attributes.intonation() == 1 {
+        Terminator::SHORTCOMMA
+    } else {
+        Terminator::SHORTFALL
+    };
     if had_text && !lang.announce_punct_flag2() {
         let bare = attributes.without(Terminator::OPTIONAL_SPACE_AFTER);
-        return if bare == Terminator::SEMICOLON { Terminator::SHORTFALL } else { short };
+        return if bare == Terminator::SEMICOLON {
+            Terminator::SHORTFALL
+        } else {
+            short
+        };
     }
-    if attributes.is_sentence() { attributes } else { short }
+    if attributes.is_sentence() {
+        attributes
+    } else {
+        short
+    }
 }

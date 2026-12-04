@@ -27,12 +27,18 @@ use std::path::Path;
 const WAVE_PCM: u16 = 1;
 const WAVE_EXTENSIBLE: u16 = 0xFFFE;
 /// `KSDATAFORMAT_SUBTYPE_PCM` as stored in a `fmt ` chunk.
-const PCM_SUB_FORMAT: [u8; 16] = [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71];
+const PCM_SUB_FORMAT: [u8; 16] = [
+    1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71,
+];
 
 /// The sample format of a `fmt ` chunk. An extensible chunk yields a format
 /// only when its `SubFormat` GUID is the PCM one.
 fn format_tag(fmt: &[u8]) -> Option<u16> {
-    let word = |at: usize| fmt.get(at..at + 2).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes);
+    let word = |at: usize| {
+        fmt.get(at..at + 2)
+            .and_then(|b| b.try_into().ok())
+            .map(u16::from_le_bytes)
+    };
     match word(0)? {
         WAVE_EXTENSIBLE => (fmt.get(24..40)? == PCM_SUB_FORMAT).then_some(WAVE_PCM),
         tag => Some(tag),
@@ -76,7 +82,10 @@ impl Default for PitchOptions {
 impl Pcm {
     /// Wrap raw mono samples.
     pub fn from_samples(samples: Vec<i16>, sample_rate: u32) -> Self {
-        Pcm { samples, sample_rate }
+        Pcm {
+            samples,
+            sample_rate,
+        }
     }
 
     /// Read a 16-bit PCM WAV file (mono, or the mean of all channels).
@@ -138,7 +147,10 @@ impl Pcm {
             }
             samples.push((acc / ch as i32) as i16);
         }
-        Ok(Pcm { samples, sample_rate })
+        Ok(Pcm {
+            samples,
+            sample_rate,
+        })
     }
 
     /// Serialize as a 16-bit mono PCM WAV.
@@ -178,10 +190,14 @@ impl Pcm {
         if self.samples.is_empty() {
             return 0.0;
         }
-        let sum: f64 = self.samples.iter().map(|&s| {
-            let v = s as f64 / i16::MAX as f64;
-            v * v
-        }).sum();
+        let sum: f64 = self
+            .samples
+            .iter()
+            .map(|&s| {
+                let v = s as f64 / i16::MAX as f64;
+                v * v
+            })
+            .sum();
         (sum / self.samples.len() as f64).sqrt() as f32
     }
 
@@ -194,10 +210,13 @@ impl Pcm {
         while start < self.samples.len() {
             let end = start.saturating_add(frame).min(self.samples.len());
             let win = &self.samples[start..end];
-            let sum: f64 = win.iter().map(|&s| {
-                let v = s as f64 / i16::MAX as f64;
-                v * v
-            }).sum();
+            let sum: f64 = win
+                .iter()
+                .map(|&s| {
+                    let v = s as f64 / i16::MAX as f64;
+                    v * v
+                })
+                .sum();
             out.push((sum / win.len().max(1) as f64).sqrt() as f32);
             start = start.saturating_add(hop);
         }
@@ -220,7 +239,13 @@ impl Pcm {
                 .iter()
                 .map(|&s| s as f64)
                 .collect();
-            out.push(estimate_f0(&win, sr, min_lag, max_lag, opts.voicing_threshold));
+            out.push(estimate_f0(
+                &win,
+                sr,
+                min_lag,
+                max_lag,
+                opts.voicing_threshold,
+            ));
             start = start.saturating_add(hop);
         }
         out
@@ -228,7 +253,11 @@ impl Pcm {
 
     /// Mean F0 over voiced frames, or `None` if the signal is entirely unvoiced.
     pub fn mean_pitch(&self, opts: PitchOptions) -> Option<f32> {
-        let voiced: Vec<f32> = self.pitch_track(opts).into_iter().filter(|&f| f > 0.0).collect();
+        let voiced: Vec<f32> = self
+            .pitch_track(opts)
+            .into_iter()
+            .filter(|&f| f > 0.0)
+            .collect();
         if voiced.is_empty() {
             None
         } else {
@@ -298,14 +327,22 @@ impl Pcm {
             num += (k as f32 * bin_hz) as f64 * m as f64;
             den += m as f64;
         }
-        if den > 0.0 { (num / den) as f32 } else { 0.0 }
+        if den > 0.0 {
+            (num / den) as f32
+        } else {
+            0.0
+        }
     }
 
     /// Spectral flatness (0..1): geometric mean ÷ arithmetic mean of the power
     /// spectrum.  Near 1 ⇒ noise-like (fricatives/stops); near 0 ⇒ tonal (vowels).
     pub fn spectral_flatness(&self, fft_size: usize, hop: usize) -> f32 {
         let spec = self.avg_spectrum(fft_size, hop);
-        let bins = if spec.len() > 1 { &spec[1..] } else { &spec[..] }; // skip DC
+        let bins = if spec.len() > 1 {
+            &spec[1..]
+        } else {
+            &spec[..]
+        }; // skip DC
         if bins.is_empty() {
             return 0.0;
         }
@@ -318,7 +355,11 @@ impl Pcm {
         let count = bins.len() as f64;
         let gmean = (log_sum / count).exp();
         let amean = sum / count;
-        if amean > 0.0 { (gmean / amean) as f32 } else { 0.0 }
+        if amean > 0.0 {
+            (gmean / amean) as f32
+        } else {
+            0.0
+        }
     }
 
     /// Spectral roll-off (Hz): frequency below which `pct` (0..1) of the total
@@ -354,7 +395,11 @@ impl Pcm {
                 band += p;
             }
         }
-        if total > 0.0 { (band / total) as f32 } else { 0.0 }
+        if total > 0.0 {
+            (band / total) as f32
+        } else {
+            0.0
+        }
     }
 }
 
@@ -407,7 +452,11 @@ pub fn compare(a: &Pcm, b: &Pcm) -> Similarity {
             vb.push(rpb[i]);
         }
     }
-    let pitch_corr = if va.len() >= 3 { pearson(&va, &vb) } else { f32::NAN };
+    let pitch_corr = if va.len() >= 3 {
+        pearson(&va, &vb)
+    } else {
+        f32::NAN
+    };
 
     Similarity {
         dur_ratio: if da > 0.0 { db / da } else { 0.0 },
@@ -530,7 +579,11 @@ fn estimate_f0(win: &[f64], sr: f32, min_lag: usize, max_lag: usize, thresh: f32
     let mut running = 0.0;
     for tau in 1..=max_lag {
         running += d[tau];
-        cmnd[tau] = if running > 0.0 { d[tau] * tau as f64 / running } else { 1.0 };
+        cmnd[tau] = if running > 0.0 {
+            d[tau] * tau as f64 / running
+        } else {
+            1.0
+        };
     }
 
     // Absolute threshold: first local minimum below `thresh`.
@@ -566,12 +619,20 @@ fn estimate_f0(win: &[f64], sr: f32, min_lag: usize, max_lag: usize, thresh: f32
     let lag = if best_tau > min_lag && best_tau < max_lag {
         let (a, b, c) = (d[best_tau - 1], d[best_tau], d[best_tau + 1]);
         let denom = a - 2.0 * b + c;
-        let delta = if denom.abs() > 1e-9 { 0.5 * (a - c) / denom } else { 0.0 };
+        let delta = if denom.abs() > 1e-9 {
+            0.5 * (a - c) / denom
+        } else {
+            0.0
+        };
         best_tau as f64 + delta.clamp(-1.0, 1.0)
     } else {
         best_tau as f64
     };
-    if lag > 0.0 { (sr as f64 / lag) as f32 } else { 0.0 }
+    if lag > 0.0 {
+        (sr as f64 / lag) as f32
+    } else {
+        0.0
+    }
 }
 
 /// Pearson correlation of two equal-length slices (`NaN` if undefined).
@@ -598,7 +659,11 @@ fn pearson(a: &[f32], b: &[f32]) -> f32 {
 }
 
 fn mean(v: &[f32]) -> f32 {
-    if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 }
+    if v.is_empty() {
+        0.0
+    } else {
+        v.iter().sum::<f32>() / v.len() as f32
+    }
 }
 
 /// Linear-interpolation resample of `v` to exactly `n` points.
@@ -699,7 +764,11 @@ mod tests {
         float[0] = 3;
         let mut foreign = PCM_SUB_FORMAT;
         foreign[15] = 0;
-        let accepted = (extensible(PCM_SUB_FORMAT), extensible(float), extensible(foreign));
+        let accepted = (
+            extensible(PCM_SUB_FORMAT),
+            extensible(float),
+            extensible(foreign),
+        );
         assert_eq!(accepted, (true, false, false));
     }
 
@@ -713,9 +782,15 @@ mod tests {
     #[test]
     fn pitch_track_ends_with_a_zero_hop_or_fmin() {
         let s = sine(220.0, 0.1, 22_050, 0.5);
-        let zero_hop = PitchOptions { hop: 0, ..PitchOptions::default() };
+        let zero_hop = PitchOptions {
+            hop: 0,
+            ..PitchOptions::default()
+        };
         assert!(s.pitch_track(zero_hop).len() <= s.samples.len());
-        let zero_fmin = PitchOptions { fmin: 0.0, ..PitchOptions::default() };
+        let zero_fmin = PitchOptions {
+            fmin: 0.0,
+            ..PitchOptions::default()
+        };
         assert!(s.pitch_track(zero_fmin).is_empty());
     }
 
@@ -743,7 +818,11 @@ mod tests {
         let a = sine(180.0, 0.5, 22_050, 0.6);
         let b = sine(180.0, 0.5, 22_050, 0.3); // half amplitude
         let sim = compare(&a, &b);
-        assert!((sim.rms_ratio - 0.5).abs() < 0.03, "rms_ratio={}", sim.rms_ratio);
+        assert!(
+            (sim.rms_ratio - 0.5).abs() < 0.03,
+            "rms_ratio={}",
+            sim.rms_ratio
+        );
         // Same pitch → mean pitches match closely.
         let (pa, pb) = (sim.mean_pitch_a.unwrap(), sim.mean_pitch_b.unwrap());
         assert!((pa - pb).abs() < 3.0);

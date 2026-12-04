@@ -65,7 +65,16 @@ fn current_voice_reports_a_selected_variant() {
 #[test]
 fn current_voice_gender_changes_only_on_a_gender_line() {
     assert_probe(
-        &["gender", "fr+klatt", "en+nonexist", "en+m3", "en+nonexist", "fr+klatt", "en+f2", "fr+nonexist"],
+        &[
+            "gender",
+            "fr+klatt",
+            "en+nonexist",
+            "en+m3",
+            "en+nonexist",
+            "fr+klatt",
+            "en+f2",
+            "fr+nonexist",
+        ],
         "gender=0\ngender=0\ngender=0\ngender=1\ngender=1\ngender=1\ngender=2\ngender=2\n",
     );
 }
@@ -143,7 +152,13 @@ fn phonemes_resume_at_the_byte_after_a_clause_with_invalid_utf8() {
 #[test]
 fn phonemes_end_clauses_where_the_engine_does() {
     assert_probe(
-        &["ttp", "en", "1", "0", "Dr. Smith came. Wait... what? Yes!\nNew line, here (done)."],
+        &[
+            "ttp",
+            "en",
+            "1",
+            "0",
+            "Dr. Smith came. Wait... what? Yes!\nNew line, here (done).",
+        ],
         "[d'0kt3] term=480028 next=5\n\
          [sm'IT k'eIm] term=480028 next=17\n\
          [w'eIt] term=24901e next=25\n\
@@ -157,7 +172,15 @@ fn phonemes_end_clauses_where_the_engine_does() {
 #[test]
 fn phonemes_follow_a_voice_change_inside_a_run() {
     assert_probe(
-        &["ttp", "en", "1", "0", "One two. Three four. Five six.", "1", "de"],
+        &[
+            "ttp",
+            "en",
+            "1",
+            "0",
+            "One two. Three four. Five six.",
+            "1",
+            "de",
+        ],
         "[w'0n t'u:] term=480028 next=10\n\
          [tr'e: f'u:r] term=480028 next=22\n\
          [f'i:v@ z'Iks] term=480028 next=-1\n",
@@ -167,7 +190,15 @@ fn phonemes_follow_a_voice_change_inside_a_run() {
 #[test]
 fn phonemes_follow_a_word_gap_change_inside_a_run() {
     assert_probe(
-        &["ttp", "en", "1", "0", "One, two. Three, four. Five, six.", "1", "param:7:20"],
+        &[
+            "ttp",
+            "en",
+            "1",
+            "0",
+            "One, two. Three, four. Five, six.",
+            "1",
+            "param:7:20",
+        ],
         "[w,0n] term=41014 next=6\n\
          [t'u:_] term=480028 next=11\n\
          [Tr'i:_] term=41014 next=18\n\
@@ -207,7 +238,13 @@ fn synth_mark_starts_at_the_mark_element_not_a_matching_attribute() {
 #[test]
 fn synth_mark_speaks_nothing_when_the_mark_is_absent() {
     assert_probe(
-        &["mark", "en", SPEAK_FLAGS, "de", "<speak><voice name=\"de\">Hallo.</voice> One two.</speak>"],
+        &[
+            "mark",
+            "en",
+            SPEAK_FLAGS,
+            "de",
+            "<speak><voice name=\"de\">Hallo.</voice> One two.</speak>",
+        ],
         "result=0 samples=0\n",
     );
 }
@@ -233,7 +270,14 @@ fn synth_mark_inside_a_voice_element_reads_the_markup_before_it() {
 #[test]
 fn a_start_position_inside_a_tag_leaves_the_markup_whole() {
     assert_probe(
-        &["synth", "en", SPEAK_FLAGS, "12", "1", "<speak><prosody rate=\"x-slow\">one two</prosody> three four. five six.</speak>"],
+        &[
+            "synth",
+            "en",
+            SPEAK_FLAGS,
+            "12",
+            "1",
+            "<speak><prosody rate=\"x-slow\">one two</prosody> three four. five six.</speak>",
+        ],
         "ev 1 pos=31 len=3 sample=0 num=2\n\
          ev 1 pos=35 len=3 sample=8447 num=3\n\
          ev 1 pos=49 len=5 sample=15829 num=4\n\
@@ -248,13 +292,23 @@ fn a_start_position_inside_a_tag_leaves_the_markup_whole() {
 
 #[test]
 fn a_start_position_past_the_end_speaks_nothing() {
-    assert_probe(&["synth", "en", "0x1001", "100", "1", "One two. Three four."], "samples=0\n");
+    assert_probe(
+        &["synth", "en", "0x1001", "100", "1", "One two. Three four."],
+        "samples=0\n",
+    );
 }
 
 #[test]
 fn a_character_position_starts_at_the_next_word_and_keeps_text_positions() {
     assert_probe(
-        &["synth", "en", "0x1001", "10", "1", "one two three four five. six."],
+        &[
+            "synth",
+            "en",
+            "0x1001",
+            "10",
+            "1",
+            "one two three four five. six.",
+        ],
         "ev 1 pos=15 len=4 sample=0 num=4\n\
          ev 1 pos=20 len=4 sample=5186 num=5\n\
          ev 1 pos=25 len=1 sample=11964 num=6\n\
@@ -266,7 +320,14 @@ fn a_character_position_starts_at_the_next_word_and_keeps_text_positions() {
 #[test]
 fn a_word_position_starts_at_that_word_of_the_text() {
     assert_probe(
-        &["synth", "en", "0x1001", "3", "2", "Alpha bravo, charlie delta. Echo foxtrot."],
+        &[
+            "synth",
+            "en",
+            "0x1001",
+            "3",
+            "2",
+            "Alpha bravo, charlie delta. Echo foxtrot.",
+        ],
         "ev 1 pos=14 len=7 sample=0 num=3\n\
          ev 1 pos=22 len=5 sample=7193 num=4\n\
          ev 5 pos=28 len=0 sample=22916 num=1\n\
@@ -281,7 +342,14 @@ fn a_word_position_starts_at_that_word_of_the_text() {
 #[test]
 fn a_word_position_counts_a_number_as_one_word_and_keeps_the_next_pause() {
     assert_probe(
-        &["synth", "en", "0x1001", "3", "2", "Numbers 123 and 4567 here."],
+        &[
+            "synth",
+            "en",
+            "0x1001",
+            "3",
+            "2",
+            "Numbers 123 and 4567 here.",
+        ],
         "ev 2 pos=13 len=0 sample=2424 num=1\n\
          ev 1 pos=13 len=3 sample=2424 num=1\n\
          ev 1 pos=17 len=4 sample=6942 num=2\n\
@@ -298,7 +366,14 @@ fn a_word_position_counts_a_number_as_one_word_and_keeps_the_next_pause() {
 #[test]
 fn a_sentence_position_starts_at_that_sentence_of_the_text() {
     assert_probe(
-        &["synth", "en", "0x1001", "2", "3", "One two. Three four. Five six. Seven."],
+        &[
+            "synth",
+            "en",
+            "0x1001",
+            "2",
+            "3",
+            "One two. Three four. Five six. Seven.",
+        ],
         "ev 2 pos=10 len=0 sample=0 num=2\n\
          ev 1 pos=10 len=5 sample=0 num=3\n\
          ev 1 pos=16 len=4 sample=4955 num=4\n\
@@ -345,7 +420,10 @@ fn private_data(name: &str) -> PathBuf {
 }
 
 fn compile(data: &Path, voice: &str, prefix: &str, dictionary: &str) -> String {
-    run_in(data, &["compile", voice, prefix, dictionary].map(OsStr::new))
+    run_in(
+        data,
+        &["compile", voice, prefix, dictionary].map(OsStr::new),
+    )
 }
 
 #[test]
@@ -355,9 +433,16 @@ fn a_voice_file_gender_line_sets_the_reported_gender() {
         return;
     }
     let data = private_data("findings_gender_line");
-    std::fs::write(data.join("voices/zz_female"), "language en\ngender female\n").expect("voice file");
+    std::fs::write(
+        data.join("voices/zz_female"),
+        "language en\ngender female\n",
+    )
+    .expect("voice file");
     let args = ["gender", "en+m3", "zz_female", "gmw/en", "nosuchvoice"].map(OsStr::new);
-    assert_eq!(run_in(&data, &args), "gender=0\ngender=1\ngender=2\ngender=2\ngender=2\n");
+    assert_eq!(
+        run_in(&data, &args),
+        "gender=0\ngender=1\ngender=2\ngender=2\ngender=2\n"
+    );
 }
 
 #[test]
@@ -404,5 +489,8 @@ fn compiling_reads_txt_sources_under_the_given_name() {
     assert_eq!(compile(&data, "en", &prefix, "zz"), "status=0\n");
     assert_eq!(compile(&data, "en", &prefix, "yy"), "status=0\n");
     let read = |name: &str| std::fs::read(data.join(name)).expect("dictionary");
-    assert!(read("zz_dict") == read("yy_dict"), "zz_rules.txt was not read");
+    assert!(
+        read("zz_dict") == read("yy_dict"),
+        "zz_rules.txt was not read"
+    );
 }

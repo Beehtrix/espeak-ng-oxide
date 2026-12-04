@@ -34,7 +34,11 @@ pub struct Callbacks {
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
-static CALLBACKS: Mutex<Callbacks> = Mutex::new(Callbacks { synth: None, uri: None, phoneme: None });
+static CALLBACKS: Mutex<Callbacks> = Mutex::new(Callbacks {
+    synth: None,
+    uri: None,
+    phoneme: None,
+});
 static PENDING_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 pub static CANCEL: AtomicBool = AtomicBool::new(false);
 
@@ -44,7 +48,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl State {
     pub fn new(settings: Settings) -> Self {
-        let info_path = CString::new(settings.data_dir.to_string_lossy().replace('\0', "")).unwrap_or_default();
+        let info_path =
+            CString::new(settings.data_dir.to_string_lossy().replace('\0', "")).unwrap_or_default();
         State {
             info_path,
             settings,

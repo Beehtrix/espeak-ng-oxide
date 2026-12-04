@@ -51,7 +51,11 @@ fn set_from(dst: &mut [i32; 8], n: &[i32]) {
 fn apply_langopt(tr: &mut LangSynth, key: &str, rest: &str, tunes: &[Tune]) {
     let n = ints(rest, 8);
     match key {
-        "stressAdd" => tr.stress_lengths.iter_mut().zip(&n).for_each(|(s, a)| *s += a),
+        "stressAdd" => tr
+            .stress_lengths
+            .iter_mut()
+            .zip(&n)
+            .for_each(|(s, a)| *s += a),
         "stressAmp" => set_from(&mut tr.stress_amps, &n),
         "stressLength" => set_from(&mut tr.stress_lengths, &n),
         "intonation" => {
@@ -112,7 +116,12 @@ fn read8_after_count(dst: &mut [i32; 9], rest: &str) {
 
 fn apply_breath(v: &mut WVoice, rest: &str) {
     read8_after_count(&mut v.breath, rest);
-    v.breath.iter_mut().take(8).skip(1).step_by(2).for_each(|b| *b = -*b);
+    v.breath
+        .iter_mut()
+        .take(8)
+        .skip(1)
+        .step_by(2)
+        .for_each(|b| *b = -*b);
 }
 
 /// The voice-quality keywords of `LoadVoice`'s `keyword_tab`.
@@ -143,7 +152,9 @@ fn apply_quality(v: &mut WVoice, key: &str, rest: &str) {
 /// `ReadTonePoints`: up to ten numbers, the rest `-1`.
 fn tone_points(n: &[i32]) -> [i32; 12] {
     let mut pts = [-1; 12];
-    pts.iter_mut().zip(n.iter().take(10)).for_each(|(p, &x)| *p = x);
+    pts.iter_mut()
+        .zip(n.iter().take(10))
+        .for_each(|(p, &x)| *p = x);
     pts
 }
 
@@ -154,7 +165,10 @@ fn split_key(line: &str) -> (&str, &str) {
 /// Replays one file.  A base file's first `language` line selects the
 /// translator; a variant (`tone_only`) keeps the one it is given.
 fn replay(text: &str, v: &mut WVoice, tr: &mut Option<LangSynth>, tunes: &[Tune], tone_only: bool) {
-    for line in text.lines().map(|l| l.split("//").next().unwrap_or("").trim()) {
+    for line in text
+        .lines()
+        .map(|l| l.split("//").next().unwrap_or("").trim())
+    {
         let (key, rest) = split_key(line);
         if key == "language" && !tone_only && tr.is_none() {
             *tr = language_of(rest).map(LangSynth::for_lang);
@@ -168,7 +182,8 @@ fn replay(text: &str, v: &mut WVoice, tr: &mut Option<LangSynth>, tunes: &[Tune]
 
 /// Loads `files[0]` as the voice and the rest as its variants.
 pub fn load(files: &[String], tunes: &[Tune]) -> Option<Loaded> {
-    let (base, variants) = files.split_first()?;    let mut voice = WVoice::default();
+    let (base, variants) = files.split_first()?;
+    let mut voice = WVoice::default();
     let mut tr = None;
     replay(base, &mut voice, &mut tr, tunes, false);
     let mut tr = Some(tr.unwrap_or_else(|| LangSynth::for_lang("en")));

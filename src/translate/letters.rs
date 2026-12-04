@@ -8,13 +8,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use super::{
+    apply_list_editing_instructions, double_lengthened_consonants,
+    resolve_virtual_phonemes_in_codes,
+};
+use super::{
     decompose_hangul, derived_letter, letter_name, lowercase_for_lang, parse_inline_phonemes,
     primary_bcp47_subtag, raw_list_entry, resolve_dict_stem, select_phoneme_table,
     word_to_phonemes_inner, CodeMarker, LangOptions, PhonemeCode, PosExpect, Translator,
-};
-use super::{
-    apply_list_editing_instructions, double_lengthened_consonants,
-    resolve_virtual_phonemes_in_codes,
 };
 use crate::dictionary::stress::{set_word_stress, StressOpts};
 use crate::dictionary::Dictionary;
@@ -180,7 +180,12 @@ impl LangCtx {
         let mut phdata = PhonemeData::load(data_dir).ok()?;
         select_phoneme_table(&mut phdata, data_dir, lang).ok()?;
         let stress_opts = StressOpts::for_lang(lang);
-        Some(Self { dict, phdata, stress_opts, options })
+        Some(Self {
+            dict,
+            phdata,
+            stress_opts,
+            options,
+        })
     }
 
     pub(super) fn ctx(&self) -> Ctx<'_> {
@@ -201,7 +206,10 @@ pub(crate) struct AltLangs {
 
 impl AltLangs {
     pub(crate) fn new(data_dir: &Path) -> Self {
-        Self { data_dir: data_dir.to_path_buf(), cache: RefCell::new(HashMap::new()) }
+        Self {
+            data_dir: data_dir.to_path_buf(),
+            cache: RefCell::new(HashMap::new()),
+        }
     }
 
     pub(super) fn get(&self, lang: &str) -> Option<Rc<LangCtx>> {
@@ -241,7 +249,10 @@ impl Ctx<'_> {
 
     /// `langopts.accents & 2`: say "capital" after the letter name.
     fn capital_after_letter(&self) -> bool {
-        matches!(primary_bcp47_subtag(self.lang()), "fr" | "ga" | "gd" | "id" | "ms" | "it" | "pt" | "sq")
+        matches!(
+            primary_bcp47_subtag(self.lang()),
+            "fr" | "ga" | "gd" | "id" | "ms" | "it" | "pt" | "sq"
+        )
     }
 }
 
@@ -249,7 +260,11 @@ impl Ctx<'_> {
 /// it by `accents & 2`.
 pub(super) fn with_capital(tr: Ctx, announce: bool, name: &[u8]) -> Vec<u8> {
     let capital = if announce { tr.capital() } else { Vec::new() };
-    let parts = if tr.capital_after_letter() { [name, &capital] } else { [&capital, name] };
+    let parts = if tr.capital_after_letter() {
+        [name, &capital]
+    } else {
+        [&capital, name]
+    };
     parts.concat()
 }
 
@@ -261,11 +276,21 @@ pub(crate) struct StreamTail {
 }
 
 fn code(b: u8) -> PhonemeCode {
-    PhonemeCode { code: b, is_boundary: false, clause_char: None, marker: None, voice_table: false, source: None }
+    PhonemeCode {
+        code: b,
+        is_boundary: false,
+        clause_char: None,
+        marker: None,
+        voice_table: false,
+        source: None,
+    }
 }
 
 fn marker(table: &str) -> PhonemeCode {
-    PhonemeCode { marker: Some(CodeMarker::LangSwitch(table.to_string())), ..Default::default() }
+    PhonemeCode {
+        marker: Some(CodeMarker::LangSwitch(table.to_string())),
+        ..Default::default()
+    }
 }
 
 fn opens_with_switch(items: &[Item]) -> bool {
@@ -273,7 +298,12 @@ fn opens_with_switch(items: &[Item]) -> bool {
         items,
         [Item::Switch(_), ..]
             | [Item::Ph(PHON_PAUSE), Item::Switch(_), ..]
-            | [Item::Ph(PHON_PAUSE), Item::Ph(PHON_END_WORD), Item::Switch(_), ..]
+            | [
+                Item::Ph(PHON_PAUSE),
+                Item::Ph(PHON_END_WORD),
+                Item::Switch(_),
+                ..
+            ]
     )
 }
 
@@ -285,17 +315,15 @@ fn word_gap(c: &PhonemeCode) -> bool {
 /// A switch back to the voice that closed another word's region just before.
 fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<StreamTail> {
     let at = codes.iter().rposition(|c| !word_gap(c))?;
-    let is_voice = |c: &PhonemeCode| matches!(&c.marker, Some(CodeMarker::LangSwitch(t)) if t == voice);
+    let is_voice =
+        |c: &PhonemeCode| matches!(&c.marker, Some(CodeMarker::LangSwitch(t)) if t == voice);
     if !is_voice(&codes[at]) {
         return None;
     }
-    let before = codes[..at]
-        .iter()
-        .rev()
-        .find_map(|c| match &c.marker {
-            Some(CodeMarker::LangSwitch(t)) => Some(t.clone()),
-            _ => None,
-        })?;
+    let before = codes[..at].iter().rev().find_map(|c| match &c.marker {
+        Some(CodeMarker::LangSwitch(t)) => Some(t.clone()),
+        _ => None,
+    })?;
     Some(StreamTail { at, before })
 }
 
@@ -328,7 +356,10 @@ pub(super) fn push_stream(
                     continue;
                 }
                 if ix + 1 == items.len() {
-                    *tail = Some(StreamTail { at: codes.len(), before: current.clone() });
+                    *tail = Some(StreamTail {
+                        at: codes.len(),
+                        before: current.clone(),
+                    });
                 }
                 codes.push(marker(table));
                 current = table.clone();
@@ -354,8 +385,8 @@ pub(super) struct LetterEnv<'a> {
 
 fn non_ascii_digit(letter: char) -> Option<char> {
     const STARTS: [u32; 16] = [
-        0x660, 0x6f0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xe50,
-        0xed0, 0xf20, 0x1040, 0x1090,
+        0x660, 0x6f0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66, 0xe50, 0xed0,
+        0xf20, 0x1040, 0x1090,
     ];
     let c = letter as u32;
     STARTS
@@ -372,13 +403,21 @@ fn switched(lang: &str, mut inner: Vec<Item>, back: &str) -> Vec<Item> {
 }
 
 fn bytes_as_items(bytes: &[u8]) -> Vec<Item> {
-    bytes.iter().filter(|&&b| b != 0).map(|&b| Item::Ph(b)).collect()
+    bytes
+        .iter()
+        .filter(|&&b| b != 0)
+        .map(|&b| Item::Ph(b))
+        .collect()
 }
 
 /// A name from a table other than the voice's, run through that table's
 /// phoneme programs the way `MakePhonemeList` runs them over the whole list.
 fn in_own_table(ctx: Ctx, bytes: &[u8]) -> Vec<Item> {
-    let mut codes: Vec<PhonemeCode> = bytes.iter().filter(|&&b| b != 0).map(|&b| code(b)).collect();
+    let mut codes: Vec<PhonemeCode> = bytes
+        .iter()
+        .filter(|&&b| b != 0)
+        .map(|&b| code(b))
+        .collect();
     let mut from_dict = vec![true; codes.len()];
     double_lengthened_consonants(&mut codes, &mut from_dict, ctx.phdata);
     resolve_virtual_phonemes_in_codes(&mut codes, ctx.phdata, &from_dict, ctx.stress.reduce);
@@ -437,18 +476,27 @@ fn alphabet_name(env: &LetterEnv, alphabet: Option<&Alphabet>) -> Vec<Item> {
         None => env
             .alts
             .get("en")
-            .and_then(|en| en.ctx().entry(a.name).map(|name| in_own_table(en.ctx(), &name)))
+            .and_then(|en| {
+                en.ctx()
+                    .entry(a.name)
+                    .map(|name| in_own_table(en.ctx(), &name))
+            })
             .map(|name| switched("en", name, voice_lang))
             .unwrap_or_default(),
     }
 }
 
 fn hangul_name(alt: &LangCtx, letter: char) -> Vec<u8> {
-    let Some(jamo) = decompose_hangul(&letter.to_string()) else { return Vec::new() };
+    let Some(jamo) = decompose_hangul(&letter.to_string()) else {
+        return Vec::new();
+    };
     let c = alt.ctx();
-    let expect = PosExpect { defer_stress: true, ..PosExpect::default() };
-    let mut ph = word_to_phonemes_inner(&jamo, c.dict, c.phdata, c.stress, c.options, 0, expect)
-        .phonemes;
+    let expect = PosExpect {
+        defer_stress: true,
+        ..PosExpect::default()
+    };
+    let mut ph =
+        word_to_phonemes_inner(&jamo, c.dict, c.phdata, c.stress, c.options, 0, expect).phonemes;
     set_word_stress(&mut ph, c.phdata, c.stress, Some(0), -1, 0);
     ph.retain(|&b| b != 0);
     ph
@@ -466,7 +514,9 @@ fn foreign_name(env: &LetterEnv, alphabet: Option<&Alphabet>, letter: char) -> V
     if own && language != "ko" {
         return Vec::new();
     }
-    let Some(alt_ctx) = env.alts.get(language) else { return Vec::new() };
+    let Some(alt_ctx) = env.alts.get(language) else {
+        return Vec::new();
+    };
     let is_syllable = (0xac00..=0xd7af).contains(&(letter as u32));
     let mut name = if is_syllable {
         hangul_name(&alt_ctx, letter)
@@ -475,20 +525,29 @@ fn foreign_name(env: &LetterEnv, alphabet: Option<&Alphabet>, letter: char) -> V
     };
     let mut lang = language.to_string();
     if name.first() == Some(&PHON_SWITCH) {
-        let next = String::from_utf8_lossy(&name[1..]).trim_end_matches('\0').to_string();
-        let Some(again) = env.alts.get(&next) else { return Vec::new() };
+        let next = String::from_utf8_lossy(&name[1..])
+            .trim_end_matches('\0')
+            .to_string();
+        let Some(again) = env.alts.get(&next) else {
+            return Vec::new();
+        };
         name = again.ctx().name_of(letter);
         lang = next;
     }
     if name.is_empty() {
         return Vec::new();
     }
-    let Some(owner) = env.alts.get(&lang) else { return Vec::new() };
+    let Some(owner) = env.alts.get(&lang) else {
+        return Vec::new();
+    };
     switched(&lang, in_own_table(owner.ctx(), &name), env.tr.lang())
 }
 
 fn braille_dots(letter: char) -> String {
-    (0..8).filter(|ix| letter as u32 & (1 << ix) != 0).map(|ix| char::from(b'1' + ix as u8)).collect()
+    (0..8)
+        .filter(|ix| letter as u32 & (1 << ix) != 0)
+        .map(|ix| char::from(b'1' + ix as u8))
+        .collect()
 }
 
 /// "letter", then the digits of the code point: what C says for a character it cannot name.
@@ -500,7 +559,11 @@ fn unnamed(env: &LetterEnv, alphabet: Option<&Alphabet>, letter: char) -> Vec<It
         out = Some(letter)
             .filter(|c| c.is_alphabetic())
             .and_then(|_| voice.entry("_?A"))
-            .or_else(|| (!letter.is_whitespace()).then(|| voice.entry("_??")).flatten())
+            .or_else(|| {
+                (!letter.is_whitespace())
+                    .then(|| voice.entry("_??"))
+                    .flatten()
+            })
             .unwrap_or_else(|| parse_inline_phonemes("l'et@", voice.phdata));
     }
     if alphabet.is_some_and(|a| a.not_code) {
@@ -573,7 +636,11 @@ pub(super) fn spell_in_switched_with(
     announce: bool,
 ) -> Option<Vec<Item>> {
     let (tr, items) = spell_in_target(voice, alts, target, letter, announce)?;
-    Some(if items.is_empty() { items } else { wrap_switched(items, &tr.options.lang, voice) })
+    Some(if items.is_empty() {
+        items
+    } else {
+        wrap_switched(items, &tr.options.lang, voice)
+    })
 }
 
 /// A letter spoken by the language its script names (`target`, or the one that hands it on),
@@ -588,7 +655,11 @@ pub(super) fn spell_in_target(
     let mut target = target.to_string();
     for attempt in 0..2 {
         let tr = alts.get(&target)?;
-        let env = LetterEnv { voice, tr: tr.ctx(), alts };
+        let env = LetterEnv {
+            voice,
+            tr: tr.ctx(),
+            alts,
+        };
         match translate_letter_with(&env, letter, announce) {
             LetterOut::Items(items) => {
                 let items = run_programs(items, tr.ctx(), alts);
@@ -602,12 +673,23 @@ pub(super) fn spell_in_target(
 }
 
 pub(super) fn switch_language(phonemes: &[u8]) -> String {
-    let name: Vec<u8> = phonemes[1..].iter().copied().take_while(|b| b.is_ascii_alphanumeric() || *b == b'-').collect();
-    if name.is_empty() { "en".to_string() } else { String::from_utf8_lossy(&name).into_owned() }
+    let name: Vec<u8> = phonemes[1..]
+        .iter()
+        .copied()
+        .take_while(|b| b.is_ascii_alphanumeric() || *b == b'-')
+        .collect();
+    if name.is_empty() {
+        "en".to_string()
+    } else {
+        String::from_utf8_lossy(&name).into_owned()
+    }
 }
 
 fn wrap_switched(mut items: Vec<Item>, target: &str, voice: Ctx) -> Vec<Item> {
-    let opens = matches!(items.as_slice(), [Item::Ph(PHON_PAUSE), Item::Switch(_), ..]);
+    let opens = matches!(
+        items.as_slice(),
+        [Item::Ph(PHON_PAUSE), Item::Switch(_), ..]
+    );
     if !opens {
         items.insert(0, Item::Switch(target.to_string()));
     }
@@ -624,7 +706,9 @@ pub(super) fn translate_letter(env: &LetterEnv, letter: char) -> LetterOut {
 /// (`TranslateLetter` control bit 1).
 pub(super) fn translate_letter_with(env: &LetterEnv, letter: char, announce: bool) -> LetterOut {
     let capitals = announce && letter.is_uppercase();
-    let lower = lowercase_for_lang(&letter.to_string(), env.tr.lang()).chars().next();
+    let lower = lowercase_for_lang(&letter.to_string(), env.tr.lang())
+        .chars()
+        .next();
     let (letter, mut name) = named_by_tr(env, lower.unwrap_or(letter));
     if name.first() == Some(&PHON_SWITCH) {
         return LetterOut::HandOver(name);
@@ -643,7 +727,11 @@ pub(super) fn translate_letter_with(env: &LetterEnv, letter: char, announce: boo
     if spoken.is_empty() {
         spoken = unnamed(env, alphabet, letter);
     }
-    let capital = bytes_as_items(&if capitals { env.tr.capital() } else { Vec::new() });
+    let capital = bytes_as_items(&if capitals {
+        env.tr.capital()
+    } else {
+        Vec::new()
+    });
     if env.tr.capital_after_letter() {
         items.append(&mut spoken);
         items.extend(capital);

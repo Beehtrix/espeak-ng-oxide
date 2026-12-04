@@ -9,8 +9,8 @@ use std::ffi::{c_int, c_uint, c_void, CString};
 use std::sync::Mutex;
 
 use crate::api::{
-    espeak_Initialize, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName, espeak_Synth,
-    espeak_Terminate,
+    espeak_Initialize, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName,
+    espeak_Synth, espeak_Terminate,
 };
 use crate::state::fault;
 use crate::types::{EspeakEvent, AUDIO_OUTPUT_SYNCHRONOUS, CHARS_UTF8, EE_INTERNAL_ERROR, EE_OK};
@@ -24,14 +24,19 @@ const TEXT: &[u8] = b"Hello world. How are you today? Fine, thanks.\0";
 unsafe extern "C" fn collect(wav: *mut i16, count: c_int, _events: *mut EspeakEvent) -> c_int {
     if !wav.is_null() {
         let chunk = std::slice::from_raw_parts(wav, usize::try_from(count).unwrap_or(0));
-        SAMPLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend_from_slice(chunk);
+        SAMPLES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend_from_slice(chunk);
     }
     0
 }
 
 fn data_parent() -> Option<CString> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    root.join("espeak-ng-data/en_dict").exists().then(|| CString::new(root.to_string_lossy().as_bytes()).unwrap())
+    root.join("espeak-ng-data/en_dict")
+        .exists()
+        .then(|| CString::new(root.to_string_lossy().as_bytes()).unwrap())
 }
 
 fn initialize(parent: &CString) -> c_int {
@@ -45,12 +50,27 @@ fn initialize(parent: &CString) -> c_int {
 
 /// The status of one `espeak_Synth` of `TEXT` and the samples it delivered.
 fn synth() -> (c_int, Vec<i16>) {
-    SAMPLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    SAMPLES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
     let mut uid: c_uint = 0;
     let status = unsafe {
-        espeak_Synth(TEXT.as_ptr().cast::<c_void>(), TEXT.len(), 0, 1, 0, CHARS_UTF8, &mut uid, std::ptr::null_mut())
+        espeak_Synth(
+            TEXT.as_ptr().cast::<c_void>(),
+            TEXT.len(),
+            0,
+            1,
+            0,
+            CHARS_UTF8,
+            &mut uid,
+            std::ptr::null_mut(),
+        )
     };
-    let samples = SAMPLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+    let samples = SAMPLES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     (status, samples)
 }
 
@@ -66,7 +86,9 @@ fn a_panic_at_any_fault_point_of_synth_leaves_the_library_usable() {
         eprintln!("[SKIP] no espeak-ng-data");
         return;
     };
-    let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     assert!(initialize(&parent) > 0);
     let (status, baseline) = synth();
     assert_eq!(status, EE_OK);
@@ -87,14 +109,27 @@ fn a_panic_at_any_fault_point_of_synth_leaves_the_library_usable() {
         let (status, partial) = synth();
         fault::disarm();
         delivered_before_panic.push(partial.len());
-        assert_eq!(status, EE_INTERNAL_ERROR, "panic at fault point {n} of {accesses} became an error code");
+        assert_eq!(
+            status, EE_INTERNAL_ERROR,
+            "panic at fault point {n} of {accesses} became an error code"
+        );
         let (again_status, again) = synth();
         assert_eq!(again_status, EE_OK, "synth after a panic at access {n}");
-        assert!(same_length(&again, &baseline), "{} samples after a panic at access {n}, baseline {}", again.len(), baseline.len());
+        assert!(
+            same_length(&again, &baseline),
+            "{} samples after a panic at access {n}, baseline {}",
+            again.len(),
+            baseline.len()
+        );
     }
-    assert!(accesses > 4, "the sweep reaches the delivery loop: {accesses} fault points");
     assert!(
-        delivered_before_panic.iter().any(|&n| n > 0 && n < baseline.len()),
+        accesses > 4,
+        "the sweep reaches the delivery loop: {accesses} fault points"
+    );
+    assert!(
+        delivered_before_panic
+            .iter()
+            .any(|&n| n > 0 && n < baseline.len()),
         "some panic came mid-delivery: {delivered_before_panic:?}"
     );
     espeak_Terminate();
@@ -106,7 +141,9 @@ fn a_panic_during_initialize_and_setup_calls_returns_the_error_default() {
         eprintln!("[SKIP] no espeak-ng-data");
         return;
     };
-    let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     assert!(initialize(&parent) > 0);
     let (_, baseline) = synth();
 
@@ -124,6 +161,11 @@ fn a_panic_during_initialize_and_setup_calls_returns_the_error_default() {
     assert_eq!(espeak_SetParameter(1, 175, 0), EE_OK);
     let (status, again) = synth();
     assert_eq!(status, EE_OK);
-    assert!(same_length(&again, &baseline), "{} samples after the panics, baseline {}", again.len(), baseline.len());
+    assert!(
+        same_length(&again, &baseline),
+        "{} samples after the panics, baseline {}",
+        again.len(),
+        baseline.len()
+    );
     espeak_Terminate();
 }

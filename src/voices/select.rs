@@ -32,19 +32,35 @@ pub struct Selection {
 }
 
 fn entry_gender(v: &VoiceEntry) -> i32 {
-    if v.gender == 'F' { GENDER_FEMALE } else { GENDER_MALE }
+    if v.gender == 'F' {
+        GENDER_FEMALE
+    } else {
+        GENDER_MALE
+    }
 }
 
 fn entry_name(v: &VoiceEntry) -> &str {
-    if v.name.is_empty() { &v.file } else { &v.name }
+    if v.name.is_empty() {
+        &v.file
+    } else {
+        &v.name
+    }
 }
 
 /// `espeak_ListVoices`' order: primary language, priority, name.
 pub fn sorted_voices(list: &[VoiceEntry]) -> Vec<&VoiceEntry> {
     let mut out: Vec<&VoiceEntry> = list.iter().filter(|v| !v.languages.is_empty()).collect();
     out.sort_by(|a, b| {
-        (a.languages[0].0.as_bytes(), a.languages[0].1, entry_name(a).as_bytes())
-            .cmp(&(b.languages[0].0.as_bytes(), b.languages[0].1, entry_name(b).as_bytes()))
+        (
+            a.languages[0].0.as_bytes(),
+            a.languages[0].1,
+            entry_name(a).as_bytes(),
+        )
+            .cmp(&(
+                b.languages[0].0.as_bytes(),
+                b.languages[0].1,
+                entry_name(b).as_bytes(),
+            ))
     });
     out
 }
@@ -118,7 +134,12 @@ fn score_voice(req: &VoiceRequest, language: &[u8], n_parts: i32, v: &VoiceEntry
     let mut score = if n_parts == 0 { 100 } else { 0 };
     if n_parts != 0 {
         for (code, priority) in &v.languages {
-            score = score.max(language_score(language, n_parts, code, i32::from(*priority)));
+            score = score.max(language_score(
+                language,
+                n_parts,
+                code,
+                i32::from(*priority),
+            ));
         }
     }
     if score == 0 {
@@ -140,7 +161,11 @@ fn score_voice(req: &VoiceRequest, language: &[u8], n_parts: i32, v: &VoiceEntry
 
 fn language_parts(language: &str) -> (Vec<u8>, i32) {
     let bytes = language.to_ascii_lowercase().into_bytes();
-    let parts = if bytes.is_empty() { 0 } else { 1 + bytes.iter().filter(|&&b| b == b'-').count() as i32 };
+    let parts = if bytes.is_empty() {
+        0
+    } else {
+        1 + bytes.iter().filter(|&&b| b == b'-').count() as i32
+    };
     (bytes, parts)
 }
 
@@ -154,14 +179,19 @@ fn scored<'a>(list: &[&'a VoiceEntry], req: &VoiceRequest, language: &str) -> Ve
     let mut hits: Vec<(i32, &VoiceEntry)> = candidates
         .filter_map(|v| Some((score_voice(req, &bytes, parts, v), *v)).filter(|(s, _)| *s > 0))
         .collect();
-    hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| entry_name(a.1).as_bytes().cmp(entry_name(b.1).as_bytes())));
+    hits.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| entry_name(a.1).as_bytes().cmp(entry_name(b.1).as_bytes()))
+    });
     hits.into_iter().map(|(_, v)| v).collect()
 }
 
 /// `ExtractVoiceVariantName` for a request with no variant number: the `+variant` suffix as a
 /// `!v/` file name, a number mapped to `m<n>` or `f<n-10>`.
 fn split_variant(name: &str) -> (&str, String) {
-    let Some((base, suffix)) = name.split_once('+') else { return (name, String::new()) };
+    let Some((base, suffix)) = name.split_once('+') else {
+        return (name, String::new());
+    };
     let digits: String = suffix.chars().take_while(char::is_ascii_digit).collect();
     if suffix.starts_with(|c: char| c.is_ascii_digit()) {
         return (base, variant_file(digits.parse().unwrap_or(0)));
@@ -196,7 +226,8 @@ fn with_variants<'a>(voices: &[&'a VoiceEntry], gender: i32, aged: bool) -> Vec<
     let mut out: Vec<Candidate> = Vec::new();
     let mut n_variants = 0;
     for v in voices {
-        let skip = (gender != GENDER_UNKNOWN && entry_gender(v) != gender) || (out.is_empty() && aged && i32::from(v.age) < AGE_OLD);
+        let skip = (gender != GENDER_UNKNOWN && entry_gender(v) != gender)
+            || (out.is_empty() && aged && i32::from(v.age) < AGE_OLD);
         if !skip {
             out.push((v, 0));
         }
@@ -236,14 +267,25 @@ pub fn select_voice(list: &[VoiceEntry], req: &VoiceRequest) -> Option<Selection
         spec_name = Some(name);
         let (base, variant_name) = split_variant(name);
         if let Some(vp) = voice_by_name(&sorted, base) {
-            language = vp.languages.first().map(|l| l.0.clone()).unwrap_or_default();
+            language = vp
+                .languages
+                .first()
+                .map(|l| l.0.clone())
+                .unwrap_or_default();
             if req.gender == GENDER_UNKNOWN && req.age == 0 && req.variant == 0 {
-                let id = if variant_name.is_empty() { vp.file.clone() } else { format!("{}+{variant_name}", vp.file) };
+                let id = if variant_name.is_empty() {
+                    vp.file.clone()
+                } else {
+                    format!("{}+{variant_name}", vp.file)
+                };
                 return Some(Selection { id, found: true });
             }
         }
     }
-    let spec = VoiceRequest { name: spec_name, ..*req };
+    let spec = VoiceRequest {
+        name: spec_name,
+        ..*req
+    };
     let mut voices = scored(&sorted, &spec, &language);
     let found = !voices.is_empty();
     if !found {
@@ -255,7 +297,8 @@ pub fn select_voice(list: &[VoiceEntry], req: &VoiceRequest) -> Option<Selection
         _ => GENDER_UNKNOWN,
     };
     let candidates = with_variants(&voices, gender, req.age >= AGE_OLD);
-    let (vp, variant) = *candidates.get(usize::try_from(req.variant).ok()? % candidates.len().max(1))?;
+    let (vp, variant) =
+        *candidates.get(usize::try_from(req.variant).ok()? % candidates.len().max(1))?;
     let id = match variant_file(variant) {
         v if v.is_empty() => vp.file.clone(),
         v => format!("{}+{v}", vp.file),
@@ -273,7 +316,10 @@ mod tests {
         std::fs::write(&path, "name wrap\nlanguage xx\ngender female\n").expect("write voice");
         let voice = super::super::load_voice_file(&path).expect("voice parses");
         let _ = std::fs::remove_file(&path);
-        let numbers: Vec<i32> = with_variants(&[&voice], GENDER_FEMALE, false).iter().map(|c| c.1).collect();
+        let numbers: Vec<i32> = with_variants(&[&voice], GENDER_FEMALE, false)
+            .iter()
+            .map(|c| c.1)
+            .collect();
         assert_eq!(&numbers[..5], &[0, 12, 13, 14, 11]);
     }
 }

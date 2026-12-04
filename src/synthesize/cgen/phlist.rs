@@ -2,8 +2,9 @@
 //! the stress handling `MakePhonemeList` does after translation.
 
 use crate::phoneme::{
-    PhonemeData, PhonemeTab, PHON_DEFAULTTONE, PHON_END_WORD, PHON_LENGTHEN, PHON_PAUSE, PHON_PAUSE_NOLINK, PHON_PAUSE_SHORT, PHON_SWITCH, PHON_SYLLABIC, PH_LIQUID,
-    PH_NASAL, PH_PAUSE, PH_PREVOICE, PH_STRESS, PH_VFRICATIVE, PH_VOWEL, PH_VSTOP,
+    PhonemeData, PhonemeTab, PHON_DEFAULTTONE, PHON_END_WORD, PHON_LENGTHEN, PHON_PAUSE,
+    PHON_PAUSE_NOLINK, PHON_PAUSE_SHORT, PHON_SWITCH, PHON_SYLLABIC, PH_LIQUID, PH_NASAL, PH_PAUSE,
+    PH_PREVOICE, PH_STRESS, PH_VFRICATIVE, PH_VOWEL, PH_VSTOP,
 };
 use crate::translate::readclause::Terminator;
 use crate::translate::{CodeMarker, EmbeddedCmd, PhonemeCode, SourceIx};
@@ -98,7 +99,10 @@ pub struct Clause {
 }
 
 fn tab(phdata: &PhonemeData, code: u8) -> PhonemeTab {
-    phdata.get(code).cloned().unwrap_or_else(|| phdata.get(PHON_PAUSE).cloned().unwrap_or_default())
+    phdata
+        .get(code)
+        .cloned()
+        .unwrap_or_else(|| phdata.get(PHON_PAUSE).cloned().unwrap_or_default())
 }
 
 /// One clause of the code stream, as `TranslateClause` hands it over.
@@ -136,9 +140,17 @@ impl ClauseCodes {
         let terminator = if clause_char == Some(crate::translate::ssml_driver::VOICE_CLAUSE_END) {
             Terminator::VOICE
         } else {
-            clause_char.and_then(|c| Terminator::from_codepoint(c as u32)).unwrap_or(Terminator::PERIOD)
+            clause_char
+                .and_then(|c| Terminator::from_codepoint(c as u32))
+                .unwrap_or(Terminator::PERIOD)
         };
-        ClauseCodes { codes, terminator, eof: false, voice_after: None, counters: None }
+        ClauseCodes {
+            codes,
+            terminator,
+            eof: false,
+            voice_after: None,
+            counters: None,
+        }
     }
 }
 
@@ -159,7 +171,9 @@ pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
     let mut cur: Vec<PhonemeCode> = Vec::new();
     for c in codes {
         if c.code == 0 && c.is_boundary && c.marker.is_none() {
-            let abbreviated = cur.iter().any(|k| matches!(k.marker, Some(CodeMarker::AbbreviationDot)));
+            let abbreviated = cur
+                .iter()
+                .any(|k| matches!(k.marker, Some(CodeMarker::AbbreviationDot)));
             let mut clause = ClauseCodes::plain(std::mem::take(&mut cur), c.clause_char);
             if abbreviated {
                 clause.terminator = clause.terminator.after_abbreviation();
@@ -195,14 +209,24 @@ pub fn build_list(
     for (idx, c) in codes.iter().enumerate() {
         builder.add_code(idx, c);
     }
-    let ListBuilder { mut list, pending, gaps, bare, .. } = builder;
+    let ListBuilder {
+        mut list,
+        pending,
+        gaps,
+        bare,
+        ..
+    } = builder;
     finish_list(&mut list, phdata, post_pause);
     attach_trailing_embedded(&mut list, pending);
-    gaps.into_iter().for_each(|(i, length)| list[i].length = length);
+    gaps.into_iter()
+        .for_each(|(i, length)| list[i].length = length);
     set_word_stress(&mut list);
     bare.iter().for_each(|&i| list[i].wordstress = 0);
     diminish_unstressed(&mut list, stress_flags);
-    Clause { list, clause_char: None }
+    Clause {
+        list,
+        clause_char: None,
+    }
 }
 
 struct ListBuilder<'a> {
@@ -240,7 +264,13 @@ impl<'a> ListBuilder<'a> {
             table: phdata,
             list: vec![Ph::new(tab(phdata, PHON_PAUSE_SHORT), 0, 0)],
             stress: None,
-            newword: PHLIST_START_OF_WORD | PHLIST_START_OF_CLAUSE | if start_sentence { PHLIST_START_OF_SENTENCE } else { 0 },
+            newword: PHLIST_START_OF_WORD
+                | PHLIST_START_OF_CLAUSE
+                | if start_sentence {
+                    PHLIST_START_OF_SENTENCE
+                } else {
+                    0
+                },
             pending: Vec::new(),
             promoted: None,
             prev_vowel: None,
@@ -302,10 +332,17 @@ impl<'a> ListBuilder<'a> {
     fn switch_language(&mut self, idx: usize, lang: &str) {
         let opening = self.switched.contains_key(lang);
         self.table = self.switched.get(lang).unwrap_or(self.phdata);
-        let mut switch = Ph::new(tab(self.phdata, PHON_SWITCH), 0, if opening { self.newword } else { 0 });
+        let mut switch = Ph::new(
+            tab(self.phdata, PHON_SWITCH),
+            0,
+            if opening { self.newword } else { 0 },
+        );
         switch.switch_name = Some(self.table.active_table_name().unwrap_or(lang).to_string());
         if opening {
-            let next = self.codes[idx + 1..].iter().find(|k| k.marker.is_none()).and_then(|k| k.source);
+            let next = self.codes[idx + 1..]
+                .iter()
+                .find(|k| k.marker.is_none())
+                .and_then(|k| k.source);
             switch.source = self.word_source.take().or(next);
         }
         self.list.push(switch);
@@ -371,16 +408,28 @@ impl<'a> ListBuilder<'a> {
     fn push_phoneme(&mut self, idx: usize, c: &PhonemeCode, t: &PhonemeTab) {
         let before = std::mem::replace(&mut self.insert, Insert::None);
         let (codes, table) = (self.codes, self.table);
-        let s = entry_stress(before, t.typ, &mut self.stress, || follows_vowel(&codes[idx + 1..], table));
-        let leading_pause =
-            matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK) && self.newword & PHLIST_START_OF_CLAUSE != 0 && self.word_source.is_none();
+        let s = entry_stress(before, t.typ, &mut self.stress, || {
+            follows_vowel(&codes[idx + 1..], table)
+        });
+        let leading_pause = matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK)
+            && self.newword & PHLIST_START_OF_CLAUSE != 0
+            && self.word_source.is_none();
         // C starts a word only where its `sourceix` is not 0; the sentence and clause starts
         // wait for the next word that has one.
-        let sourceless = !leading_pause && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
+        let sourceless =
+            !leading_pause && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
         if sourceless {
             self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
         }
-        let mut p = Ph::new(t.clone(), s, if leading_pause || sourceless { 0 } else { self.newword });
+        let mut p = Ph::new(
+            t.clone(),
+            s,
+            if leading_pause || sourceless {
+                0
+            } else {
+                self.newword
+            },
+        );
         if !leading_pause {
             p.source = self.word_source.take().filter(|_| !sourceless);
             p.split_word = std::mem::take(&mut self.split_word);
@@ -433,12 +482,21 @@ enum Insert {
 /// The inserted phoneme takes the neighbour's pending stress, and is
 /// unstressed when it is a vowel before a consonant; the neighbour is added
 /// again with no stress.
-fn entry_stress(insert: Insert, typ: u8, pending: &mut Option<u8>, next_is_vowel: impl Fn() -> bool) -> u8 {
+fn entry_stress(
+    insert: Insert,
+    typ: u8,
+    pending: &mut Option<u8>,
+    next_is_vowel: impl Fn() -> bool,
+) -> u8 {
     match insert {
         Insert::None if typ == PH_VOWEL => pending.take().unwrap_or(1),
         Insert::Marked if next_is_vowel() => {
             let s = pending.take().unwrap_or(1);
-            if typ == PH_VOWEL { s } else { 0 }
+            if typ == PH_VOWEL {
+                s
+            } else {
+                0
+            }
         }
         _ => 0,
     }
@@ -455,7 +513,13 @@ fn finish_list(list: &mut Vec<Ph>, phdata: &PhonemeData, post_pause: i32) {
     for p in list.iter_mut().skip(1) {
         p.length = p.ph.std_length as i32 * 2;
         let t = p.typ;
-        if t == PH_VOWEL || t == PH_LIQUID || t == PH_NASAL || t == PH_VSTOP || t == PH_VFRICATIVE || p.ph.phflags & PH_PREVOICE != 0 {
+        if t == PH_VOWEL
+            || t == PH_LIQUID
+            || t == PH_NASAL
+            || t == PH_VSTOP
+            || t == PH_VFRICATIVE
+            || p.ph.phflags & PH_PREVOICE != 0
+        {
             p.length = 128;
         }
     }
@@ -471,7 +535,9 @@ fn finish_list(list: &mut Vec<Ph>, phdata: &PhonemeData, post_pause: i32) {
 /// `TranslateClause`'s `phoneme_list[n_phoneme_list-2].synthflags = SFLAG_EMBEDDED`: commands
 /// after the last word run before the clause pause.
 fn attach_trailing_embedded(list: &mut [Ph], pending: Vec<EmbeddedCmd>) {
-    let Some(ix) = list.len().checked_sub(2).filter(|_| !pending.is_empty()) else { return };
+    let Some(ix) = list.len().checked_sub(2).filter(|_| !pending.is_empty()) else {
+        return;
+    };
     list[ix].synthflags = SFLAG_EMBEDDED;
     list[ix].embedded = pending;
 }
@@ -483,7 +549,11 @@ fn set_word_stress(list: &mut [Ph]) {
         while end < list.len() && list[end].newword == 0 && !list[end].split_word {
             end += 1;
         }
-        let top = list[start..end].iter().map(|p| p.stresslevel).max().unwrap_or(0);
+        let top = list[start..end]
+            .iter()
+            .map(|p| p.stresslevel)
+            .max()
+            .unwrap_or(0);
         list[start..end].iter_mut().for_each(|p| p.wordstress = top);
         start = end;
     }
@@ -509,7 +579,10 @@ fn diminish_unstressed(list: &mut [Ph], stress_flags: u32) {
             diminish_pair(list, i);
         } else if unstress_count > 1 && unstress_count & 1 == 0 {
             let next_word = !list[i].deleted_next
-                && list[i + 1..].iter().find(|n| !n.inserted).is_some_and(|n| n.newword != 0);
+                && list[i + 1..]
+                    .iter()
+                    .find(|n| !n.inserted)
+                    .is_some_and(|n| n.newword != 0);
             if stress_flags & S_NO_DIM != 0 || (word_stress > 3 && next_word) {
                 unstress_count = 1;
             } else {
@@ -547,18 +620,39 @@ mod tests {
     use crate::translate::readclause::Terminator;
 
     fn boundary(c: Option<char>) -> PhonemeCode {
-        PhonemeCode { is_boundary: true, clause_char: c, ..Default::default() }
+        PhonemeCode {
+            is_boundary: true,
+            clause_char: c,
+            ..Default::default()
+        }
     }
 
     fn word(code: u8) -> PhonemeCode {
-        PhonemeCode { code, ..Default::default() }
+        PhonemeCode {
+            code,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn clauses_carry_the_terminator_of_their_punctuation() {
-        let codes = [word(5), boundary(Some('?')), word(6), boundary(Some('，')), word(7), boundary(Some('\u{1}'))];
+        let codes = [
+            word(5),
+            boundary(Some('?')),
+            word(6),
+            boundary(Some('，')),
+            word(7),
+            boundary(Some('\u{1}')),
+        ];
         let got: Vec<Terminator> = split_clauses(&codes).iter().map(|c| c.terminator).collect();
-        assert_eq!(got, [Terminator::QUESTION, Terminator::from_codepoint(0xFF0C).unwrap(), Terminator::PERIOD]);
+        assert_eq!(
+            got,
+            [
+                Terminator::QUESTION,
+                Terminator::from_codepoint(0xFF0C).unwrap(),
+                Terminator::PERIOD
+            ]
+        );
     }
 
     #[test]
@@ -571,6 +665,13 @@ mod tests {
     #[test]
     fn a_trailing_clause_without_punctuation_ends_the_stream() {
         let clauses = split_clauses(&[word(5)]);
-        assert_eq!((clauses[0].terminator, clauses[0].eof, clauses[0].voice_after.clone()), (Terminator::PERIOD, true, None));
+        assert_eq!(
+            (
+                clauses[0].terminator,
+                clauses[0].eof,
+                clauses[0].voice_after.clone()
+            ),
+            (Terminator::PERIOD, true, None)
+        );
     }
 }

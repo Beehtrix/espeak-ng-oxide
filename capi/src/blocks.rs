@@ -17,7 +17,13 @@ pub struct Ev {
 impl Ev {
     /// The all-zero event that terminates a list and `MsgTerminated` itself.
     pub fn zero() -> Self {
-        Ev { kind: EventKind::MsgTerminated, position: 0, length: 0, sample: 0, audio_ms: 0 }
+        Ev {
+            kind: EventKind::MsgTerminated,
+            position: 0,
+            length: 0,
+            sample: 0,
+            audio_ms: 0,
+        }
     }
 }
 
@@ -52,7 +58,10 @@ fn split_chunk(chunk: &[i16], size: usize) -> Vec<Block> {
     }
     chunk
         .chunks(size)
-        .map(|c| Block { samples: c.to_vec(), events: Vec::new() })
+        .map(|c| Block {
+            samples: c.to_vec(),
+            events: Vec::new(),
+        })
         .collect()
 }
 
@@ -96,7 +105,9 @@ pub fn build(chunks: &[Vec<i16>], events: &[Ev], size: usize) -> Vec<Vec<Block>>
     let mut ends_seen = 0usize;
     for ev in events.iter().filter(|e| e.kind != EventKind::MsgTerminated) {
         let k = clause_of(open_clause(&ev.kind, ends_seen), ev.sample, &ends);
-        let Some(blocks) = parts.get_mut(k) else { continue };
+        let Some(blocks) = parts.get_mut(k) else {
+            continue;
+        };
         let last = blocks.len() - 1;
         let ix = ((ev.sample - starts[k]).max(0) as usize / size).min(last);
         blocks[ix].events.push(ev.clone());
@@ -110,7 +121,10 @@ mod tests {
     use super::*;
 
     fn build(chunks: &[Vec<i16>], events: &[Ev], size: usize) -> Vec<Block> {
-        super::build(chunks, events, size).into_iter().flatten().collect()
+        super::build(chunks, events, size)
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     #[test]
@@ -119,7 +133,13 @@ mod tests {
     }
 
     fn ev(kind: EventKind, position: i32, length: i32, sample: i32) -> Ev {
-        Ev { kind, position, length, sample, audio_ms: 0 }
+        Ev {
+            kind,
+            position,
+            length,
+            sample,
+            audio_ms: 0,
+        }
     }
 
     fn kinds(block: &Block) -> Vec<&EventKind> {
@@ -161,7 +181,10 @@ mod tests {
             ev(EventKind::Word(2), 37, 3, 2000),
         ];
         let blocks = build(&[vec![0; 2000], vec![], vec![0; 500]], &events, 1324);
-        assert_eq!(blocks.iter().map(|b| b.events.len()).collect::<Vec<_>>(), vec![0, 2, 1, 1]);
+        assert_eq!(
+            blocks.iter().map(|b| b.events.len()).collect::<Vec<_>>(),
+            vec![0, 2, 1, 1]
+        );
         assert_eq!(kinds(&blocks[2]), vec![&EventKind::End(0)]);
         assert_eq!(kinds(&blocks[3]), vec![&EventKind::Word(2)]);
     }
@@ -174,13 +197,20 @@ mod tests {
             ev(EventKind::Word(2), 7, 3, 1000),
         ];
         let blocks = build(&[vec![0; 1000], vec![0; 500]], &events, 1324);
-        assert_eq!(kinds(&blocks[0]), vec![&EventKind::End(1), &EventKind::SampleRate(16000)]);
+        assert_eq!(
+            kinds(&blocks[0]),
+            vec![&EventKind::End(1), &EventKind::SampleRate(16000)]
+        );
         assert_eq!(kinds(&blocks[1]), vec![&EventKind::Word(2)]);
     }
 
     #[test]
     fn msg_terminated_is_not_part_of_a_block() {
-        let blocks = build(&[vec![0; 10]], &[ev(EventKind::MsgTerminated, 0, 0, 0)], 1324);
+        let blocks = build(
+            &[vec![0; 10]],
+            &[ev(EventKind::MsgTerminated, 0, 0, 0)],
+            1324,
+        );
         assert!(blocks[0].events.is_empty());
     }
 

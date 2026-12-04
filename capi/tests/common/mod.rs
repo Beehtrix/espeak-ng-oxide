@@ -23,8 +23,7 @@ pub fn fixture_path(name: &str) -> PathBuf {
 }
 
 pub fn fixture(name: &str) -> String {
-    std::fs::read_to_string(fixture_path(name))
-        .unwrap_or_else(|e| panic!("fixture {name}: {e}"))
+    std::fs::read_to_string(fixture_path(name)).unwrap_or_else(|e| panic!("fixture {name}: {e}"))
 }
 
 fn tmp() -> PathBuf {
@@ -54,7 +53,10 @@ pub fn profile_dir() -> &'static PathBuf {
         if dir.file_name().is_some_and(|n| n == "release") {
             build.arg("--release");
         }
-        assert!(build.status().expect("run cargo build").success(), "cargo build failed");
+        assert!(
+            build.status().expect("run cargo build").success(),
+            "cargo build failed"
+        );
         dir
     })
 }

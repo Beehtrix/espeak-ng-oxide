@@ -11,8 +11,9 @@ use espeak_ng::engine::EventKind;
 use crate::blocks::{Block, Ev};
 use crate::state::CANCEL;
 use crate::types::{
-    CFile, EspeakEvent, EventId, PhonemeCallback, SynthCallback, EVENT_END, EVENT_LIST_TERMINATED, EVENT_MARK,
-    EVENT_MSG_TERMINATED, EVENT_PHONEME, EVENT_PLAY, EVENT_SAMPLERATE, EVENT_SENTENCE, EVENT_WORD,
+    CFile, EspeakEvent, EventId, PhonemeCallback, SynthCallback, EVENT_END, EVENT_LIST_TERMINATED,
+    EVENT_MARK, EVENT_MSG_TERMINATED, EVENT_PHONEME, EVENT_PLAY, EVENT_SAMPLERATE, EVENT_SENTENCE,
+    EVENT_WORD,
 };
 
 pub struct Target {
@@ -44,13 +45,18 @@ fn number(n: u32) -> EventId {
 /// C copies at most 8 bytes of a phoneme name and does not terminate a full one.
 fn phoneme_id(name: &str) -> EventId {
     let mut string = [0 as c_char; 8];
-    name.bytes().take(8).enumerate().for_each(|(i, b)| string[i] = b as c_char);
+    name.bytes()
+        .take(8)
+        .enumerate()
+        .for_each(|(i, b)| string[i] = b as c_char);
     EventId { string }
 }
 
 fn name_id(name: &str, names: &mut Vec<CString>) -> EventId {
     names.push(CString::new(name.replace('\0', "")).unwrap_or_default());
-    EventId { name: names.last().map_or(ptr::null(), |c| c.as_ptr()) }
+    EventId {
+        name: names.last().map_or(ptr::null(), |c| c.as_ptr()),
+    }
 }
 
 /// C events for one block; `names` keeps mark and play names alive for the call.
@@ -63,7 +69,9 @@ fn c_events(t: &Target, evs: &[Ev], names: &mut Vec<CString>) -> Vec<EspeakEvent
                 EventKind::Sentence(n) => event(t, EVENT_SENTENCE, ev, number(*n)),
                 EventKind::Word(n) => event(t, EVENT_WORD, ev, number(*n)),
                 EventKind::End(n) => event(t, EVENT_END, ev, number(*n)),
-                EventKind::Mark(_) if t.plain_text => event(t, EVENT_MARK, ev, EventId { name: ptr::null() }),
+                EventKind::Mark(_) if t.plain_text => {
+                    event(t, EVENT_MARK, ev, EventId { name: ptr::null() })
+                }
                 EventKind::Mark(name) => event(t, EVENT_MARK, ev, name_id(name, names)),
                 EventKind::Play(uri) => event(t, EVENT_PLAY, ev, name_id(uri, names)),
                 EventKind::Phoneme(name) => event(t, EVENT_PHONEME, ev, phoneme_id(name)),
@@ -129,7 +137,11 @@ fn stderr_stream() -> *mut CFile {
 
 fn print_line(trace: &Trace, line: &str) {
     if trace.print {
-        let stream = if trace.stream == 0 { stderr_stream() } else { trace.stream as *mut CFile };
+        let stream = if trace.stream == 0 {
+            stderr_stream()
+        } else {
+            trace.stream as *mut CFile
+        };
         let out = CString::new(format!("{line}\n").replace('\0', "")).unwrap_or_default();
         // SAFETY: `stream` is the caller's open `FILE*` (or stderr) and `out` is NUL-terminated.
         unsafe { fputs(out.as_ptr(), stream) };
@@ -137,7 +149,9 @@ fn print_line(trace: &Trace, line: &str) {
 }
 
 fn emit(trace: &Trace, line: &str) {
-    let Ok(text) = CString::new(line.replace('\0', "")) else { return };
+    let Ok(text) = CString::new(line.replace('\0', "")) else {
+        return;
+    };
     print_line(trace, line);
     if let Some(callback) = trace.callback {
         // SAFETY: the registered callback accepts a NUL-terminated string valid for the call.
@@ -148,7 +162,11 @@ fn emit(trace: &Trace, line: &str) {
 /// The trace lines due before clause `k` of `n`; the last clause also takes any surplus.
 fn lines_before(trace: &Trace, k: usize, n: usize) -> std::ops::Range<usize> {
     let from = k.min(trace.lines.len());
-    let to = if k + 1 == n { trace.lines.len() } else { (k + 1).min(trace.lines.len()) };
+    let to = if k + 1 == n {
+        trace.lines.len()
+    } else {
+        (k + 1).min(trace.lines.len())
+    };
     from..to
 }
 
@@ -190,11 +208,17 @@ pub fn deliver(
         let mut sent = 0;
         for block in blocks {
             if CANCEL.load(Ordering::SeqCst) {
-                return Flow::Stopped { clause: k, samples: sent };
+                return Flow::Stopped {
+                    clause: k,
+                    samples: sent,
+                };
             }
             sent += block.samples.len();
             if deliver_block(t, block) {
-                return Flow::Stopped { clause: k, samples: sent };
+                return Flow::Stopped {
+                    clause: k,
+                    samples: sent,
+                };
             }
         }
     }

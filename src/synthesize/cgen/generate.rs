@@ -4,19 +4,23 @@
 
 use std::collections::HashMap;
 
+use super::phlist::ClauseCounters;
 use super::phlist::{
-    Ph, PHLIST_START_OF_SENTENCE, PHLIST_START_OF_WORD, SFLAG_LENGTHEN, SFLAG_NEXT_PAUSE, SFLAG_SEQCONTINUE, SFLAG_SYLLABLE,
+    Ph, PHLIST_START_OF_SENTENCE, PHLIST_START_OF_WORD, SFLAG_LENGTHEN, SFLAG_NEXT_PAUSE,
+    SFLAG_SEQCONTINUE, SFLAG_SYLLABLE,
 };
 use super::speed::Speed;
 use super::voice::{LangSynth, WVoice};
-use super::phlist::ClauseCounters;
 use super::{Env, Marker, MarkerKind, Wcmd};
 use crate::phoneme::{
-    PhonemeData, PHON_END_WORD, PHON_LENGTHEN, PHON_SWITCH, PH_FRICATIVE, PH_LIQUID, PH_LONG, PH_NASAL, PH_NOPAUSE, PH_PAUSE,
-    PH_PREVOICE, PH_STOP, PH_TRILL, PH_VFRICATIVE, PH_VOWEL, PH_VSTOP,
+    PhonemeData, PHON_END_WORD, PHON_LENGTHEN, PHON_SWITCH, PH_FRICATIVE, PH_LIQUID, PH_LONG,
+    PH_NASAL, PH_NOPAUSE, PH_PAUSE, PH_PREVOICE, PH_STOP, PH_TRILL, PH_VFRICATIVE, PH_VOWEL,
+    PH_VSTOP,
 };
 use crate::synthesize::bytecode::{self, Neighbours};
-use crate::synthesize::phondata::{SpectFrame, SpectSeq, FRAME_T2_SIZE, FRAME_T_SIZE, FRFLAG_KLATT};
+use crate::synthesize::phondata::{
+    SpectFrame, SpectSeq, FRAME_T2_SIZE, FRAME_T_SIZE, FRFLAG_KLATT,
+};
 use crate::translate::phoneme_ipa::{declared_ipa_name, mnemonic_to_ipa_c};
 
 /// `espeakINITIALIZE_PHONEME_IPA` in `option_phoneme_events`.
@@ -39,7 +43,12 @@ fn stress_mark(stress: u8, ipa: bool) -> Option<char> {
 
 /// The mnemonic characters of a phoneme, up to the `/` that starts a variant indicator.
 fn mnemonic_ascii(mnemonic: u32) -> String {
-    mnemonic.to_le_bytes().iter().take_while(|&&b| b != 0 && b != b'/').map(|&b| char::from(b)).collect()
+    mnemonic
+        .to_le_bytes()
+        .iter()
+        .take_while(|&&b| b != 0 && b != b'/')
+        .map(|&b| char::from(b))
+        .collect()
 }
 
 const EMBED_I: usize = 7;
@@ -162,7 +171,13 @@ pub struct IconClip {
 }
 
 impl<'a> Generator<'a> {
-    pub fn new(phdata: &'a PhonemeData, voice: &'a WVoice, tr: &'a LangSynth, speed: Speed, embedded_s2: i32) -> Self {
+    pub fn new(
+        phdata: &'a PhonemeData,
+        voice: &'a WVoice,
+        tr: &'a LangSynth,
+        speed: Speed,
+        embedded_s2: i32,
+    ) -> Self {
         Generator {
             phdata,
             voice,
@@ -238,19 +253,36 @@ impl<'a> Generator<'a> {
     /// `DoMarker(espeakEVENT_SENTENCE)` and `DoMarker(espeakEVENT_WORD)` of `Generate`.
     fn word_markers(&mut self, p: &Ph) {
         let Some(k) = self.counters else {
-            let kinds = [(PHLIST_START_OF_SENTENCE, MarkerKind::Sentence), (PHLIST_START_OF_WORD, MarkerKind::Word)];
-            kinds.iter().filter(|(flag, _)| p.newword & flag != 0).for_each(|&(_, kind)| self.push(Wcmd::Marker(Marker::new(kind))));
+            let kinds = [
+                (PHLIST_START_OF_SENTENCE, MarkerKind::Sentence),
+                (PHLIST_START_OF_WORD, MarkerKind::Word),
+            ];
+            kinds
+                .iter()
+                .filter(|(flag, _)| p.newword & flag != 0)
+                .for_each(|&(_, kind)| self.push(Wcmd::Marker(Marker::new(kind))));
             return;
         };
         self.sentence_pending |= p.newword & PHLIST_START_OF_SENTENCE != 0;
-        let Some(src) = p.source.filter(|_| p.newword & PHLIST_START_OF_WORD != 0) else { return };
+        let Some(src) = p.source.filter(|_| p.newword & PHLIST_START_OF_WORD != 0) else {
+            return;
+        };
         let pos = src.ix + k.start_char;
         if std::mem::take(&mut self.sentence_pending) {
-            self.push(Wcmd::Marker(Marker { pos, value: k.sentences as i32, ..Marker::new(MarkerKind::Sentence) }));
+            self.push(Wcmd::Marker(Marker {
+                pos,
+                value: k.sentences as i32,
+                ..Marker::new(MarkerKind::Sentence)
+            }));
         }
         let value = (k.start_word + self.word_count) as i32;
         self.word_count += 1;
-        self.push(Wcmd::Marker(Marker { pos, len: src.len, value, ..Marker::new(MarkerKind::Word) }));
+        self.push(Wcmd::Marker(Marker {
+            pos,
+            len: src.len,
+            value,
+            ..Marker::new(MarkerKind::Word)
+        }));
     }
 
     pub fn embedded_s2_value(&self) -> i32 {
@@ -306,10 +338,19 @@ impl<'a> Generator<'a> {
 
     fn do_pitch(&mut self, env: Env, pitch1: i32, pitch2: i32) {
         self.end_pitch(false);
-        let (env, p1, p2) = if pitch1 == 255 { (Env::Builtin(PITCH_FALL), 55, 76) } else { (env, pitch1, pitch2) };
+        let (env, p1, p2) = if pitch1 == 255 {
+            (Env::Builtin(PITCH_FALL), 55, 76)
+        } else {
+            (env, pitch1, pitch2)
+        };
         self.last_pitch_cmd = Some(self.tail());
         self.pitch_length = 0;
-        self.push(Wcmd::Pitch { len: 0, env, p1, p2: p2.max(0) });
+        self.push(Wcmd::Pitch {
+            len: 0,
+            env,
+            p1,
+            p2: p2.max(0),
+        });
     }
 
     /// Milliseconds as C's `PauseLength`: the signed product wraps, and the minimum applies to
@@ -332,7 +373,11 @@ impl<'a> Generator<'a> {
         } else {
             let len = self.pause_length(length, control);
             let rate = SAMPLERATE as u32;
-            if len < 90000 { len * rate / 1000 } else { len.wrapping_mul(rate / 25) / 40 }
+            if len < 90000 {
+                len * rate / 1000
+            } else {
+                len.wrapping_mul(rate / 25) / 40
+            }
         };
         self.end_pitch(true);
         // Both branches stay below `i32::MAX`.
@@ -346,10 +391,20 @@ impl<'a> Generator<'a> {
 
     // ---- samples --------------------------------------------------------
 
-    fn do_sample2(&mut self, index: u32, which: i32, std_length: i32, control: i32, length_mod: i32, amp: i32) -> i32 {
+    fn do_sample2(
+        &mut self,
+        index: u32,
+        which: i32,
+        std_length: i32,
+        control: i32,
+        length_mod: i32,
+        amp: i32,
+    ) -> i32 {
         let index = (index & 0x7f_ffff) as usize;
         let pd = &self.phdata.phondata;
-        let Some(head) = pd.get(index..index + 4) else { return 0 };
+        let Some(head) = pd.get(index..index + 4) else {
+            return 0;
+        };
         let wav_scale = head[2] as i32;
         let mut wav_length = head[1] as i32 * 256 + head[0] as i32;
         if wav_length == 0 {
@@ -387,12 +442,26 @@ impl<'a> Generator<'a> {
         self.queue_sample(index + 4, which, length, wav_length, wav_scale, amp)
     }
 
-    fn queue_sample(&mut self, addr: usize, which: i32, mut length: i32, wav_length: i32, scale: i32, amp: i32) -> i32 {
+    fn queue_sample(
+        &mut self,
+        addr: usize,
+        which: i32,
+        mut length: i32,
+        wav_length: i32,
+        scale: i32,
+        amp: i32,
+    ) -> i32 {
         let len4 = wav_length / 4;
         let k = if scale == 0 { 2 } else { 1 };
         if which & 0x100 != 0 {
             self.last_wcmdq = Some(self.tail());
-            self.push(Wcmd::Wave2 { len: length, max: wav_length, addr, scale, amp });
+            self.push(Wcmd::Wave2 {
+                len: length,
+                max: wav_length,
+                addr,
+                scale,
+                amp,
+            });
             return length;
         }
         let x;
@@ -404,16 +473,31 @@ impl<'a> Generator<'a> {
             length = 0;
         }
         self.last_wcmdq = Some(self.tail());
-        self.push(Wcmd::Wave { len: x, addr, scale, amp });
+        self.push(Wcmd::Wave {
+            len: x,
+            addr,
+            scale,
+            amp,
+        });
         while length > len4 * 3 {
             self.last_wcmdq = Some(self.tail());
-            self.push(Wcmd::Wave { len: len4 * 2, addr: addr + (len4 * k) as usize, scale, amp });
+            self.push(Wcmd::Wave {
+                len: len4 * 2,
+                addr: addr + (len4 * k) as usize,
+                scale,
+                amp,
+            });
             length -= len4 * 2;
         }
         if length > 0 {
             let off = (wav_length - length) * k;
             self.last_wcmdq = Some(self.tail());
-            self.push(Wcmd::Wave { len: length, addr: addr + off.max(0) as usize, scale, amp });
+            self.push(Wcmd::Wave {
+                len: length,
+                addr: addr + off.max(0) as usize,
+                scale,
+                amp,
+            });
         }
         length
     }
@@ -429,7 +513,14 @@ impl<'a> Generator<'a> {
         let len = if ph.sound_addr[PD_WAV] == 0 {
             0
         } else {
-            self.do_sample2(ph.sound_addr[PD_WAV], 2, ph.set_length * 2, ph.pd_control, length_mod, amp2)
+            self.do_sample2(
+                ph.sound_addr[PD_WAV],
+                2,
+                ph.set_length * 2,
+                ph.pd_control,
+                length_mod,
+                amp2,
+            )
         };
         self.last_frame = None;
         len
@@ -439,8 +530,14 @@ impl<'a> Generator<'a> {
 
     fn load_seq(&mut self, addr: u32) -> Vec<FrameRef> {
         let addr = addr as usize;
-        let Some(seq) = SpectSeq::parse(&self.phdata.phondata, addr) else { return Vec::new() };
-        let size = if seq.is_klatt { FRAME_T_SIZE } else { FRAME_T2_SIZE };
+        let Some(seq) = SpectSeq::parse(&self.phdata.phondata, addr) else {
+            return Vec::new();
+        };
+        let size = if seq.is_klatt {
+            FRAME_T_SIZE
+        } else {
+            FRAME_T2_SIZE
+        };
         let n = seq.frames.len().min(24);
         let mut out = Vec::with_capacity(n);
         for (i, f) in seq.frames.into_iter().take(n).enumerate() {
@@ -450,7 +547,11 @@ impl<'a> Generator<'a> {
                 self.frames.push(f);
                 self.frames.len() - 1
             });
-            out.push(FrameRef { frame: idx, frflags, length });
+            out.push(FrameRef {
+                frame: idx,
+                frflags,
+                length,
+            });
         }
         out
     }
@@ -485,7 +586,17 @@ impl<'a> Generator<'a> {
     }
 
     #[allow(clippy::too_many_arguments)] // mirrors the C AdjustFormants() argument list
-    fn adjust_formants(&mut self, fr: usize, target: i32, min: i32, max: i32, f1_adj: i32, f3_adj: i32, hf_reduce: i32, flags: i32) {
+    fn adjust_formants(
+        &mut self,
+        fr: usize,
+        target: i32,
+        min: i32,
+        max: i32,
+        f1_adj: i32,
+        f3_adj: i32,
+        hf_reduce: i32,
+        flags: i32,
+    ) {
         let target = target * self.voice.formant_factor / 256;
         let f = &mut self.frames[fr];
         let x = ((target - f.ffreq[2] as i32) / 2).min(max).max(min);
@@ -526,7 +637,13 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn formant_transition(&mut self, seq: &mut Vec<FrameRef>, data1: u32, data2: u32, which: i32) -> i32 {
+    fn formant_transition(
+        &mut self,
+        seq: &mut Vec<FrameRef>,
+        data1: u32,
+        data2: u32,
+        which: i32,
+    ) -> i32 {
         if seq.len() < 2 {
             return 0;
         }
@@ -558,10 +675,21 @@ impl<'a> Generator<'a> {
         if flags & 0x40 != 0 {
             self.do_pause(20, 0);
         }
-        if flags & 16 != 0 { len } else { 0 }
+        if flags & 16 != 0 {
+            len
+        } else {
+            0
+        }
     }
 
-    fn transition_in(&mut self, seq: &mut [FrameRef], len: i32, rms: i32, flags: i32, t: &Transition) -> usize {
+    fn transition_in(
+        &mut self,
+        seq: &mut [FrameRef],
+        len: i32,
+        rms: i32,
+        flags: i32,
+        t: &Transition,
+    ) -> usize {
         let fr = self.copy_frame(seq[0].frame, false);
         seq[0].frame = fr;
         seq[0].length = if len > 0 { len } else { VOWEL_FRONT_LENGTH };
@@ -575,7 +703,9 @@ impl<'a> Generator<'a> {
             if rms & 0x20 != 0 {
                 self.set_frame_rms(fr, (next_rms * (rms & 0x1f)) / 30);
             }
-            self.adjust_formants(fr, t.f2, t.f2_min, t.f2_max, t.f1, t.f3_adj, t.f3_amp, flags);
+            self.adjust_formants(
+                fr, t.f2, t.f2_min, t.f2_max, t.f1, t.f3_adj, t.f3_amp, flags,
+            );
             if rms & 0x20 == 0 {
                 self.set_frame_rms(fr, rms * 2);
             }
@@ -590,7 +720,14 @@ impl<'a> Generator<'a> {
         fr
     }
 
-    fn transition_out(&mut self, seq: &mut Vec<FrameRef>, len: i32, rms: i32, flags: i32, t: &Transition) -> Option<usize> {
+    fn transition_out(
+        &mut self,
+        seq: &mut Vec<FrameRef>,
+        len: i32,
+        rms: i32,
+        flags: i32,
+        t: &Transition,
+    ) -> Option<usize> {
         if t.f2 == 0 && flags == 0 {
             return None;
         }
@@ -605,12 +742,18 @@ impl<'a> Generator<'a> {
         } else {
             seq[n - 1].length = len;
             let fr = self.copy_frame(seq[n - 1].frame, true);
-            seq.push(FrameRef { frame: fr, frflags: 0, length: 0 });
+            seq.push(FrameRef {
+                frame: fr,
+                frflags: 0,
+                length: 0,
+            });
             if len > 36 {
                 self.seq_len_adjust += len - 36;
             }
             if t.f2 != 0 {
-                self.adjust_formants(fr, t.f2, t.f2_min, t.f2_max, t.f1, t.f3_adj, t.f3_amp, flags);
+                self.adjust_formants(
+                    fr, t.f2, t.f2_min, t.f2_max, t.f1, t.f3_adj, t.f3_amp, flags,
+                );
             }
             fr
         };
@@ -628,7 +771,8 @@ impl<'a> Generator<'a> {
             r.frame = fr;
             let f = &mut self.frames[fr];
             for formant in 1..=5 {
-                f.ffreq[formant] = ((f.ffreq[formant] as i32 * VCOLOURING[vc][formant - 1]) / 256) as i16;
+                f.ffreq[formant] =
+                    ((f.ffreq[formant] as i32 * VCOLOURING[vc][formant - 1]) / 256) as i16;
             }
         }
     }
@@ -639,9 +783,16 @@ impl<'a> Generator<'a> {
             return all;
         }
         self.seq_len_adjust = fmt.fmt2_lenadj + fmt.fmt_length;
-        let seq_break = all.iter().rposition(|f| f.frflags & FRFLAG_VOWEL_CENTRE != 0).unwrap_or(0);
+        let seq_break = all
+            .iter()
+            .rposition(|f| f.frflags & FRFLAG_VOWEL_CENTRE != 0)
+            .unwrap_or(0);
         let mut frames = if seq_break > 0 {
-            if which == 1 { all[..=seq_break].to_vec() } else { all.split_off(seq_break) }
+            if which == 1 {
+                all[..=seq_break].to_vec()
+            } else {
+                all.split_off(seq_break)
+            }
         } else {
             all
         };
@@ -664,7 +815,11 @@ impl<'a> Generator<'a> {
         let seq2 = self.load_seq(addr);
         for (nf, (ix, f)) in (frames.len() - 1..).zip(seq2.iter().enumerate()) {
             if nf >= frames.len() {
-                frames.push(FrameRef { frame: f.frame, frflags: f.frflags, length: f.length });
+                frames.push(FrameRef {
+                    frame: f.frame,
+                    frflags: f.frflags,
+                    length: f.length,
+                });
             }
             frames[nf].length = f.length;
             if ix > 0 {
@@ -674,11 +829,22 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn scale_lengths(&mut self, frames: &mut [FrameRef], length1: i32, which: i32, this: &Ph, fmt: &Fmt) {
+    fn scale_lengths(
+        &mut self,
+        frames: &mut [FrameRef],
+        length1: i32,
+        which: i32,
+        this: &Ph,
+        fmt: &Fmt,
+    ) {
         let factor = if which == 2 {
             let mut length_std = (fmt.std_length + self.seq_len_adjust - 45).max(10);
             if this.synthflags & SFLAG_LENGTHEN != 0 {
-                length_std += self.phdata.get(PHON_LENGTHEN).map_or(0, |p| p.std_length as i32) * 2;
+                length_std += self
+                    .phdata
+                    .get(PHON_LENGTHEN)
+                    .map_or(0, |p| p.std_length as i32)
+                    * 2;
             }
             (length_std * 256) / length1
         } else {
@@ -699,7 +865,14 @@ impl<'a> Generator<'a> {
         }
     }
 
-    fn do_spect2(&mut self, list: &[Ph], ix: usize, which: i32, fmt: &mut Fmt, modulation: i32) -> i32 {
+    fn do_spect2(
+        &mut self,
+        list: &[Ph],
+        ix: usize,
+        which: i32,
+        fmt: &mut Fmt,
+        modulation: i32,
+    ) -> i32 {
         if fmt.fmt_addr == 0 {
             return 0;
         }
@@ -708,11 +881,19 @@ impl<'a> Generator<'a> {
         let mut length_min = SAMPLERATE / 70;
         if which == 2 {
             let thr = self.tr.long_vowel_threshold;
-            if thr > 0 && (this.ph.std_length as i32 >= thr || this.synthflags & SFLAG_LENGTHEN != 0 || this.ph.phflags & PH_LONG != 0) {
+            if thr > 0
+                && (this.ph.std_length as i32 >= thr
+                    || this.synthflags & SFLAG_LENGTHEN != 0
+                    || this.ph.phflags & PH_LONG != 0)
+            {
                 length_min *= 2;
             }
         }
-        if which == 1 && (this.typ == PH_LIQUID || list[ix - 1].typ == PH_LIQUID || list[ix - 1].typ == PH_NASAL) {
+        if which == 1
+            && (this.typ == PH_LIQUID
+                || list[ix - 1].typ == PH_LIQUID
+                || list[ix - 1].typ == PH_NASAL)
+        {
             length_mod = length_mod.max(self.tr.sonorant_min);
         }
         self.modn_flags = 0;
@@ -739,9 +920,13 @@ impl<'a> Generator<'a> {
     }
 
     fn link_last_frame(&mut self, frame1: usize) {
-        let (Some(last), Some(lq)) = (self.last_frame, self.last_wcmdq) else { return };
+        let (Some(last), Some(lq)) = (self.last_frame, self.last_wcmdq) else {
+            return;
+        };
         let lf = &self.frames[last];
-        if !((lf.length < 2 || lf.frflags & FRFLAG_VOWEL_CENTRE != 0) && lf.frflags & FRFLAG_BREAK == 0) {
+        if !((lf.length < 2 || lf.frflags & FRFLAG_VOWEL_CENTRE != 0)
+            && lf.frflags & FRFLAG_BREAK == 0)
+        {
             return;
         }
         let mut target = frame1;
@@ -768,9 +953,11 @@ impl<'a> Generator<'a> {
         for i in 1..frames.len() {
             let f = frames[i - 1];
             let factor = if f.frflags & FRFLAG_LEN_MOD != 0 {
-                (length_mod * (256 - self.speed.lenmod_factor) + 256 * self.speed.lenmod_factor) / 256
+                (length_mod * (256 - self.speed.lenmod_factor) + 256 * self.speed.lenmod_factor)
+                    / 256
             } else if f.frflags & FRFLAG_LEN_MOD2 != 0 {
-                (length_mod * (256 - self.speed.lenmod2_factor) + 256 * self.speed.lenmod2_factor) / 256
+                (length_mod * (256 - self.speed.lenmod2_factor) + 256 * self.speed.lenmod2_factor)
+                    / 256
             } else {
                 length_mod
             };
@@ -784,7 +971,15 @@ impl<'a> Generator<'a> {
         lengths
     }
 
-    fn emit_frames(&mut self, frames: &[FrameRef], lengths: &[i32], fmt: &mut Fmt, which: i32, modulation: i32, spect2: bool) -> i32 {
+    fn emit_frames(
+        &mut self,
+        frames: &[FrameRef],
+        lengths: &[i32],
+        fmt: &mut Fmt,
+        which: i32,
+        modulation: i32,
+        spect2: bool,
+    ) -> i32 {
         let mut frame1 = frames[0].frame;
         let mut modulation = modulation;
         let mut total = 0;
@@ -793,7 +988,11 @@ impl<'a> Generator<'a> {
             let frame2 = frames[frameix].frame;
             if fmt.wav_addr != 0 && self.frames[frame1].frflags & FRFLAG_DEFER_WAV == 0 {
                 self.seq_len_adjust = 0;
-                let amp = if fmt.wav_amp == 0 { 32 } else { fmt.wav_amp * 32 / 100 };
+                let amp = if fmt.wav_amp == 0 {
+                    32
+                } else {
+                    fmt.wav_amp * 32 / 100
+                };
                 self.do_sample2(fmt.wav_addr, which + 0x100, 0, fmt.fmt_control, 0, amp);
                 self.wave_flag = true;
                 fmt.wav_addr = 0;
@@ -816,7 +1015,13 @@ impl<'a> Generator<'a> {
             }
             self.last_wcmdq = Some(self.tail());
             if modulation >= 0 {
-                self.push(Wcmd::Spect { spect2, len, modn: modulation, fr1: frame1, fr2: frame2 });
+                self.push(Wcmd::Spect {
+                    spect2,
+                    len,
+                    modn: modulation,
+                    fr1: frame1,
+                    fr2: frame2,
+                });
             }
             self.last_frame = Some(frame2);
             frame1 = frame2;
@@ -846,7 +1051,13 @@ impl<'a> Generator<'a> {
         self.syllable_start = self.syllable_end;
     }
 
-    fn limit_formants(&mut self, frame1: usize, frame: usize, len: i32, skip_lf: bool) -> Option<usize> {
+    fn limit_formants(
+        &mut self,
+        frame1: usize,
+        frame: usize,
+        len: i32,
+        skip_lf: bool,
+    ) -> Option<usize> {
         let mut copy: Option<usize> = None;
         for (pk, rate) in FORMANT_RATE.iter().enumerate().take(6) {
             if skip_lf && pk < 3 {
@@ -860,7 +1071,11 @@ impl<'a> Generator<'a> {
             let allowed = (allowed * len) / 256;
             if diff > allowed || diff < -allowed {
                 let c = *copy.get_or_insert_with(|| self.copy_frame(frame, false));
-                let v = if diff > allowed { f1 + allowed } else { f1 - allowed };
+                let v = if diff > allowed {
+                    f1 + allowed
+                } else {
+                    f1 - allowed
+                };
                 self.frames[c].ffreq[pk] = v as i16;
             }
         }
@@ -888,8 +1103,14 @@ impl<'a> Generator<'a> {
                     if flags & FRFLAG_BREAK != 0 {
                         break;
                     }
-                    let len = if flags & FRFLAG_FORMANT_RATE != 0 { len * 12 / 10 } else { len };
-                    if let Some(c) = self.limit_formants(frame1, frame, len, flags & FRFLAG_BREAK_LF != 0) {
+                    let len = if flags & FRFLAG_FORMANT_RATE != 0 {
+                        len * 12 / 10
+                    } else {
+                        len
+                    };
+                    if let Some(c) =
+                        self.limit_formants(frame1, frame, len, flags & FRFLAG_BREAK_LF != 0)
+                    {
                         frame2 = c;
                         self.set_spect(ix, Some(c), None);
                     }
@@ -925,7 +1146,11 @@ impl<'a> Generator<'a> {
                     if flags & FRFLAG_BREAK != 0 {
                         break;
                     }
-                    let len = if flags & FRFLAG_FORMANT_RATE != 0 { len * 6 / 5 } else { len };
+                    let len = if flags & FRFLAG_FORMANT_RATE != 0 {
+                        len * 6 / 5
+                    } else {
+                        len
+                    };
                     if let Some(c) = self.limit_formants(frame1, fr2, len, false) {
                         frame2 = c;
                         self.set_spect(ix, None, Some(c));
@@ -969,7 +1194,8 @@ impl<'a> Generator<'a> {
         PhData {
             sound_addr: e.sound_addr,
             sound_param: e.sound_param,
-            set_length: e.set_length.map_or(p.ph.std_length as i32, |v| v as i32) + e.add_length as i32,
+            set_length: e.set_length.map_or(p.ph.std_length as i32, |v| v as i32)
+                + e.add_length as i32,
             pause_before: e.pause_before_ms as i32,
             pd_control: if e.pd_fornextph { PD_FORNEXTPH } else { 0 },
             vowel_transition: e.vowel_transition,
@@ -993,7 +1219,10 @@ impl<'a> Generator<'a> {
             next2_stress: stress(get(ix + 2)),
             wordstress: p.wordstress,
             this_wordstart: p.newword != 0,
-            prev_wordstart: ix.checked_sub(1).and_then(get).is_some_and(|q| q.newword != 0),
+            prev_wordstart: ix
+                .checked_sub(1)
+                .and_then(get)
+                .is_some_and(|q| q.newword != 0),
             next_wordstart: get(ix + 1).is_some_and(|q| q.newword != 0),
             next2_wordstart: get(ix + 2).is_some_and(|q| q.newword != 0),
             this_next_pause: p.synthflags & SFLAG_NEXT_PAUSE != 0,
@@ -1002,12 +1231,22 @@ impl<'a> Generator<'a> {
             next3: code(get(ix + 3)),
             next3_wordstart: (1..=3).any(|d| get(ix + d).is_some_and(|q| q.newword != 0)),
             prev2: ix.checked_sub(2).and_then(get).map(Ph::code),
-            prev2_wordstart: p.newword != 0 || ix.checked_sub(1).and_then(get).is_some_and(|q| q.newword != 0),
+            prev2_wordstart: p.newword != 0
+                || ix
+                    .checked_sub(1)
+                    .and_then(get)
+                    .is_some_and(|q| q.newword != 0),
             ..word_vowels(list, ix)
         };
-        let window: Vec<&Ph> = (ix.saturating_sub(2)..(ix + 4).min(list.len())).map(|i| &list[i]).collect();
+        let window: Vec<&Ph> = (ix.saturating_sub(2)..(ix + 4).min(list.len()))
+            .map(|i| &list[i])
+            .collect();
         let lookup = |c: u8| {
-            window.iter().find(|q| q.code() == c).map(|q| q.ph.clone()).or_else(|| self.phdata.get(c).cloned())
+            window
+                .iter()
+                .find(|q| q.code() == c)
+                .map(|q| q.ph.clone())
+                .or_else(|| self.phdata.get(c).cloned())
         };
         bytecode::interpret_phoneme(p.ph.program, &self.phdata.phonindex, &nb, lookup)
     }
@@ -1017,7 +1256,11 @@ impl<'a> Generator<'a> {
     /// C `WritePhMnemonicWithStress(..., use_ipa)` for the list entry at `ix`.
     fn phoneme_name(&self, list: &[Ph], ix: usize) -> String {
         let p = &list[ix];
-        let stress = if p.synthflags & SFLAG_SYLLABLE != 0 { stress_mark(p.stresslevel, self.use_ipa()) } else { None };
+        let stress = if p.synthflags & SFLAG_SYLLABLE != 0 {
+            stress_mark(p.stresslevel, self.use_ipa())
+        } else {
+            None
+        };
         let name = self.mnemonic(list, ix);
         stress.map_or(name.clone(), |c| format!("{c}{name}"))
     }
@@ -1049,14 +1292,19 @@ impl<'a> Generator<'a> {
         let full = self.phoneme_name(list, ix);
         let n = full.len().min(name.len());
         name[..n].copy_from_slice(&full.as_bytes()[..n]);
-        let marker = Marker { pos: self.sourceix, name, ..Marker::new(MarkerKind::Phoneme) };
+        let marker = Marker {
+            pos: self.sourceix,
+            name,
+            ..Marker::new(MarkerKind::Phoneme)
+        };
         self.push(Wcmd::Marker(marker));
     }
 
     /// The `option_phoneme_events` test of `Generate`, before the phoneme's own sound is queued.
     fn early_phoneme_marker(&mut self, list: &[Ph], ix: usize) {
         let p = &list[ix];
-        let after_liquid_or_nasal = p.typ == PH_VOWEL && matches!(list[ix - 1].typ, PH_LIQUID | PH_NASAL);
+        let after_liquid_or_nasal =
+            p.typ == PH_VOWEL && matches!(list[ix - 1].typ, PH_LIQUID | PH_NASAL);
         if self.phoneme_events != 0 && p.code() != PHON_END_WORD && !after_liquid_or_nasal {
             self.phoneme_marker(list, ix);
         }
@@ -1078,12 +1326,20 @@ impl<'a> Generator<'a> {
         }
         self.end_pitch(true);
         if let Some(k) = self.counters {
-            self.push(Wcmd::Marker(Marker { pos: k.end_char, value: k.sentences as i32, ..Marker::new(MarkerKind::End) }));
+            self.push(Wcmd::Marker(Marker {
+                pos: k.end_char,
+                value: k.sentences as i32,
+                ..Marker::new(MarkerKind::End)
+            }));
         }
     }
 
     /// `DoEmbedded`; `source` is the carrying phoneme's `sourceix`.
-    pub fn do_embedded(&mut self, cmds: &[crate::translate::EmbeddedCmd], source: Option<crate::translate::SourceIx>) {
+    pub fn do_embedded(
+        &mut self,
+        cmds: &[crate::translate::EmbeddedCmd],
+        source: Option<crate::translate::SourceIx>,
+    ) {
         for c in cmds {
             let sign = match c.relative {
                 1 => 0x40,
@@ -1094,7 +1350,9 @@ impl<'a> Generator<'a> {
                 self.play(c.value);
                 continue;
             }
-            let Some(code) = super::embed_code(c.letter) else { continue };
+            let Some(code) = super::embed_code(c.letter) else {
+                continue;
+            };
             if code == EMBED_I {
                 self.play_icon(c.value);
                 continue;
@@ -1109,7 +1367,10 @@ impl<'a> Generator<'a> {
                 continue;
             }
             self.do_pause(10, 0);
-            self.push(Wcmd::Embedded { cmd: code as i32 + sign, value: c.value.max(0) });
+            self.push(Wcmd::Embedded {
+                cmd: code as i32 + sign,
+                value: c.value.max(0),
+            });
         }
     }
 
@@ -1117,21 +1378,38 @@ impl<'a> Generator<'a> {
     fn mark(&mut self, value: i32, source: Option<crate::translate::SourceIx>) {
         let Some(k) = self.counters else { return };
         let pos = source.map_or(0, |s| s.ix & 0x7ff) + k.start_char;
-        self.push(Wcmd::Marker(Marker { pos, value, ..Marker::new(MarkerKind::Mark) }));
+        self.push(Wcmd::Marker(Marker {
+            pos,
+            value,
+            ..Marker::new(MarkerKind::Mark)
+        }));
     }
 
     /// `DoEmbedded`'s `EMBED_U`: `DoMarker(espeakEVENT_PLAY, count_characters+1, 0, value)`.
     fn play(&mut self, value: i32) {
         let Some(k) = self.counters else { return };
-        self.push(Wcmd::Marker(Marker { pos: k.end_char + 1, value, ..Marker::new(MarkerKind::Play) }));
+        self.push(Wcmd::Marker(Marker {
+            pos: k.end_char + 1,
+            value,
+            ..Marker::new(MarkerKind::Play)
+        }));
     }
 
     /// `DoEmbedded`'s `EMBED_I`: a break, then the clip as 16-bit data at amplitude 21.
     fn play_icon(&mut self, value: i32) {
-        let clip = usize::try_from(value).ok().and_then(|ix| self.icons.get(ix)).copied().filter(|c| c.len > 0);
+        let clip = usize::try_from(value)
+            .ok()
+            .and_then(|ix| self.icons.get(ix))
+            .copied()
+            .filter(|c| c.len > 0);
         if let Some(c) = clip {
             self.do_pause(10, 0);
-            self.push(Wcmd::Wave { len: c.len, addr: self.icon_base + c.offset, scale: 0, amp: ICON_AMP });
+            self.push(Wcmd::Wave {
+                len: c.len,
+                addr: self.icon_base + c.offset,
+                scale: 0,
+                amp: ICON_AMP,
+            });
         }
     }
 
@@ -1142,7 +1420,8 @@ impl<'a> Generator<'a> {
             if !(merge || p.ph.phflags & PH_NOPAUSE != 0) {
                 self.last_frame = None;
             }
-            self.sourceix = p.source.map_or(0, |s| s.ix & 0x7ff) + self.counters.map_or(0, |k| k.start_char);
+            self.sourceix =
+                p.source.map_or(0, |s| s.ix & 0x7ff) + self.counters.map_or(0, |k| k.start_char);
             self.word_markers(&p);
         }
         self.end_amplitude();
@@ -1170,7 +1449,11 @@ impl<'a> Generator<'a> {
     }
 
     fn fmt_from(d: &PhData) -> Fmt {
-        Fmt { fmt_addr: d.sound_addr[PD_FMT], fmt_amp: d.sound_param[PD_FMT], ..Default::default() }
+        Fmt {
+            fmt_addr: d.sound_addr[PD_FMT],
+            fmt_amp: d.sound_param[PD_FMT],
+            ..Default::default()
+        }
     }
 
     fn stop(&mut self, list: &mut [Ph], ix: usize) {
@@ -1215,7 +1498,10 @@ impl<'a> Generator<'a> {
         }
         if prev.typ == PH_VOWEL || p.ph.phflags & PH_PREVOICE != 0 {
             let d = self.interp_ctl(list, ix, true);
-            let mut fmt = Fmt { fmt_control: PD_DONTLENGTHEN, ..Self::fmt_from(&d) };
+            let mut fmt = Fmt {
+                fmt_control: PD_DONTLENGTHEN,
+                ..Self::fmt_from(&d)
+            };
             self.do_spect2(list, ix, 0, &mut fmt, 0);
             if p.synthflags & SFLAG_LENGTHEN != 0 {
                 self.do_pause(25, 1);
@@ -1283,7 +1569,10 @@ impl<'a> Generator<'a> {
             self.last_frame = None;
         }
         let d = self.interp(list, ix);
-        let mut fmt = Fmt { std_length: d.set_length * 2, ..Self::fmt_from(&d) };
+        let mut fmt = Fmt {
+            std_length: d.set_length * 2,
+            ..Self::fmt_from(&d)
+        };
         if next.typ == PH_VOWEL {
             self.start_syllable();
             self.do_spect2(list, ix, 0, &mut fmt, 0);
@@ -1350,12 +1639,21 @@ impl<'a> Generator<'a> {
         let (prev, p, next) = (list[ix - 1].clone(), list[ix].clone(), list[ix + 1].clone());
         let stress = (p.stresslevel & 0xf) as i32;
         let d = self.interp(list, ix);
-        let mut fmt = Fmt { std_length: d.set_length * 2, ..Default::default() };
+        let mut fmt = Fmt {
+            std_length: d.set_length * 2,
+            ..Default::default()
+        };
         let vowelstart_prev = self.vowel_start(list, ix, &d, &mut fmt);
         fmt.fmt_amp = d.sound_param[PD_FMT];
         let (env, amp_env) = tone_envs(&p);
         self.start_syllable();
-        let modulation = if stress <= 1 { 1 } else if stress >= 7 { 3 } else { 2 };
+        let modulation = if stress <= 1 {
+            1
+        } else if stress >= 7 {
+            3
+        } else {
+            2
+        };
         if prev.typ == PH_VSTOP || prev.typ == PH_VFRICATIVE {
             self.do_amplitude(p.amp, amp_env);
             self.do_pitch(env, p.pitch1, p.pitch2);
@@ -1420,7 +1718,9 @@ fn tone_envs(p: &Ph) -> (Env, Option<Env>) {
 /// `prevVowel`, `isFirstVowel`, `isAfterStress`).
 fn word_vowels(list: &[Ph], ix: usize) -> Neighbours {
     let start = (1..=ix).rev().find(|&i| list[i].newword != 0).unwrap_or(1);
-    let end = (ix + 1..list.len()).find(|&i| list[i].newword != 0).unwrap_or(list.len());
+    let end = (ix + 1..list.len())
+        .find(|&i| list[i].newword != 0)
+        .unwrap_or(list.len());
     let is_v = |i: usize| list[i].typ == PH_VOWEL;
     let next = (ix + 1..end).find(|&i| is_v(i));
     let prev = (start..ix).rev().find(|&i| is_v(i));
@@ -1429,7 +1729,8 @@ fn word_vowels(list: &[Ph], ix: usize) -> Neighbours {
         next_vowel: next.map_or(0, |i| list[i].code()),
         next_vowel_stress: next.map_or(bytecode::STRESS_UNKNOWN, |i| list[i].stresslevel & 7),
         next_vowel_word_end: next.is_some_and(|i| {
-            list.get(i + 1).is_none_or(|p| p.newword != 0 || p.typ == PH_PAUSE)
+            list.get(i + 1)
+                .is_none_or(|p| p.newword != 0 || p.typ == PH_PAUSE)
         }),
         prev_vowel: prev.map_or(0, |i| list[i].code()),
         prev_vowel_stress: prev.map_or(bytecode::STRESS_UNKNOWN, |i| list[i].stresslevel & 7),
@@ -1463,8 +1764,32 @@ mod tests {
     #[test]
     fn stress_marks_follow_c() {
         let marks = |ipa| (0..8).map(|s| stress_mark(s, ipa)).collect::<Vec<_>>();
-        assert_eq!(marks(false), [None, None, Some(','), Some(','), Some('\''), Some('\''), Some('\''), Some('\'')]);
-        assert_eq!(marks(true), [None, None, Some('\u{2cc}'), Some('\u{2cc}'), Some('\u{2c8}'), Some('\u{2c8}'), Some('\u{2c8}'), Some('\u{2c8}')]);
+        assert_eq!(
+            marks(false),
+            [
+                None,
+                None,
+                Some(','),
+                Some(','),
+                Some('\''),
+                Some('\''),
+                Some('\''),
+                Some('\'')
+            ]
+        );
+        assert_eq!(
+            marks(true),
+            [
+                None,
+                None,
+                Some('\u{2cc}'),
+                Some('\u{2cc}'),
+                Some('\u{2c8}'),
+                Some('\u{2c8}'),
+                Some('\u{2c8}'),
+                Some('\u{2c8}')
+            ]
+        );
     }
 
     // The mnemonic of `'oU` ends at a `/` variant indicator.

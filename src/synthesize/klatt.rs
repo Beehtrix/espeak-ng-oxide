@@ -351,7 +351,11 @@ pub fn synthesize(frame: &KlattFrame, n_samples: usize, sample_rate: u32) -> Vec
         let frics = frame.frication * noise;
 
         // Voicing waveform, tilted and with open-phase breathiness.
-        let mut voice = if frame.f0 > 0.0 { glottis.voice_sample() } else { 0.0 };
+        let mut voice = if frame.f0 > 0.0 {
+            glottis.voice_sample()
+        } else {
+            0.0
+        };
         voice = voice * onemd + vlast * decay;
         vlast = voice;
         if glottis.is_open() {
@@ -410,7 +414,9 @@ pub fn synthesize(frame: &KlattFrame, n_samples: usize, sample_rate: u32) -> Vec
     // and pitch-dependent, and spectral *shape* is what matters here.
     let peak = raw.iter().fold(0.0f64, |m, &v| m.max(v.abs())).max(1e-9);
     let scale = 0.6 * 32767.0 / peak;
-    raw.iter().map(|&v| (v * scale).clamp(-32767.0, 32767.0) as i16).collect()
+    raw.iter()
+        .map(|&v| (v * scale).clamp(-32767.0, 32767.0) as i16)
+        .collect()
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -743,7 +749,11 @@ impl Klatt {
             if frame.kskew as i64 > closed {
                 frame.kskew = closed as i32;
             }
-            self.skew = if self.skew >= 0 { frame.kskew as i64 } else { -(frame.kskew as i64) };
+            self.skew = if self.skew >= 0 {
+                frame.kskew as i64
+            } else {
+                -(frame.kskew as i64)
+            };
             self.t0 += self.skew;
             self.skew = -self.skew;
         } else {
@@ -758,14 +768,22 @@ impl Klatt {
         // Reset pitch-synchronously, or at the update rate when f0 = 0.
         if self.t0 != 4 || self.ns == 0 {
             self.decay = 0.033 * frame.tltdb as f64;
-            self.onemd = if self.decay > 0.0 { 1.0 - self.decay } else { 1.0 };
+            self.onemd = if self.decay > 0.0 {
+                1.0 - self.decay
+            } else {
+                1.0
+            };
         }
     }
 
     /// `impulsive_source` — a doublet through the glottal resonator.
     fn impulsive_source(&mut self) -> f64 {
         const DOUBLET: [f64; 3] = [0.0, 13_000_000.0, -13_000_000.0];
-        self.imp_vwave = if self.nper < 3 { DOUBLET[self.nper as usize] } else { 0.0 };
+        self.imp_vwave = if self.nper < 3 {
+            DOUBLET[self.nper as usize]
+        } else {
+            0.0
+        };
         let v = self.imp_vwave;
         self.rsn[RGL].resonate(v)
     }
@@ -1029,7 +1047,11 @@ pub fn synthesize_frames_klatt(
         let mut sample_count = 0usize;
         // The frame's own loudness: `rms` for the fallback path, where AV is a
         // constant; for a real Klatt frame AV already carries it.
-        let rms_scale = if klatt_flag { 1.0 } else { (fr.rms as f64 / 64.0).max(0.05) };
+        let rms_scale = if klatt_flag {
+            1.0
+        } else {
+            (fr.rms as f64 / 64.0).max(0.05)
+        };
         let amplitude = amps.get(fi).copied().unwrap_or(1.0) * rms_scale * 60.0;
         let f0_start = pitch.get(fi).copied().unwrap_or(120.0).max(50.0);
         let f0_end = pitch.get(fi + 1).copied().unwrap_or(f0_start).max(50.0);
@@ -1129,7 +1151,11 @@ mod tests {
         let mut kt = Klatt::new(22_050);
         kt.set_zero_abc(RNZ, 280, 89);
         let r = kt.rsn[RNZ];
-        assert!((r.a + r.b + r.c - 1.0).abs() < 1e-9, "DC gain {}", r.a + r.b + r.c);
+        assert!(
+            (r.a + r.b + r.c - 1.0).abs() < 1e-9,
+            "DC gain {}",
+            r.a + r.b + r.c
+        );
     }
 
     /// `setzeroabc` with f = 0, bw = 0 leaves `a == 0`; C guards the inversion
@@ -1148,7 +1174,11 @@ mod tests {
     #[test]
     fn period_and_open_phase_follow_f0() {
         let mut kt = Klatt::new(22_050);
-        let mut fr = KtFrame { f0hz10: 1000, kopen: 40, ..KtFrame::default() };
+        let mut fr = KtFrame {
+            f0hz10: 1000,
+            kopen: 40,
+            ..KtFrame::default()
+        };
         fr.avdb_tmp = fr.avdb - 7;
         kt.pitch_synch_par_reset(&mut fr);
         // 100 Hz at 22050 Hz → 4 × 220.5 samples per period.
@@ -1157,7 +1187,10 @@ mod tests {
         assert!((kt.amp_voice - db_to_lin(52)).abs() < 1e-12);
 
         // F0 = 0 means "unvoiced": no period, no voicing amplitude.
-        let mut fr = KtFrame { f0hz10: 0, ..KtFrame::default() };
+        let mut fr = KtFrame {
+            f0hz10: 0,
+            ..KtFrame::default()
+        };
         kt.pitch_synch_par_reset(&mut fr);
         assert_eq!(kt.t0, 4);
         assert_eq!(kt.amp_voice, 0.0);
@@ -1181,12 +1214,18 @@ mod tests {
         let frames = vec![fr.clone(), fr];
         let pcm = klatt_frames_pcm(&frames);
         assert!(pcm.iter().any(|&s| s != 0), "engine produced silence");
-        assert!(pcm.iter().all(|&s| s.abs() <= 32767), "output left i16 range");
+        assert!(
+            pcm.iter().all(|&s| s.abs() <= 32767),
+            "output left i16 range"
+        );
 
         // Energy around F1 (700 Hz) must exceed the null between F2 and F3.
         let f1 = band_energy(&pcm, 600.0, 800.0, 22_050.0);
         let null = band_energy(&pcm, 1700.0, 1900.0, 22_050.0);
-        assert!(f1 > null * 2.0, "F1 {f1:.1} not above the inter-formant null {null:.1}");
+        assert!(
+            f1 > null * 2.0,
+            "F1 {f1:.1} not above the inter-formant null {null:.1}"
+        );
     }
 
     /// Render helper: run the frame engine at unit amplitude and 120 Hz.

@@ -5,8 +5,8 @@
 
 use super::file::Dictionary;
 use super::flags::{DictFlags1, DictFlags2};
-use super::N_WORD_BYTES;
 use super::transpose::transpose_alphabet;
+use super::N_WORD_BYTES;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Hash function (must be bit-identical to C)
@@ -27,7 +27,9 @@ pub fn hash_word(word: &[u8]) -> usize {
     let mut hash: u32 = 0;
     let mut chars: u32 = 0;
     for &c in word {
-        if c == 0 { break; }
+        if c == 0 {
+            break;
+        }
         hash = hash.wrapping_mul(8).wrapping_add(c as u32);
         hash = (hash & 0x3ff) ^ (hash >> 8);
         chars += 1;
@@ -103,7 +105,7 @@ pub const CLAUSE_TYPE_SENTENCE: u32 = 0x8000;
 /// Corresponds to `LookupDict2` in dictionary.c.
 pub fn lookup_dict2(
     dict: &Dictionary,
-    word: &[u8],  // word bytes (no null terminator expected)
+    word: &[u8], // word bytes (no null terminator expected)
     ctx: &LookupCtx,
 ) -> Option<LookupResult> {
     lookup_dict2_follow(dict, word, ctx, &[])
@@ -119,7 +121,6 @@ pub fn lookup_dict2_follow(
     ctx: &LookupCtx,
     follow: &[u8],
 ) -> Option<LookupResult> {
-
     // Apply TransposeAlphabet compression if configured (all Latin-script langs).
     let word_str = std::str::from_utf8(word).unwrap_or("");
     let transposed = transpose_alphabet(word_str, &dict.transpose);
@@ -149,12 +150,18 @@ pub fn lookup_dict2_follow(
     let mut pos = bucket_start;
 
     loop {
-        if pos >= data.len() { break; }
+        if pos >= data.len() {
+            break;
+        }
         let entry_len = data[pos] as usize;
-        if entry_len == 0 { break; } // end of bucket
+        if entry_len == 0 {
+            break;
+        } // end of bucket
 
         let entry_end = pos + entry_len;
-        if entry_end > data.len() { break; }
+        if entry_end > data.len() {
+            break;
+        }
 
         // byte 1: word length info
         //   bits 0-5: word byte count
@@ -182,9 +189,7 @@ pub fn lookup_dict2_follow(
         let (phonemes, flags_start) = read_phonemes(data, p, entry_end, no_phonemes);
         let decoded = decode_flag_bytes(data, flags_start, entry_end, ctx, follow);
 
-        if decoded.condition_failed
-            || entry_rejected(&decoded.flags1, &decoded.flags2, ctx)
-        {
+        if decoded.condition_failed || entry_rejected(&decoded.flags1, &decoded.flags2, ctx) {
             pos = entry_end;
             continue;
         }
@@ -211,14 +216,23 @@ pub fn lookup_dict2_follow(
     None
 }
 
-fn read_phonemes(data: &[u8], start: usize, entry_end: usize, no_phonemes: bool) -> (Vec<u8>, usize) {
+fn read_phonemes(
+    data: &[u8],
+    start: usize,
+    entry_end: usize,
+    no_phonemes: bool,
+) -> (Vec<u8>, usize) {
     if no_phonemes {
         return (Vec::new(), start);
     }
     let mut p = start;
-    while p < entry_end && data[p] != 0 { p += 1; }
+    while p < entry_end && data[p] != 0 {
+        p += 1;
+    }
     let phonemes = data[start..p].to_vec();
-    if p < entry_end { p += 1; }
+    if p < entry_end {
+        p += 1;
+    }
     (phonemes, p)
 }
 
@@ -247,7 +261,14 @@ fn decode_flag_bytes(
         let flag = data[p];
         p += 1;
         if flag > 80 && flag < 100 {
-            p = apply_multi_word_flag(&mut decoded, flag, &data[p..entry_end], ctx, follow, entry_end);
+            p = apply_multi_word_flag(
+                &mut decoded,
+                flag,
+                &data[p..entry_end],
+                ctx,
+                follow,
+                entry_end,
+            );
         } else {
             apply_flag(&mut decoded, flag, ctx);
         }
@@ -290,7 +311,9 @@ fn apply_flag(decoded: &mut DecodedFlags, flag: u8, ctx: &LookupCtx) {
         }
     } else if flag >= 32 {
         // C's `1L << 32` for flag 64 is truncated away in the 32-bit flag word.
-        decoded.flags2.set(1u32.checked_shl(u32::from(flag - 32)).unwrap_or(0));
+        decoded
+            .flags2
+            .set(1u32.checked_shl(u32::from(flag - 32)).unwrap_or(0));
     } else {
         decoded.flags1.set(1u32 << flag);
     }
@@ -312,8 +335,7 @@ fn rejected_by_affix(flags2: &DictFlags2, end_flags: u32) -> bool {
         return true;
     }
     has_suffix
-        && (flags2.only_form()
-            || (flags2.only_s_form() && (end_flags & super::FLAG_SUFX_S == 0)))
+        && (flags2.only_form() || (flags2.only_s_form() && (end_flags & super::FLAG_SUFX_S == 0)))
 }
 
 fn rejected_by_word_shape(flags1: &DictFlags1, flags2: &DictFlags2, ctx: &LookupCtx) -> bool {
@@ -347,11 +369,7 @@ fn rejected_by_grammar(flags2: &DictFlags2, ctx: &LookupCtx) -> bool {
 /// Strips a trailing nul/space boundary, hashes the word, returns phonemes
 /// and flags.  Does NOT handle abbreviation expansion (a.b.c.) or the
 /// double-letter removal suffix logic — those are part of `TranslateWord`.
-pub fn lookup(
-    dict: &Dictionary,
-    word: &str,
-    ctx: &LookupCtx,
-) -> Option<LookupResult> {
+pub fn lookup(dict: &Dictionary, word: &str, ctx: &LookupCtx) -> Option<LookupResult> {
     lookup_with_follow(dict, word, ctx, &[])
 }
 
@@ -363,9 +381,7 @@ pub fn lookup_with_follow(
     follow: &[u8],
 ) -> Option<LookupResult> {
     // Extract the word bytes up to any space or nul
-    let word_bytes: Vec<u8> = word.bytes()
-        .take_while(|&b| b != 0 && b != b' ')
-        .collect();
+    let word_bytes: Vec<u8> = word.bytes().take_while(|&b| b != 0 && b != b' ').collect();
 
     if word_bytes.is_empty() || word_bytes.len() >= N_WORD_BYTES {
         return None;
@@ -414,8 +430,14 @@ mod tests {
 
     #[test]
     fn lookup_the() {
-        let dict = match en_dict() { Some(d) => d, None => return };
-        let ctx = LookupCtx { lookup_symbol: true, ..Default::default() };
+        let dict = match en_dict() {
+            Some(d) => d,
+            None => return,
+        };
+        let ctx = LookupCtx {
+            lookup_symbol: true,
+            ..Default::default()
+        };
         let result = lookup(&dict, "the", &ctx);
         assert!(result.is_some(), "'the' should be in en_dict");
         let r = result.unwrap();
@@ -426,7 +448,10 @@ mod tests {
 
     #[test]
     fn lookup_notaword() {
-        let dict = match en_dict() { Some(d) => d, None => return };
+        let dict = match en_dict() {
+            Some(d) => d,
+            None => return,
+        };
         let ctx = LookupCtx::default();
         let result = lookup(&dict, "xzqfgh", &ctx);
         assert!(result.is_none(), "non-word should not be found");
@@ -434,24 +459,42 @@ mod tests {
 
     #[test]
     fn lookup_a() {
-        let dict = match en_dict() { Some(d) => d, None => return };
-        let ctx = LookupCtx { lookup_symbol: true, ..Default::default() };
+        let dict = match en_dict() {
+            Some(d) => d,
+            None => return,
+        };
+        let ctx = LookupCtx {
+            lookup_symbol: true,
+            ..Default::default()
+        };
         let result = lookup(&dict, "a", &ctx);
         assert!(result.is_some(), "'a' should be in en_dict");
     }
 
     #[test]
     fn lookup_and() {
-        let dict = match en_dict() { Some(d) => d, None => return };
-        let ctx = LookupCtx { lookup_symbol: true, ..Default::default() };
+        let dict = match en_dict() {
+            Some(d) => d,
+            None => return,
+        };
+        let ctx = LookupCtx {
+            lookup_symbol: true,
+            ..Default::default()
+        };
         let result = lookup(&dict, "and", &ctx);
         assert!(result.is_some(), "'and' should be in en_dict");
     }
 
     #[test]
     fn lookup_is() {
-        let dict = match en_dict() { Some(d) => d, None => return };
-        let ctx = LookupCtx { lookup_symbol: true, ..Default::default() };
+        let dict = match en_dict() {
+            Some(d) => d,
+            None => return,
+        };
+        let ctx = LookupCtx {
+            lookup_symbol: true,
+            ..Default::default()
+        };
         let result = lookup(&dict, "is", &ctx);
         assert!(result.is_some(), "'is' should be in en_dict");
     }

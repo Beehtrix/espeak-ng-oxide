@@ -39,12 +39,20 @@ impl Walk<'_> {
     }
 
     fn switch(&mut self, target: &str) {
-        self.table = if target == self.voice_name { None } else { self.alts.get(target) };
+        self.table = if target == self.voice_name {
+            None
+        } else {
+            self.alts.get(target)
+        };
     }
 }
 
 fn tone_code(code: u8) -> PhonemeCode {
-    PhonemeCode { code, voice_table: true, ..Default::default() }
+    PhonemeCode {
+        code,
+        voice_table: true,
+        ..Default::default()
+    }
 }
 
 fn collect_slots<I: Iterator<Item = PhonemeCode>>(
@@ -65,11 +73,17 @@ fn collect_slots<I: Iterator<Item = PhonemeCode>>(
         out.push(c);
         if vowel {
             let vowel_ix = out.len() - 1;
-            while codes.peek().is_some_and(|n| n.code == PHON_LENGTHEN && n.marker.is_none()) {
+            while codes
+                .peek()
+                .is_some_and(|n| n.code == PHON_LENGTHEN && n.marker.is_none())
+            {
                 out.extend(codes.next());
             }
-            let given = codes.next_if(|n| n.marker.is_none() && is_tone_phoneme(n.code, walk.phdata()));
-            let name = given.as_ref().map(|t| phoneme_mnemonic(t.code, walk.phdata()));
+            let given =
+                codes.next_if(|n| n.marker.is_none() && is_tone_phoneme(n.code, walk.phdata()));
+            let name = given
+                .as_ref()
+                .map(|t| phoneme_mnemonic(t.code, walk.phdata()));
             out.push(given.unwrap_or_else(|| tone_code(PHON_DEFAULT_TONE)));
             slots.push(Slot {
                 vowel: vowel_ix,
@@ -122,7 +136,11 @@ impl SandhiState {
             self.promoted = false;
             return slot.name.clone();
         }
-        let name = if slot.pause || self.promoted { "55" } else { "11" };
+        let name = if slot.pause || self.promoted {
+            "55"
+        } else {
+            "11"
+        };
         self.promoted = name == "55";
         set_tone(out, slot.tone, name, voice);
         name.to_string()
@@ -183,7 +201,14 @@ pub(super) fn apply(
     voice_name: &str,
     alts: &AltLangs,
 ) -> Vec<PhonemeCode> {
-    let mut walk = Walk { voice, alts, voice_name, table: None, pause: true, new_word: true };
+    let mut walk = Walk {
+        voice,
+        alts,
+        voice_name,
+        table: None,
+        pause: true,
+        new_word: true,
+    };
     let (mut out, slots) = collect_slots(&mut codes.into_iter().peekable(), &mut walk);
     let unstressed = apply_sandhi(&mut out, &slots, voice);
     drop_stress(out, &unstressed)

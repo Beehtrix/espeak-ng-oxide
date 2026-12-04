@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 
@@ -329,6 +330,7 @@ def update_root_files(langs: list[str]) -> None:
     ROOT_CARGO_TOML.write_text(cargo_text, encoding="utf-8")
 
     ROOT_BUNDLED_DATA_RS.write_text(generate_bundled_data_rs(langs), encoding="utf-8")
+    subprocess.run(["rustfmt", "--edition", "2021", str(ROOT_BUNDLED_DATA_RS)], check=True)
 
 
 def main() -> None:

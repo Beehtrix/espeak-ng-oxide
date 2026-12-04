@@ -70,7 +70,10 @@ impl Breath {
     pub fn new(seed: u32) -> Self {
         let mut res = [Resonator::default(); N_PEAKS];
         res.iter_mut().for_each(|r| r.set(2000, 200, true));
-        Breath { res, rand: Rand::seeded(seed) }
+        Breath {
+            res,
+            rand: Rand::seeded(seed),
+        }
     }
 
     /// `InitBreath` again: the resonators start over, the noise generator goes on.

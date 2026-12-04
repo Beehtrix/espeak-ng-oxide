@@ -46,7 +46,11 @@ impl Terminator {
     /// `TranslateClause` after an abbreviation's dot: a 10 ms pause and no tone, keeping the
     /// phrase type.
     pub const fn after_abbreviation(self) -> Terminator {
-        Terminator((self.0 & !(PAUSE_MASK | INTONATION_MASK | Terminator::PAUSE_LONG.0)) | 1 | INTONATION_NONE)
+        Terminator(
+            (self.0 & !(PAUSE_MASK | INTONATION_MASK | Terminator::PAUSE_LONG.0))
+                | 1
+                | INTONATION_NONE,
+        )
     }
 
     pub const fn with(self, flag: Terminator) -> Terminator {
@@ -71,7 +75,11 @@ impl Terminator {
 
     pub const fn pause_ms(self) -> u32 {
         let ms = self.pause_units() * 10;
-        if self.has(Self::PAUSE_LONG) { ms * 32 } else { ms }
+        if self.has(Self::PAUSE_LONG) {
+            ms * 32
+        } else {
+            ms
+        }
     }
 
     pub const fn intonation(self) -> u8 {
@@ -104,12 +112,22 @@ impl Terminator {
             Kind::Comma => Self::COMMA,
             Kind::Colon => Self::COLON,
             Kind::Semicolon | Kind::Dash => Self::SEMICOLON,
-            Kind::Ellipsis => Self::SEMICOLON.with(Self::SPEAK_PUNCTUATION_NAME).with(Self::OPTIONAL_SPACE_AFTER),
+            Kind::Ellipsis => Self::SEMICOLON
+                .with(Self::SPEAK_PUNCTUATION_NAME)
+                .with(Self::OPTIONAL_SPACE_AFTER),
             Kind::Inverted => Self::SEMICOLON.with(Self::OPTIONAL_SPACE_AFTER),
             Kind::Paragraph => Self::PARAGRAPH,
         };
-        let base = if opt { base.with(Self::OPTIONAL_SPACE_AFTER) } else { base };
-        Some(if in_word { base.with(Self::PUNCTUATION_IN_WORD) } else { base })
+        let base = if opt {
+            base.with(Self::OPTIONAL_SPACE_AFTER)
+        } else {
+            base
+        };
+        Some(if in_word {
+            base.with(Self::PUNCTUATION_IN_WORD)
+        } else {
+            base
+        })
     }
 }
 
@@ -143,20 +161,93 @@ fn properties(c: u32) -> Option<(Kind, bool, bool)> {
         0xA1 | 0xBF => plain(Inverted),
         0x55B | 0x55C => Some((Exclamation, false, true)),
         0x55E => Some((Question, false, true)),
-        0x2E | 0x6D4 | 0x701 | 0x704 | 0x1362 | 0x166E | 0x1803 | 0x1809 | 0x2CF9 | 0x2CFE | 0x2E33
-        | 0x2E3C | 0xA4FF | 0xA60E | 0xA6F3 | 0xFE12 | 0xFE52 | 0xFF61 | 0x16AF5 | 0x1BC9F | 0x1DA88
-        | 0x1F100 | 0xE002E | 0x2488..=0x249B => plain(Period),
-        0x3F | 0x37E | 0x61F | 0x709 | 0x1367 | 0x1945 | 0x2047 | 0xA60F | 0xA6F7 | 0xFE16 | 0xFE56
-        | 0x11143 | 0x1E95F | 0xE003F | 0x2753..=0x2754 | 0x2CFA..=0x2CFB => plain(Question),
-        0x21 | 0x703 | 0x7F9 | 0x1944 | 0x203C | 0x2755 | 0x2757 | 0xFE15 | 0xFE57 | 0x1E95E | 0xE0021
+        0x2E
+        | 0x6D4
+        | 0x701
+        | 0x704
+        | 0x1362
+        | 0x166E
+        | 0x1803
+        | 0x1809
+        | 0x2CF9
+        | 0x2CFE
+        | 0x2E33
+        | 0x2E3C
+        | 0xA4FF
+        | 0xA60E
+        | 0xA6F3
+        | 0xFE12
+        | 0xFE52
+        | 0xFF61
+        | 0x16AF5
+        | 0x1BC9F
+        | 0x1DA88
+        | 0x1F100
+        | 0xE002E
+        | 0x2488..=0x249B => plain(Period),
+        0x3F
+        | 0x37E
+        | 0x61F
+        | 0x709
+        | 0x1367
+        | 0x1945
+        | 0x2047
+        | 0xA60F
+        | 0xA6F7
+        | 0xFE16
+        | 0xFE56
+        | 0x11143
+        | 0x1E95F
+        | 0xE003F
+        | 0x2753..=0x2754
+        | 0x2CFA..=0x2CFB => plain(Question),
+        0x21
+        | 0x703
+        | 0x7F9
+        | 0x1944
+        | 0x203C
+        | 0x2755
+        | 0x2757
+        | 0xFE15
+        | 0xFE57
+        | 0x1E95E
+        | 0xE0021
         | 0x2762..=0x2763 => plain(Exclamation),
-        0x2C | 0x55D | 0x60C | 0x702 | 0x7F8 | 0x1363 | 0x1802 | 0x1808 | 0x2E32 | 0x2E34 | 0x2E41
-        | 0xA4FE | 0xA60D | 0xA6F5 | 0xF14 | 0xFF64 | 0x1144D | 0x1DA87 | 0xE002C | 0xFE10..=0xFE11
-        | 0xFE50..=0xFE51 | 0x1F101..=0x1F10A => plain(Comma),
-        0x3A | 0x1804 | 0x2982 | 0xA6F4 | 0xE003A | 0xFE13 | 0xFE55 | 0x1DA8A | 0x706..=0x707
-        | 0x1365..=0x1366 | 0x12471..=0x12472 => plain(Colon),
-        0x3B | 0x387 | 0x61B | 0x708 | 0x1364 | 0x204F | 0x2E35 | 0xA6F6 | 0xE003B | 0xFE14 | 0xFE54
-        | 0x1DA89 => plain(Semicolon),
+        0x2C
+        | 0x55D
+        | 0x60C
+        | 0x702
+        | 0x7F8
+        | 0x1363
+        | 0x1802
+        | 0x1808
+        | 0x2E32
+        | 0x2E34
+        | 0x2E41
+        | 0xA4FE
+        | 0xA60D
+        | 0xA6F5
+        | 0xF14
+        | 0xFF64
+        | 0x1144D
+        | 0x1DA87
+        | 0xE002C
+        | 0xFE10..=0xFE11
+        | 0xFE50..=0xFE51
+        | 0x1F101..=0x1F10A => plain(Comma),
+        0x3A
+        | 0x1804
+        | 0x2982
+        | 0xA6F4
+        | 0xE003A
+        | 0xFE13
+        | 0xFE55
+        | 0x1DA8A
+        | 0x706..=0x707
+        | 0x1365..=0x1366
+        | 0x12471..=0x12472 => plain(Colon),
+        0x3B | 0x387 | 0x61B | 0x708 | 0x1364 | 0x204F | 0x2E35 | 0xA6F6 | 0xE003B | 0xFE14
+        | 0xFE54 | 0x1DA89 => plain(Semicolon),
         0x2013..=0x2014 | 0x2E3A..=0x2E3B | 0xFE31..=0xFE32 => plain(Dash),
         0xEAF | 0x1801 | 0x2026 | 0x22EE..=0x22F1 | 0xFE19 => plain(Ellipsis),
         0x700 | 0x965 | 0xF0E | 0x10FB | 0x1368 | 0x2029 => plain(Paragraph),
@@ -182,16 +273,28 @@ mod tests {
     #[test]
     fn long_pause_is_32_times_longer() {
         assert_eq!(Terminator::PERIOD.pause_ms(), 400);
-        assert_eq!(Terminator::PERIOD.with(Terminator::PAUSE_LONG).pause_ms(), 12800);
+        assert_eq!(
+            Terminator::PERIOD.with(Terminator::PAUSE_LONG).pause_ms(),
+            12800
+        );
     }
 
     #[test]
     fn codepoints_map_to_c_terminators() {
         assert_eq!(Terminator::from_codepoint(0x2E), Some(Terminator::PERIOD));
-        assert_eq!(Terminator::from_codepoint(0xFF01).map(Terminator::intonation), Some(3));
-        assert_eq!(Terminator::from_codepoint(0x964).map(Terminator::pause_ms), Some(400));
+        assert_eq!(
+            Terminator::from_codepoint(0xFF01).map(Terminator::intonation),
+            Some(3)
+        );
+        assert_eq!(
+            Terminator::from_codepoint(0x964).map(Terminator::pause_ms),
+            Some(400)
+        );
         assert_eq!(Terminator::from_codepoint(0x61), None);
-        let shape = |c: char| Terminator::from_codepoint(c as u32).map(|t| (t.pause_ms(), t.intonation(), t.is_sentence()));
+        let shape = |c: char| {
+            Terminator::from_codepoint(c as u32)
+                .map(|t| (t.pause_ms(), t.intonation(), t.is_sentence()))
+        };
         assert_eq!(shape('，'), Some((200, 1, false)));
         assert_eq!(shape('॥'), Some((700, 0, true)));
         assert_eq!(shape('…'), Some((300, 1, false)));

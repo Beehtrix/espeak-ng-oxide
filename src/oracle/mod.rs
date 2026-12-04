@@ -140,7 +140,10 @@ fn ensure_initialized(inner: &mut OracleInner) {
         let path_ptr = path_cstr.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
         espeak_ng_InitializePath(path_ptr);
         let status = espeak_ng_Initialize(std::ptr::null_mut());
-        assert_eq!(status, 0, "espeak_ng_Initialize failed with status {status}");
+        assert_eq!(
+            status, 0,
+            "espeak_ng_Initialize failed with status {status}"
+        );
 
         // ENOUTPUT_MODE_SYNCHRONOUS = 0x0001
         let status = espeak_ng_InitializeOutput(0x0001, 0, std::ptr::null());
@@ -200,17 +203,11 @@ pub fn text_to_ipa(lang: &str, text: &str) -> String {
     // clause by clause, and sets the pointer to NULL at the end of the text.
     unsafe {
         loop {
-            let result = espeak_TextToPhonemes(
-                &mut ptr,
-                ESPEAK_CHARS_UTF8,
-                ESPEAK_PHONEMES_IPA,
-            );
+            let result = espeak_TextToPhonemes(&mut ptr, ESPEAK_CHARS_UTF8, ESPEAK_PHONEMES_IPA);
             if result.is_null() {
                 break;
             }
-            let part = CStr::from_ptr(result)
-                .to_string_lossy()
-                .into_owned();
+            let part = CStr::from_ptr(result).to_string_lossy().into_owned();
             if !part.trim().is_empty() {
                 ipa_parts.push(part);
             }
@@ -244,9 +241,7 @@ pub fn text_to_ipa_cli(lang: &str, text: &str) -> Result<String, String> {
         ));
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 /// Synthesize `text` to raw 16-bit PCM samples with the `espeak-ng` binary.

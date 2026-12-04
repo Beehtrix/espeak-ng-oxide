@@ -22,8 +22,11 @@ pub const TAG_CLOSE: u32 = 0x20;
 const LANGUAGE_LEN: usize = 20;
 const VOICE_NAME_LEN: usize = 40;
 
-const GENDERS: [(&str, i32); 3] =
-    [("male", ENGENDER_MALE), ("female", ENGENDER_FEMALE), ("neutral", ENGENDER_NEUTRAL)];
+const GENDERS: [(&str, i32); 3] = [
+    ("male", ENGENDER_MALE),
+    ("female", ENGENDER_FEMALE),
+    ("neutral", ENGENDER_NEUTRAL),
+];
 
 /// C `SSML_STACK`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -56,8 +59,15 @@ impl BaseVoice {
     /// `SetVoiceStack`: frame 0 holds the base voice. C copies `voice->language_name`, the
     /// first language line cut at its first `-` (`strtok(language_name, "-")` in `LoadVoice`).
     pub fn frame0(&self) -> SsmlFrame {
-        let first = self.languages.first().map(String::as_str).unwrap_or_default();
-        let primary = first.split('-').find(|part| !part.is_empty()).unwrap_or_default();
+        let first = self
+            .languages
+            .first()
+            .map(String::as_str)
+            .unwrap_or_default();
+        let primary = first
+            .split('-')
+            .find(|part| !part.is_empty())
+            .unwrap_or_default();
         SsmlFrame {
             tag_type: 0,
             variant: self.variant,
@@ -179,7 +189,11 @@ impl VoiceStack {
         if tag_type != TAG_VOICE && lang.is_none() {
             return None;
         }
-        let attr = |name: &str| (tag_type == TAG_VOICE).then(|| get_ssml_attribute(buf, px, name)).flatten();
+        let attr = |name: &str| {
+            (tag_type == TAG_VOICE)
+                .then(|| get_ssml_attribute(buf, px, name))
+                .flatten()
+        };
         let variant = attr_number(attr("variant").as_ref(), 1, false);
         Some(SsmlFrame {
             tag_type,
@@ -207,7 +221,9 @@ impl VoiceStack {
             self.apply_frame(cat, &frame, &mut sel);
         }
         sel.identifier = self.identifier.clone();
-        let Some(id) = cat.select(&sel) else { return "default".to_string() };
+        let Some(id) = cat.select(&sel) else {
+            return "default".to_string();
+        };
         self.keep_base_variant(id, &sel)
     }
 

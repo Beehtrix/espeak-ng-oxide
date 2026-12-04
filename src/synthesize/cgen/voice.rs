@@ -133,7 +133,11 @@ pub static LENGTH_MODS_EQUAL: [u8; 100] = {
     let mut t = [0u8; 100];
     let mut i = 0;
     while i < 100 {
-        t[i] = if i / 10 == 2 { t_row[i % 10] } else { row[i % 10] };
+        t[i] = if i / 10 == 2 {
+            t_row[i % 10]
+        } else {
+            row[i % 10]
+        };
         i += 1;
     }
     t
@@ -202,7 +206,11 @@ impl LangSynth {
     /// `SelectTranslator`, for the fields this module uses.
     pub fn for_lang(lang: &str) -> Self {
         let mut t = LangSynth::default();
-        let primary = lang.split(['-', '_']).next().unwrap_or(lang).to_ascii_lowercase();
+        let primary = lang
+            .split(['-', '_'])
+            .next()
+            .unwrap_or(lang)
+            .to_ascii_lowercase();
         t.apply(&overrides_for(&primary));
         t
     }

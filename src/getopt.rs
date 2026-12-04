@@ -85,9 +85,17 @@ fn take_shorts(cluster: &str, next: Option<&String>, shorts: &str, out: &mut Par
                 out.error = Some(format!("invalid option -- '{c}'"));
                 return 0;
             }
-            Some(false) => out.opts.push(Opt { short: Some(c), long: String::new(), arg: None }),
+            Some(false) => out.opts.push(Opt {
+                short: Some(c),
+                long: String::new(),
+                arg: None,
+            }),
             Some(true) if !rest.is_empty() => {
-                out.opts.push(Opt { short: Some(c), long: String::new(), arg: Some(rest.to_string()) });
+                out.opts.push(Opt {
+                    short: Some(c),
+                    long: String::new(),
+                    arg: Some(rest.to_string()),
+                });
                 return 0;
             }
             Some(true) => return short_arg_from_next(c, next, out),
@@ -99,7 +107,11 @@ fn take_shorts(cluster: &str, next: Option<&String>, shorts: &str, out: &mut Par
 fn short_arg_from_next(c: char, next: Option<&String>, out: &mut Parsed) -> usize {
     match next {
         Some(n) => {
-            out.opts.push(Opt { short: Some(c), long: String::new(), arg: Some(n.clone()) });
+            out.opts.push(Opt {
+                short: Some(c),
+                long: String::new(),
+                arg: Some(n.clone()),
+            });
             1
         }
         None => {
@@ -119,8 +131,10 @@ fn lookup<'a>(name: &str, longs: &'a [LongOpt]) -> Lookup<'a> {
     if let Some(exact) = longs.iter().find(|l| l.name == name) {
         return Lookup::Found(exact);
     }
-    let hits: Vec<&LongOpt> =
-        longs.iter().filter(|l| l.abbreviable && l.name.starts_with(name)).collect();
+    let hits: Vec<&LongOpt> = longs
+        .iter()
+        .filter(|l| l.abbreviable && l.name.starts_with(name))
+        .collect();
     match hits.as_slice() {
         [] => Lookup::Unknown,
         [one] => Lookup::Found(one),
@@ -147,16 +161,27 @@ fn take_long(
         }
         Lookup::Ambiguous(hits) => {
             let list: String = hits.iter().map(|l| format!(" '--{}'", l.name)).collect();
-            out.error = Some(format!("option '--{name}' is ambiguous; possibilities:{list}"));
+            out.error = Some(format!(
+                "option '--{name}' is ambiguous; possibilities:{list}"
+            ));
             0
         }
         Lookup::Found(l) => take_found(l, value, next, out),
     }
 }
 
-fn take_found(l: &LongOpt, value: Option<String>, next: Option<&String>, out: &mut Parsed) -> usize {
+fn take_found(
+    l: &LongOpt,
+    value: Option<String>,
+    next: Option<&String>,
+    out: &mut Parsed,
+) -> usize {
     let push = |out: &mut Parsed, arg| {
-        out.opts.push(Opt { short: None, long: l.name.to_string(), arg });
+        out.opts.push(Opt {
+            short: None,
+            long: l.name.to_string(),
+            arg,
+        });
     };
     match (l.has_arg, value) {
         (HasArg::No, Some(_)) => {
@@ -191,7 +216,9 @@ pub fn atoi(s: &str) -> i32 {
     let n = digits
         .bytes()
         .take_while(u8::is_ascii_digit)
-        .fold(0i64, |acc, d| (acc * 10 + i64::from(d - b'0')).min(i64::from(i32::MAX)));
+        .fold(0i64, |acc, d| {
+            (acc * 10 + i64::from(d - b'0')).min(i64::from(i32::MAX))
+        });
     (if neg { -n } else { n }) as i32
 }
 
@@ -200,10 +227,26 @@ mod tests {
     use super::*;
 
     const LONGS: &[LongOpt] = &[
-        LongOpt { name: "stdin", has_arg: HasArg::No, abbreviable: true },
-        LongOpt { name: "stdout", has_arg: HasArg::No, abbreviable: true },
-        LongOpt { name: "path", has_arg: HasArg::Required, abbreviable: true },
-        LongOpt { name: "ipa", has_arg: HasArg::Optional, abbreviable: true },
+        LongOpt {
+            name: "stdin",
+            has_arg: HasArg::No,
+            abbreviable: true,
+        },
+        LongOpt {
+            name: "stdout",
+            has_arg: HasArg::No,
+            abbreviable: true,
+        },
+        LongOpt {
+            name: "path",
+            has_arg: HasArg::Required,
+            abbreviable: true,
+        },
+        LongOpt {
+            name: "ipa",
+            has_arg: HasArg::Optional,
+            abbreviable: true,
+        },
     ];
 
     fn words(a: &[&str]) -> Vec<String> {
@@ -212,13 +255,19 @@ mod tests {
 
     #[test]
     fn atoi_reads_a_leading_integer() {
-        assert_eq!([atoi("12x"), atoi(" -7"), atoi("abc"), atoi("")], [12, -7, 0, 0]);
+        assert_eq!(
+            [atoi("12x"), atoi(" -7"), atoi("abc"), atoi("")],
+            [12, -7, 0, 0]
+        );
     }
 
     #[test]
     fn optional_argument_never_takes_the_next_word() {
         let p = parse(&words(&["--ipa", "x"]), "", LONGS);
-        assert_eq!((p.opts[0].arg.clone(), p.positionals), (None, words(&["x"])));
+        assert_eq!(
+            (p.opts[0].arg.clone(), p.positionals),
+            (None, words(&["x"]))
+        );
     }
 
     #[test]

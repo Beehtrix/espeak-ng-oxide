@@ -8,8 +8,8 @@
 
 use super::letters;
 use super::plain_events::next_position;
-use crate::phoneme::{PHON_PAUSE, PHON_PAUSE_NOLINK};
 use super::ucd_alpha::{is_alpha, is_emoji};
+use crate::phoneme::{PHON_PAUSE, PHON_PAUSE_NOLINK};
 
 const N_CLAUSE_WORDS: usize = 300;
 const N_TR_SOURCE: usize = 800;
@@ -75,7 +75,13 @@ struct Cut<'a> {
 
 /// The words C cuts from `text` (the clause as the reader left it, closing space included),
 /// with the reader's `charix` (the value of a character sits at the byte after it).
-pub(crate) fn cut_words(text: &str, charix: &[i32], sayas: i32, sayas_digits: usize, o: &CutOptions) -> Vec<CutWord> {
+pub(crate) fn cut_words(
+    text: &str,
+    charix: &[i32],
+    sayas: i32,
+    sayas_digits: usize,
+    o: &CutOptions,
+) -> Vec<CutWord> {
     let top = charix.len().saturating_sub(1);
     let mut ix = charix.to_vec();
     ix.resize(top + 4, 0);
@@ -99,7 +105,13 @@ pub(crate) fn cut_words(text: &str, charix: &[i32], sayas: i32, sayas_digits: us
 
 impl super::Translator {
     /// The words C cuts from the clause `text` read with `charix`, in the say-as state it starts in.
-    pub(crate) fn cut_clause_words(&self, text: &str, charix: &[i32], sayas: i32, sayas_digits: usize) -> Vec<CutWord> {
+    pub(crate) fn cut_clause_words(
+        &self,
+        text: &str,
+        charix: &[i32],
+        sayas: i32,
+        sayas_digits: usize,
+    ) -> Vec<CutWord> {
         let g = &self.options.number_grammar;
         let options = CutOptions {
             lang: super::primary_bcp47_subtag(&self.options.lang).to_string(),
@@ -121,24 +133,32 @@ impl super::Translator {
 /// Gives each word start the position and length C cut for the word that starts there, or
 /// for the word it lies inside when C translated that one word in several pieces.
 pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
-    let switched: Vec<bool> = (0..codes.len()).map(|i| opens_switch(&codes[i..])).collect();
+    let switched: Vec<bool> = (0..codes.len())
+        .map(|i| opens_switch(&codes[i..]))
+        .collect();
     let cut: Vec<CutWord> = cut.iter().copied().filter(|w| !w.silent).collect();
     let starts = codes.iter().filter(|c| c.source.is_some()).count();
     let in_order = starts == cut.len() && cut.iter().any(|w| w.first == 0 || w.sourceix == 0);
     let mut nth = 0;
     let mut owner: Option<(super::SourceIx, super::SourceIx)> = None;
     for (code, switched) in codes.iter_mut().zip(switched) {
-        let Some(source) = code.source.as_mut() else { continue };
+        let Some(source) = code.source.as_mut() else {
+            continue;
+        };
         let original = *source;
         nth += 1;
         let found = if in_order {
             cut.get(nth - 1)
         } else {
-            cut.iter().find(|w| w.first > 0 && w.first as u32 == source.ix)
+            cut.iter()
+                .find(|w| w.first > 0 && w.first as u32 == source.ix)
         };
         let inside = |w: &&CutWord| (switched || w.tone) && covers(w, source.ix);
         if let Some(word) = found.or_else(|| cut.iter().find(inside)) {
-            *source = super::SourceIx { ix: word.sourceix.max(0) as u32, len: word.length.min(31) as u8 };
+            *source = super::SourceIx {
+                ix: word.sourceix.max(0) as u32,
+                len: word.length.min(31) as u8,
+            };
         } else if let Some((_, word)) = owner.filter(|&(was, _)| next_position(was) == original) {
             *source = next_position(word);
             continue;
@@ -150,7 +170,9 @@ pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord])
 /// Whether the word that starts at the first of `codes` is read through another language's
 /// dictionary.
 fn opens_switch(codes: &[super::PhonemeCode]) -> bool {
-    let pause = |c: &super::PhonemeCode| c.marker.is_none() && matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK);
+    let pause = |c: &super::PhonemeCode| {
+        c.marker.is_none() && matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK)
+    };
     codes
         .iter()
         .find(|c| !pause(c))
@@ -202,7 +224,9 @@ fn is_space(c: u32) -> bool {
 }
 
 fn lowered(c: u32) -> u32 {
-    char::from_u32(c).and_then(|c| c.to_lowercase().next()).map_or(c, u32::from)
+    char::from_u32(c)
+        .and_then(|c| c.to_lowercase().next())
+        .map_or(c, u32::from)
 }
 
 /// C's `TranslateChar` for Hangul: syllables and compatibility jamo split into jamo.
@@ -213,7 +237,10 @@ fn hangul_char(c: u32) -> Option<(u32, u32)> {
         return Some(if initial == 11 {
             (medial + 0x1161, if last > 0 { last + 0x11a7 } else { 0 })
         } else {
-            (initial + 0x1100, (11 * 28 * 21) + (medial * 28) + last + 0xac00)
+            (
+                initial + 0x1100,
+                (11 * 28 * 21) + (medial * 28) + last + 0xac00,
+            )
         });
     }
     compat_jamo(c).map(|jamo| (jamo, 0))
@@ -222,9 +249,10 @@ fn hangul_char(c: u32) -> Option<(u32, u32)> {
 /// The jamo that C's `hangul_compatibility` table gives a compatibility jamo (U+3130..U+3163).
 pub(super) fn compat_jamo(c: u32) -> Option<u32> {
     const COMPAT: [u8; 0x34] = [
-        0, 0x00, 0x01, 0xaa, 0x02, 0xac, 0xad, 0x03, 0x04, 0x05, 0xb0, 0xb1, 0xb2, 0xb3, 0xb4, 0xb4, 0xb6, 0x06, 0x07,
-        0x08, 0xb9, 0x09, 0x0a, 0xbc, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66,
-        0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75,
+        0, 0x00, 0x01, 0xaa, 0x02, 0xac, 0xad, 0x03, 0x04, 0x05, 0xb0, 0xb1, 0xb2, 0xb3, 0xb4,
+        0xb4, 0xb6, 0x06, 0x07, 0x08, 0xb9, 0x09, 0x0a, 0xbc, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11,
+        0x12, 0x61, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e,
+        0x6f, 0x70, 0x71, 0x72, 0x73, 0x74, 0x75,
     ];
     let code = c.checked_sub(0x3130)? as usize;
     COMPAT.get(code).map(|&jamo| u32::from(jamo) + 0x1100)
@@ -235,7 +263,13 @@ const SCHWA: u32 = 0x0259;
 impl Cut<'_> {
     /// C's `TranslateChar` as far as it changes how a word is cut.  `source_index` is the byte
     /// after `c`; Afrikaans drops the `n` of `'n` from the source.
-    fn translate_char(&mut self, prev_in: u32, c: u32, next_in: u32, source_index: usize) -> (u32, u32) {
+    fn translate_char(
+        &mut self,
+        prev_in: u32,
+        c: u32,
+        next_in: u32,
+        source_index: usize,
+    ) -> (u32, u32) {
         if let Some(split) = hangul_char(c) {
             return split;
         }
@@ -273,7 +307,11 @@ impl Cut<'_> {
             Some(b) if *b >= 0xc0 => 2,
             _ => 1,
         };
-        match rest.get(..n).and_then(|b| std::str::from_utf8(b).ok()).and_then(|s| s.chars().next()) {
+        match rest
+            .get(..n)
+            .and_then(|b| std::str::from_utf8(b).ok())
+            .and_then(|s| s.chars().next())
+        {
             Some(c) => (u32::from(c), n),
             None => (u32::from(rest.first().copied().unwrap_or(0)), 1),
         }
@@ -309,12 +347,19 @@ impl Cut<'_> {
         if matches!(self.byte(at), b'+' | b'-') {
             at += 1;
         }
-        let digits = self.source[at.min(self.source.len())..].iter().take_while(|b| b.is_ascii_digit()).count();
-        let value = std::str::from_utf8(&self.source[at..at + digits]).ok().and_then(|s| s.parse::<i32>().ok());
+        let digits = self.source[at.min(self.source.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
+        let value = std::str::from_utf8(&self.source[at..at + digits])
+            .ok()
+            .and_then(|s| s.parse::<i32>().ok());
         at += digits;
         let letter = self.byte(at);
         at += 1;
-        let cmd = EMBEDDED_COMMANDS.find(char::from(letter)).filter(|_| letter != 0)?;
+        let cmd = EMBEDDED_COMMANDS
+            .find(char::from(letter))
+            .filter(|_| letter != 0)?;
         if cmd + 1 == 9 {
             self.sayas = value.unwrap_or(0);
             self.sayas_digits = 0;
@@ -329,12 +374,20 @@ impl Cut<'_> {
             self.step(&mut scan);
         }
         if self.words.is_empty() && self.embedded_count > 0 {
-            self.words.push(CutWord { sourceix: 0, length: 0, first: 0, tone: false, silent: false });
+            self.words.push(CutWord {
+                sourceix: 0,
+                length: 0,
+                first: 0,
+                tone: false,
+                silent: false,
+            });
         }
     }
 
     fn step(&mut self, s: &mut Scan) {
-        let Some(mut st) = self.read_step(s) else { return };
+        let Some(mut st) = self.read_step(s) else {
+            return;
+        };
         if self.classify(s, &mut st) == Flow::Skip {
             return;
         }
@@ -343,7 +396,11 @@ impl Cut<'_> {
         } else if s.sbuf.len() < N_TR_SOURCE - 4 {
             s.sbuf.push(st.c);
             if s.cur.first.is_none() {
-                s.cur.first = Some(if st.inserted { 0 } else { self.at(s.source_index) });
+                s.cur.first = Some(if st.inserted {
+                    0
+                } else {
+                    self.at(s.source_index)
+                });
             }
         }
     }
@@ -376,7 +433,14 @@ impl Cut<'_> {
         } else {
             self.char_at(s.source_index)
         };
-        let mut st = Step { c, next_in, next_in_nbytes, prev_out2, inserted, prev_source_index };
+        let mut st = Step {
+            c,
+            next_in,
+            next_in_nbytes,
+            prev_out2,
+            inserted,
+            prev_source_index,
+        };
         if st.c == 1 && self.control_char(s, &mut st) == Flow::Skip {
             return None;
         }
@@ -539,7 +603,8 @@ impl Cut<'_> {
         s.letter_count += 1;
         let off = self.o.letter_bits_offset;
         if off > 0
-            && ((st.c < 0x250 && s.prev_out >= off) || (st.c >= off && s.letter_count > 1 && s.prev_out < 0x250))
+            && ((st.c < 0x250 && s.prev_out >= off)
+                || (st.c >= off && s.letter_count > 1 && s.prev_out < 0x250))
             && alpha(s.prev_out)
         {
             s.break_word(st);
@@ -563,9 +628,12 @@ impl Cut<'_> {
 
     fn split_capital_after_lower(&self, s: &mut Scan, st: &mut Step) {
         let o = self.o;
-        let word = s.sbuf[s.cur.start.min(s.sbuf.len())..].iter().filter_map(|&x| char::from_u32(x));
+        let word = s.sbuf[s.cur.start.min(s.sbuf.len())..]
+            .iter()
+            .filter_map(|&x| char::from_u32(x));
         let keeps = o.irish_prefix_capitals
-            && char::from_u32(st.c).is_some_and(|capital| super::irish_prefix_keeps_capital(word, capital));
+            && char::from_u32(st.c)
+                .is_some_and(|capital| super::irish_prefix_keeps_capital(word, capital));
         if s.prev_out != 0x20 && o.caps_word_split && !keeps {
             st.c = 0x20;
             s.space_inserted = true;
@@ -618,7 +686,8 @@ impl Cut<'_> {
         let in_word = ((is_char(prev_in, '.') && is_char(next_in, 's'))
             || char::from_u32(prev_in).is_some_and(char::is_alphanumeric))
             && alpha(next_in);
-        let kept = (o.apostrophe & 1 != 0 && alpha(next_in)) || (o.apostrophe & 2 != 0 && alpha(prev_in));
+        let kept =
+            (o.apostrophe & 1 != 0 && alpha(next_in)) || (o.apostrophe & 2 != 0 && alpha(prev_in));
         if in_word || kept {
             s.single_quoted = false;
         } else if char::from_u32(prev_in).is_some_and(|p| o.char_plus_apostrophe.contains(&p))
@@ -642,7 +711,9 @@ impl Cut<'_> {
             return;
         }
         if s.prev_out != 0x20 && !is_digit09(s.prev_out) {
-            if s.prev_out != u32::from(o.decimal_sep) || (s.decimal_sep_count && o.decimal_sep == ',') {
+            if s.prev_out != u32::from(o.decimal_sep)
+                || (s.decimal_sep_count && o.decimal_sep == ',')
+            {
                 s.break_word(st);
             } else {
                 s.decimal_sep_count = true;
@@ -693,7 +764,12 @@ impl Cut<'_> {
         });
         self.nospace.push(s.word_nospace);
         let (sourceix, length) = self.word_length(s.source_index);
-        s.cur = Open { start: s.sbuf.len(), sourceix, length, first: None };
+        s.cur = Open {
+            start: s.sbuf.len(),
+            sourceix,
+            length,
+            first: None,
+        };
         s.word_nospace = s.next_nospace;
         s.next_nospace = false;
         s.all_upper = true;
@@ -728,7 +804,12 @@ struct Scan {
 impl Scan {
     fn new(sourceix: i32, length: usize) -> Self {
         let sbuf: Vec<u32> = vec![0, 0x20, 0x20];
-        let cur = Open { start: sbuf.len(), sourceix, length, first: None };
+        let cur = Open {
+            start: sbuf.len(),
+            sourceix,
+            length,
+            first: None,
+        };
         Scan {
             sbuf,
             source_index: 0,
@@ -784,7 +865,9 @@ fn is_char(c: u32, ch: char) -> bool {
 }
 
 fn within_word(o: &CutOptions, x: u32) -> bool {
-    x == u32::from('\'') || x == 0x2019 || char::from_u32(x).is_some_and(|x| o.word_punct.contains(&x))
+    x == u32::from('\'')
+        || x == 0x2019
+        || char::from_u32(x).is_some_and(|x| o.word_punct.contains(&x))
 }
 
 /// Whether the word holds an announced-bracket marker and otherwise only clause punctuation,
@@ -792,7 +875,10 @@ fn within_word(o: &CutOptions, x: u32) -> bool {
 fn is_silent(word: &[u32]) -> bool {
     let marker = u32::from(super::readclause::ANNOUNCED_BRACKET);
     let clause_punct = |c: u32| char::from_u32(c).is_some_and(|c| ".,;:!?".contains(c));
-    word.contains(&marker) && word.iter().all(|&c| c == marker || c == 0 || c == 0x20 || clause_punct(c))
+    word.contains(&marker)
+        && word
+            .iter()
+            .all(|&c| c == marker || c == 0 || c == 0x20 || clause_punct(c))
 }
 
 fn is_regional_indicator(x: u32) -> bool {

@@ -13,31 +13,31 @@ use espeak_ng::voices::{listed_voices, resolve_voice};
 
 #[derive(Debug, Default)]
 struct Cli {
-    voice:         String,
-    quiet:         bool,
-    ipa:           bool,
-    x_mnem:        bool,
-    markup:        bool,
+    voice: String,
+    quiet: bool,
+    ipa: bool,
+    x_mnem: bool,
+    markup: bool,
     path_override: Option<PathBuf>,
-    phonout:       Option<PathBuf>,
-    sep:           Option<char>,
-    tie:           Option<char>,
-    stdout_wav:    bool,
-    wave_out:      Option<PathBuf>,
-    print_help:    bool,
+    phonout: Option<PathBuf>,
+    sep: Option<char>,
+    tie: Option<char>,
+    stdout_wav: bool,
+    wave_out: Option<PathBuf>,
+    print_help: bool,
     print_version: bool,
-    rate:          Option<u32>,
-    pitch:         Option<u32>,
-    range:         Option<u32>,
-    amplitude:     Option<u32>,
-    capitals:      Option<u32>,
-    word_gap:      Option<u32>,
-    file_input:    Option<PathBuf>,
-    stdin_all:     bool,
-    list_voices:   bool,
+    rate: Option<u32>,
+    pitch: Option<u32>,
+    range: Option<u32>,
+    amplitude: Option<u32>,
+    capitals: Option<u32>,
+    word_gap: Option<u32>,
+    file_input: Option<PathBuf>,
+    stdin_all: bool,
+    list_voices: bool,
     voices_filter: Option<String>,
     /// `--punct` (announce all punctuation) / `--punct="chars"` (only those).
-    punct:         Option<Vec<char>>,
+    punct: Option<Vec<char>>,
     /// `-z`: no final sentence pause (suppress end-of-utterance silence).
     no_final_pause: bool,
     /// `-D`: deterministic random mode — pin the noise seed to upstream's value.
@@ -68,7 +68,7 @@ struct Cli {
     /// The `-v` value exactly as given.  `voice` is normalized as a language
     /// tag (lower-cased, `_` → `-`), which would corrupt the file path
     /// `--load` expects.
-    voice_raw:     Option<String>,
+    voice_raw: Option<String>,
     /// The `apostrophe` bits of the voice file `-v` selected, which replace the language's.
     voice_apostrophe: Option<i32>,
     /// `--ssml-break=<percentage>`: scale every SSML `<break time=…>`.
@@ -76,13 +76,13 @@ struct Cli {
     /// `-d <device>`: audio output device.  Accepted for parity; this port has
     /// no playback, so it is never used.
     device: Option<String>,
-    positionals:   Vec<OsString>,
+    positionals: Vec<OsString>,
     /// A message for stderr and the exit status, set where C leaves `getopt`.
-    error_exit:    Option<(String, i32)>,
+    error_exit: Option<(String, i32)>,
     /// Set by `--tie` and `--ipa=2|3`; only then does `sep` hold a tie.
-    tie_mode:      bool,
+    tie_mode: bool,
     /// `-l <n>`: accepted for parity; this port has no line-length clauses.
-    line_length:   Option<u32>,
+    line_length: Option<u32>,
     /// `--compile-intonations`.
     compile_intonations: bool,
 }
@@ -118,12 +118,18 @@ fn run() -> std::io::Result<()> {
         std::process::exit(status);
     }
     if cli.print_help {
-        println!("\n{}", version_line(&resolved_data_dir(cli.path_override.as_deref())));
+        println!(
+            "\n{}",
+            version_line(&resolved_data_dir(cli.path_override.as_deref()))
+        );
         print!("{HELP_TEXT}");
         return Ok(());
     }
     if cli.print_version {
-        println!("{}", version_line(&resolved_data_dir(cli.path_override.as_deref())));
+        println!(
+            "{}",
+            version_line(&resolved_data_dir(cli.path_override.as_deref()))
+        );
         return Ok(());
     }
     if cli.list_voices {
@@ -146,7 +152,10 @@ fn run() -> std::io::Result<()> {
     create_phonout(&cli);
     let data = resolved_data_dir(cli.path_override.as_deref());
     if !data.join("phontab").exists() {
-        eprintln!("Error processing file '{}': No such file or directory.", data.join("phontab").display());
+        eprintln!(
+            "Error processing file '{}': No such file or directory.",
+            data.join("phontab").display()
+        );
         std::process::exit(1);
     }
     let text_outputs = cli.trace_rules || cli.pho || cli.ipa || cli.x_mnem;
@@ -167,8 +176,7 @@ fn run() -> std::io::Result<()> {
                 loaded_voice = Some(v.clone());
                 let data = resolved_data_dir(cli.path_override.as_deref());
                 let want = v.dictionary.clone().unwrap_or_else(|| v.language.clone());
-                cli.voice = espeak_ng::translate::resolve_dict_stem(&data, &want)
-                    .unwrap_or(want);
+                cli.voice = espeak_ng::translate::resolve_dict_stem(&data, &want).unwrap_or(want);
             }
             None => fail_with(ENS_VOICE_NOT_FOUND),
         }
@@ -177,7 +185,8 @@ fn run() -> std::io::Result<()> {
         // plain language tag is left unchanged.
         let data = resolved_data_dir(cli.path_override.as_deref());
         let spelled = cli.voice_raw.clone().unwrap_or_else(|| cli.voice.clone());
-        let wanted = match espeak_ng::voices::voice_file_entry(&data, split_variant_base(&spelled)) {
+        let wanted = match espeak_ng::voices::voice_file_entry(&data, split_variant_base(&spelled))
+        {
             Some(v) => {
                 loaded_pitch = v.pitch;
                 cli.voice_apostrophe = v.apostrophe;
@@ -199,8 +208,8 @@ fn run() -> std::io::Result<()> {
     }
     if text_outputs && !cli.pho {
         if let Some(mb) = espeak_ng::voices::load_mbrola_voice(&data, &cli.voice) {
-            cli.voice = espeak_ng::translate::resolve_dict_stem(&data, &mb.language)
-                .unwrap_or(mb.language);
+            cli.voice =
+                espeak_ng::translate::resolve_dict_stem(&data, &mb.language).unwrap_or(mb.language);
         }
     }
 
@@ -210,10 +219,14 @@ fn run() -> std::io::Result<()> {
     let mbrola_pho = cli.pho && espeak_ng::voices::load_mbrola_voice(&data, &cli.voice).is_some();
     let spoken = speaks_to_wav(&cli, mbrola_pho);
     // C splits `-w stdout` into the file `stdout_01`: only the bare name is the stream.
-    let split = cli
-        .split_minutes
-        .filter(|&m| spoken && m > 0)
-        .map(|m| (m, cli.wave_out.clone().unwrap_or_else(|| PathBuf::from("stdout"))));
+    let split = cli.split_minutes.filter(|&m| spoken && m > 0).map(|m| {
+        (
+            m,
+            cli.wave_out
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("stdout")),
+        )
+    });
     if let Some((_, path)) = split.as_ref().filter(|_| !texts.is_empty()) {
         let first = split_part_path(path, 1);
         if !part_is_writable(&first) {
@@ -221,7 +234,9 @@ fn run() -> std::io::Result<()> {
         }
     }
     if text_outputs && (!spoken || split.is_some()) {
-        texts.iter().try_for_each(|t| text_output(&cli, t, !spoken))?;
+        texts
+            .iter()
+            .try_for_each(|t| text_output(&cli, t, !spoken))?;
         if !spoken {
             return Ok(());
         }
@@ -269,9 +284,9 @@ fn run() -> std::io::Result<()> {
     if let Some(pr) = cli.range {
         b = b.range(pr);
     }
-    let mut engine = b.build().map_err(|e| {
-        std::io::Error::other(format!("{e}"))
-    })?;
+    let mut engine = b
+        .build()
+        .map_err(|e| std::io::Error::other(format!("{e}")))?;
     apply_runtime_params(&mut engine, &cli);
     engine.set_voice_file(loaded_voice);
     if let Some(p) = loaded_pitch {
@@ -302,7 +317,11 @@ fn run() -> std::io::Result<()> {
         return match std::fs::File::create(p) {
             Ok(file) => {
                 let file = std::io::BufWriter::with_capacity(1 << 16, file);
-                let stream = WavStream::new(&cli, engine.sample_rate(), Box::new(file) as Box<dyn WavOut>);
+                let stream = WavStream::new(
+                    &cli,
+                    engine.sample_rate(),
+                    Box::new(file) as Box<dyn WavOut>,
+                );
                 stream_wav(&engine, &texts, stream, &announce)
             }
             Err(_) => report_unwritable(&cli, &texts, p, &announce),
@@ -378,11 +397,9 @@ fn speak_mbrola(
         .pitch
         .or_else(|| espeak_ng::voices::voice_pitch(data_dir, &mb.language))
     {
-        voice.pitch_hz = espeak_ng::synthesize::intonation::base_pitch_hz(
-            p1 as f64,
-            cli.pitch.unwrap_or(50),
-        )
-        .round() as u32;
+        voice.pitch_hz =
+            espeak_ng::synthesize::intonation::base_pitch_hz(p1 as f64, cli.pitch.unwrap_or(50))
+                .round() as u32;
         voice.pitch_range_units = (p2 - p1) as f64 * 108.0;
     }
     let synth = Synthesizer::new(voice);
@@ -436,13 +453,21 @@ fn announcement(cli: &Cli, text: &str) -> std::io::Result<Announcement> {
         return Ok(Vec::new());
     }
     let lines = phoneme_lines(cli, text)?;
-    let mut traces = if cli.trace_rules { trace_clauses(cli, text)?.into_iter() } else { Vec::new().into_iter() };
+    let mut traces = if cli.trace_rules {
+        trace_clauses(cli, text)?.into_iter()
+    } else {
+        Vec::new().into_iter()
+    };
     let last = lines.len() - 1;
     Ok(lines
         .into_iter()
         .enumerate()
         .map(|(ix, line)| {
-            let trace = if ix == last { traces.by_ref().collect() } else { traces.next().unwrap_or_default() };
+            let trace = if ix == last {
+                traces.by_ref().collect()
+            } else {
+                traces.next().unwrap_or_default()
+            };
             format!("{trace}{line}\n")
         })
         .collect())
@@ -450,7 +475,11 @@ fn announcement(cli: &Cli, text: &str) -> std::io::Result<Announcement> {
 
 /// `fopen(--phonout, "w")` at start-up, so an empty result still leaves a file.
 fn create_phonout(cli: &Cli) {
-    if let Some(path) = cli.phonout.as_ref().filter(|p| std::fs::File::create(p).is_err()) {
+    if let Some(path) = cli
+        .phonout
+        .as_ref()
+        .filter(|p| std::fs::File::create(p).is_err())
+    {
         eprintln!("Can't write to: {}", path.display());
         std::process::exit(1);
     }
@@ -501,12 +530,20 @@ fn run_compile(lang_arg: &str, cli: &Cli) -> std::io::Result<()> {
     use espeak_ng::dictionary::compile_files::{compile_for_voice, CompileVoice};
 
     let data_dir = resolved_data_dir(cli.path_override.as_deref());
-    let name = if lang_arg.is_empty() { &cli.voice } else { lang_arg };
+    let name = if lang_arg.is_empty() {
+        &cli.voice
+    } else {
+        lang_arg
+    };
     let voice = CompileVoice::named(&data_dir, name);
     let source = data_dir.join("");
     match compile_for_voice(&data_dir, &voice, source.as_os_str(), &voice.dictionary) {
         Ok((out, size)) => {
-            eprintln!("Compiled {} → {} ({size} bytes)", voice.dictionary, out.display());
+            eprintln!(
+                "Compiled {} → {} ({size} bytes)",
+                voice.dictionary,
+                out.display()
+            );
             Ok(())
         }
         Err(error) => {
@@ -571,7 +608,10 @@ fn run_compile_phonemes(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
     let n_ph: usize = tables.iter().map(|t| t.phonemes.len()).sum();
     eprintln!(
         "Compiled {} phoneme table(s), {} phonemes → {} ({} bytes)",
-        tables.len(), n_ph, out.display(), bytes.len()
+        tables.len(),
+        n_ph,
+        out.display(),
+        bytes.len()
     );
     eprintln!("Note: phoneme table only — phonindex/phondata are not regenerated.");
     Ok(())
@@ -621,7 +661,11 @@ fn pad_bytes(s: &str, width: usize) -> String {
 }
 
 fn voice_line(v: &Voice) -> String {
-    let age = if v.age == 0 { " --".to_string() } else { format!("{:>3}", v.age) };
+    let age = if v.age == 0 {
+        " --".to_string()
+    } else {
+        format!("{:>3}", v.age)
+    };
     let name = v.name.replace(' ', "_");
     let mut line = format!(
         "{:>2}  {}{}/{}      {} {} ",
@@ -641,8 +685,11 @@ fn voice_line(v: &Voice) -> String {
 /// `--voices[=<lang>]`, byte for byte as C's `DisplayVoices`.
 fn print_voices(cli: &Cli) {
     let data = resolved_data_dir(cli.path_override.as_deref());
-    let voices =
-        listed_voices(&data, espeak_ng::voices::list_catalog(&data), cli.voices_filter.as_deref());
+    let voices = listed_voices(
+        &data,
+        espeak_ng::voices::list_catalog(&data),
+        cli.voices_filter.as_deref(),
+    );
     println!(
         "Pty Language       Age/Gender VoiceName          File                 Other Languages"
     );
@@ -751,7 +798,10 @@ fn trace_clauses(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
         .collect())
 }
 
-fn trace_clause(events: &[espeak_ng::dictionary::rules::TraceEvent], phdata: &PhonemeData) -> String {
+fn trace_clause(
+    events: &[espeak_ng::dictionary::rules::TraceEvent],
+    phdata: &PhonemeData,
+) -> String {
     use espeak_ng::dictionary::rules::TraceEvent;
 
     let mut out = String::new();
@@ -827,7 +877,10 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
     let (lang, table) = match &mb {
         Some(v) => {
             let bytes = std::fs::read(data_dir.join("mbrola_ph").join(&v.phtrans))?;
-            (v.language.clone(), MbrolaTable::parse(&bytes).map_err(ioerr)?)
+            (
+                v.language.clone(),
+                MbrolaTable::parse(&bytes).map_err(ioerr)?,
+            )
         }
         None => (cli.voice.clone(), MbrolaTable::default()),
     };
@@ -880,9 +933,8 @@ fn apply_voice_apostrophe(cli: &Cli, translator: &mut Translator) {
 /// The phoneme text of one synthesis input, one entry per clause line.
 fn phoneme_lines(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
     let data_dir = resolved_data_dir(cli.path_override.as_deref());
-    let mut translator = Translator::new(&cli.voice, Some(&data_dir)).map_err(|e| {
-        std::io::Error::other(format!("{e}"))
-    })?;
+    let mut translator = Translator::new(&cli.voice, Some(&data_dir))
+        .map_err(|e| std::io::Error::other(format!("{e}")))?;
     apply_voice_apostrophe(cli, &mut translator);
     if let Some(k) = cli.capitals {
         translator.options.capitals = k as u8;
@@ -903,14 +955,15 @@ fn phoneme_lines(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
         return markup_phoneme_lines(cli, &translator, text);
     }
     let line = if cli.ipa {
-        translator.text_to_ipa_clauses(text).map_err(|e| std::io::Error::other(format!("{e}")))?
+        translator
+            .text_to_ipa_clauses(text)
+            .map_err(|e| std::io::Error::other(format!("{e}")))?
     } else {
         let codes = translator
             .translate_to_clause_codes(text)
             .map_err(|e| std::io::Error::other(format!("{e}")))?;
-        let mut phdata = PhonemeData::load(&data_dir).map_err(|e| {
-            std::io::Error::other(format!("{e}"))
-        })?;
+        let mut phdata =
+            PhonemeData::load(&data_dir).map_err(|e| std::io::Error::other(format!("{e}")))?;
         // Same resolution as the library path (voice `phonemes` directive, then
         // the primary subtag) so a regional locale without its own table — pt-br,
         // fr-ca, en-gb — doesn't fail here after working in `--ipa`.
@@ -920,25 +973,52 @@ fn phoneme_lines(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
             translator.options.lang.as_str(),
         )
         .map_err(|e| std::io::Error::other(format!("{e}")))?;
-        format_x(&codes, &phdata, cli.sep, cli.tie, &data_dir, translator.options.lang.as_str())
+        format_x(
+            &codes,
+            &phdata,
+            cli.sep,
+            cli.tie,
+            &data_dir,
+            translator.options.lang.as_str(),
+        )
     };
 
     Ok(line.split('\n').map(str::to_string).collect())
 }
 
 /// C `SpeakNextClause` prints `"%s\n"` for every clause the reader returns.
-fn markup_phoneme_lines(cli: &Cli, translator: &Translator, text: &str) -> std::io::Result<Vec<String>> {
+fn markup_phoneme_lines(
+    cli: &Cli,
+    translator: &Translator,
+    text: &str,
+) -> std::io::Result<Vec<String>> {
     let ioerr = |e: espeak_ng::Error| std::io::Error::other(format!("{e}"));
     let settings = espeak_ng::translate::ssml_driver::SsmlSettings {
         rate_wpm: cli.rate.map_or(175, |r| r as i32),
         break_mul: cli.ssml_break.map_or(100, |b| b as i32),
-        base_variant: espeak_ng::translate::split_voice_variant(&cli.voice).1.unwrap_or_default().to_string(),
+        base_variant: espeak_ng::translate::split_voice_variant(&cli.voice)
+            .1
+            .unwrap_or_default()
+            .to_string(),
     };
     let base = resolved_data_dir(cli.path_override.as_deref()).join("soundicons");
     let table = std::cell::RefCell::new(espeak_ng::SoundIconTable::new(22_050));
-    let load = |path: &str| table.borrow_mut().load_file(path, &base).ok().map(|ix| ix as i32);
-    let doc = translator.translate_ssml_with_sounds(text, settings, &load).map_err(ioerr)?;
-    let lines = if cli.ipa { doc.ipa_lines(false) } else { doc.mnemonic_lines(cli.sep, cli.tie) }.map_err(ioerr)?;
+    let load = |path: &str| {
+        table
+            .borrow_mut()
+            .load_file(path, &base)
+            .ok()
+            .map(|ix| ix as i32)
+    };
+    let doc = translator
+        .translate_ssml_with_sounds(text, settings, &load)
+        .map_err(ioerr)?;
+    let lines = if cli.ipa {
+        doc.ipa_lines(false)
+    } else {
+        doc.mnemonic_lines(cli.sep, cli.tie)
+    }
+    .map_err(ioerr)?;
     Ok(lines)
 }
 
@@ -973,7 +1053,10 @@ fn fgets_chunks(bytes: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     while !rest.is_empty() {
         let limit = rest.len().min(999);
-        let end = rest[..limit].iter().position(|&b| b == b'\n').map_or(limit, |p| p + 1);
+        let end = rest[..limit]
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(limit, |p| p + 1);
         out.push(&rest[..end]);
         rest = &rest[end..];
     }
@@ -1016,7 +1099,11 @@ fn gather_texts(cli: &Cli) -> std::io::Result<Vec<String>> {
     }
     let input = read_stdin()?;
     if cli.stdin_all {
-        return Ok(if input.is_empty() { Vec::new() } else { vec![decode(&input)] });
+        return Ok(if input.is_empty() {
+            Vec::new()
+        } else {
+            vec![decode(&input)]
+        });
     }
     Ok(fgets_chunks(&input).into_iter().map(decode).collect())
 }
@@ -1041,7 +1128,12 @@ fn write_split_wavs(
 ) -> std::io::Result<()> {
     let pcm: Vec<i16> = chunks.concat();
     let limit = minutes as usize * 60 * rate as usize;
-    let cuts = split_cuts(chunks, &sentence_samples(events), split_buffer_samples(rate), limit);
+    let cuts = split_cuts(
+        chunks,
+        &sentence_samples(events),
+        split_buffer_samples(rate),
+        limit,
+    );
     for (n, w) in cuts.windows(2).enumerate() {
         let mut buf = Vec::new();
         write_wav_16_mono(&mut buf, &pcm[w[0]..w[1]], rate)
@@ -1055,7 +1147,12 @@ fn write_split_wavs(
 /// file the probe created is removed again.
 fn part_is_writable(path: &Path) -> bool {
     let existed = std::fs::symlink_metadata(path).is_ok();
-    let writable = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(path).is_ok();
+    let writable = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .is_ok();
     if writable && !existed {
         let _ = std::fs::remove_file(path);
     }
@@ -1102,7 +1199,11 @@ fn split_cuts(chunks: &[Vec<i16>], sentences: &[usize], size: usize, limit: usiz
         let last = k + 1 == chunks.len();
         for buf in (start..end).step_by(size) {
             let buf_end = (buf + size).min(end);
-            let hi = if last && buf_end == end { usize::MAX } else { buf_end };
+            let hi = if last && buf_end == end {
+                usize::MAX
+            } else {
+                buf_end
+            };
             let first = sentences.partition_point(|&s| s < buf);
             if sentences.get(first).is_some_and(|&s| s < hi) && in_file > limit {
                 cuts.push(buf);
@@ -1129,7 +1230,11 @@ fn write_wav_16_mono(w: &mut Vec<u8>, samples: &[i16], sample_rate: u32) -> std:
 const SHORT_OPTIONS: &str = "a:b:Dd:f:g:hk:l:mp:P:qs:v:w:xXz";
 
 const fn long(name: &'static str, has_arg: HasArg, abbreviable: bool) -> LongOpt {
-    LongOpt { name, has_arg, abbreviable }
+    LongOpt {
+        name,
+        has_arg,
+        abbreviable,
+    }
 }
 
 /// C's `long_options` order, which fixes the order of an "ambiguous" listing.
@@ -1169,7 +1274,8 @@ fn positive(n: i32) -> Option<u32> {
 /// `sscanf("%d")`: the leading integer, if the text starts with one.
 fn scan_int(s: &str) -> Option<i32> {
     let t = s.trim_start().trim_start_matches(['-', '+']);
-    t.starts_with(|c: char| c.is_ascii_digit()).then(|| getopt::atoi(s))
+    t.starts_with(|c: char| c.is_ascii_digit())
+        .then(|| getopt::atoi(s))
 }
 
 /// Fold `-b <n>` into the encoding flags: `n <= 4` is OR-ed in, anything else
@@ -1233,7 +1339,10 @@ impl WavOut for std::io::BufWriter<std::io::Stdout> {
 /// Standard output as a WAV destination: C never patches the header sizes of
 /// stdout, even when it is redirected to a regular file.
 fn wav_stdout_target() -> Box<dyn WavOut> {
-    Box::new(std::io::BufWriter::with_capacity(1 << 16, std::io::stdout()))
+    Box::new(std::io::BufWriter::with_capacity(
+        1 << 16,
+        std::io::stdout(),
+    ))
 }
 
 /// One WAV plus the phoneme text printed while it is written. C's phoneme trace
@@ -1249,7 +1358,13 @@ struct WavStream<'a> {
 
 impl<'a> WavStream<'a> {
     fn new(cli: &'a Cli, rate: u32, out: Box<dyn WavOut>) -> Self {
-        Self { cli, out, rate, written: 0, started: false }
+        Self {
+            cli,
+            out,
+            rate,
+            written: 0,
+            started: false,
+        }
     }
 
     fn print(&mut self, text: &str) -> std::io::Result<()> {
@@ -1276,7 +1391,12 @@ impl<'a> WavStream<'a> {
 
     /// A clause's phoneme line comes out before its audio; the final chunk also
     /// flushes any lines the synthesizer did not split into their own chunk.
-    fn clause(&mut self, due: &mut VecDeque<String>, chunk: &[i16], last: bool) -> std::io::Result<()> {
+    fn clause(
+        &mut self,
+        due: &mut VecDeque<String>,
+        chunk: &[i16],
+        last: bool,
+    ) -> std::io::Result<()> {
         let n = if last { due.len() } else { due.len().min(1) };
         due.drain(..n).try_for_each(|text| self.print(&text))?;
         self.audio(chunk)
@@ -1285,7 +1405,8 @@ impl<'a> WavStream<'a> {
     fn finish(mut self) -> std::io::Result<()> {
         self.open()?;
         self.out.flush()?;
-        self.out.patch_header(&wav_header(self.rate, Some(self.written)))?;
+        self.out
+            .patch_header(&wav_header(self.rate, Some(self.written)))?;
         Ok(())
     }
 }
@@ -1318,16 +1439,24 @@ fn stream_wav(
 }
 
 fn parse_args(args: Vec<OsString>) -> Cli {
-    let words: Vec<String> = args.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    let words: Vec<String> = args
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     let parsed = getopt::parse(&words, SHORT_OPTIONS, LONG_OPTIONS);
-    let mut cli = Cli { voice: "en".to_string(), ..Default::default() };
+    let mut cli = Cli {
+        voice: "en".to_string(),
+        ..Default::default()
+    };
     for opt in &parsed.opts {
         if apply_option(&mut cli, opt) {
             return cli;
         }
     }
     cli.positionals = parsed.positionals.into_iter().map(OsString::from).collect();
-    cli.error_exit = parsed.error.map(|m| (format!("{}: {m}", argv0_display()), 0));
+    cli.error_exit = parsed
+        .error
+        .map(|m| (format!("{}: {m}", argv0_display()), 0));
     // Upstream keeps one separator *character* and a sticky tie *flag*, so the
     // character belongs to whichever mode the last of `--sep`/`--tie` selected.
     if cli.tie_mode {
@@ -1377,7 +1506,11 @@ fn apply_short(cli: &mut Cli, c: char, arg: &str) -> bool {
 
 fn set_voice(cli: &mut Cli, arg: &str) {
     let name: String = arg.chars().take(39).collect();
-    cli.voice = if name.is_empty() { "en".to_string() } else { name.to_ascii_lowercase() };
+    cli.voice = if name.is_empty() {
+        "en".to_string()
+    } else {
+        name.to_ascii_lowercase()
+    };
     cli.voice_raw = Some(name);
 }
 
@@ -1435,7 +1568,9 @@ fn apply_plain_long(cli: &mut Cli, name: &str, arg: Option<&str>) {
         "stdin" => cli.stdin_all = true,
         "stdout" => set_wave_out(cli, "stdout"),
         "punct" => cli.punct = Some(punct_list(arg)),
-        "split" => cli.split_minutes = Some(arg.map_or(30, |a| nonneg(getopt::atoi(a)).unwrap_or(0))),
+        "split" => {
+            cli.split_minutes = Some(arg.map_or(30, |a| nonneg(getopt::atoi(a)).unwrap_or(0)))
+        }
         "path" => cli.path_override = arg.map(PathBuf::from),
         "phonout" => cli.phonout = arg.map(PathBuf::from),
         "pho" => cli.pho = true,
@@ -1588,7 +1723,8 @@ mod tests {
     use super::part_is_writable;
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("espeak-cli-probe-{}-{name}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("espeak-cli-probe-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("scratch dir");
         dir
     }
@@ -1614,7 +1750,10 @@ mod tests {
         let link = dir.join("out_01.wav");
         std::os::unix::fs::symlink(dir.join("target.wav"), &link).expect("link");
         assert!(part_is_writable(&link));
-        assert!(std::fs::symlink_metadata(&link).expect("link kept").file_type().is_symlink());
+        assert!(std::fs::symlink_metadata(&link)
+            .expect("link kept")
+            .file_type()
+            .is_symlink());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

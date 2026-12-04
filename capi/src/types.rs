@@ -48,7 +48,8 @@ pub const EVENT_PHONEME: c_int = 7;
 pub const EVENT_SAMPLERATE: c_int = 8;
 
 pub const N_SPEECH_PARAM: usize = 15;
-pub const PARAM_DEFAULTS: [i32; N_SPEECH_PARAM] = [0, 175, 100, 50, 50, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0];
+pub const PARAM_DEFAULTS: [i32; N_SPEECH_PARAM] =
+    [0, 175, 100, 50, 50, 0, 0, 0, 0, 0, 100, 0, 0, 0, 0];
 
 #[repr(C)]
 #[derive(Clone, Copy)]

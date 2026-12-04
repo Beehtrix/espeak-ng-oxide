@@ -37,9 +37,16 @@ enum Piece<'a> {
 fn command_len(rest: &str) -> Option<usize> {
     let b = rest.as_bytes();
     let sign = usize::from(matches!(b.get(1), Some(b'+' | b'-')));
-    let digits = b[1 + sign..].iter().take_while(|c| c.is_ascii_digit()).count();
+    let digits = b[1 + sign..]
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
     let at = 1 + sign + digits;
-    let letter = rest.get(at..)?.chars().next().filter(|&l| super::is_command_letter(l))?;
+    let letter = rest
+        .get(at..)?
+        .chars()
+        .next()
+        .filter(|&l| super::is_command_letter(l))?;
     Some(at + letter.len_utf8())
 }
 
@@ -65,9 +72,15 @@ fn pieces(text: &str) -> Vec<Piece<'_>> {
 }
 
 /// Tokens of one clause's text, cut the way the say-as mode in force cuts them.
-pub(crate) fn tokenize_clause(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<Token> {
+pub(crate) fn tokenize_clause(
+    text: &str,
+    grammar: &NumberGrammar,
+    state: &mut SayAs,
+) -> Vec<Token> {
     let pieces = pieces(text);
-    let sets_mode = pieces.iter().any(|p| matches!(p, Piece::Command(c) if c.ends_with('Y')));
+    let sets_mode = pieces
+        .iter()
+        .any(|p| matches!(p, Piece::Command(c) if c.ends_with('Y')));
     if state.mode == 0 && !sets_mode {
         return tokenize_marked(text, grammar);
     }
@@ -89,7 +102,10 @@ pub(crate) fn tokenize_clause(text: &str, grammar: &NumberGrammar, state: &mut S
 fn note_mode(token: &Token, state: &mut SayAs) {
     if let Token::Embedded(cmd) = token {
         if cmd.letter == 'Y' {
-            *state = SayAs { mode: cmd.value.max(0), digits_seen: 0 };
+            *state = SayAs {
+                mode: cmd.value.max(0),
+                digits_seen: 0,
+            };
         }
     }
 }
@@ -98,7 +114,9 @@ fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<
     match state.mode {
         m if m & 0xf0 == CHARS_GROUP => spelled_words(text, (m & 0xf) as u8, true, grammar),
         KEY => key_words(text, grammar),
-        m if m & 0xf0 == DIGITS => digit_words(&group_digits(text, (m & 0xf) as usize, state), grammar),
+        m if m & 0xf0 == DIGITS => {
+            digit_words(&group_digits(text, (m & 0xf) as usize, state), grammar)
+        }
         _ => tokenize_marked(text, grammar),
     }
 }
@@ -134,7 +152,12 @@ fn whitespace_words(text: &str, word: impl Fn(&str) -> Vec<Token>) -> Vec<Token>
 fn spelled_words(text: &str, mode: u8, pause: bool, grammar: &NumberGrammar) -> Vec<Token> {
     whitespace_words(text, |w| {
         let words = spelled_digit_groups(w, grammar).into_iter();
-        let spelled = words.enumerate().map(|(ix, text)| Token::Spelled { text, mode, pause, continues: ix > 0 });
+        let spelled = words.enumerate().map(|(ix, text)| Token::Spelled {
+            text,
+            mode,
+            pause,
+            continues: ix > 0,
+        });
         spelled.flat_map(|t| [Token::Space, t]).skip(1).collect()
     })
 }
@@ -143,20 +166,38 @@ fn spelled_words(text: &str, mode: u8, pause: bool, grammar: &NumberGrammar) -> 
 /// up, and read by the rules, under its `_`-prefixed name.
 fn key_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     whitespace_words(text, |w| match w.chars().count() {
-        1 => vec![Token::Spelled { text: w.to_lowercase(), mode: KEY_CHAR, pause: false, continues: false }],
-        _ => tokenize_marked(&w.to_lowercase(), grammar).into_iter().map(key_token).collect(),
+        1 => vec![Token::Spelled {
+            text: w.to_lowercase(),
+            mode: KEY_CHAR,
+            pause: false,
+            continues: false,
+        }],
+        _ => tokenize_marked(&w.to_lowercase(), grammar)
+            .into_iter()
+            .map(key_token)
+            .collect(),
     })
 }
 
 fn key_token(token: Token) -> Token {
-    let spelled = |text: String| Token::Spelled { text, mode: SINGLE_CHARS, pause: false, continues: false };
+    let spelled = |text: String| Token::Spelled {
+        text,
+        mode: SINGLE_CHARS,
+        pause: false,
+        continues: false,
+    };
     match token {
         Token::Word(w) if w.chars().count() == 1 => spelled(w),
         Token::Word(w) => Token::Word(format!("_{w}")),
         Token::Number(NumberToken::Cardinal(d)) if d.len() == 1 => spelled(d),
         Token::Number(NumberToken::Cardinal(d)) => Token::Word(format!("_{d}")),
         Token::Punctuation(c) | Token::Operator(c) if super::is_spoken_symbol(c) => {
-            Token::Spelled { text: c.to_string(), mode: KEY_CHAR, pause: false, continues: false }
+            Token::Spelled {
+                text: c.to_string(),
+                mode: KEY_CHAR,
+                pause: false,
+                continues: false,
+            }
         }
         other => other,
     }
@@ -186,7 +227,11 @@ fn group_digits(text: &str, n: usize, state: &mut SayAs) -> String {
 
 /// C `TranslateNumber` declines a number while `option_sayas == SAYAS_DIGITS1`, so its digits
 /// are spoken one by one.  `mode` is the say-as mode at the start of `tokens`.
-pub(crate) fn individual_digit_tokens(tokens: Vec<Token>, mode: i32, grammar: &NumberGrammar) -> Vec<Token> {
+pub(crate) fn individual_digit_tokens(
+    tokens: Vec<Token>,
+    mode: i32,
+    grammar: &NumberGrammar,
+) -> Vec<Token> {
     let mut mode = mode;
     tokens
         .into_iter()
@@ -195,7 +240,9 @@ pub(crate) fn individual_digit_tokens(tokens: Vec<Token>, mode: i32, grammar: &N
                 mode = cmd.value.max(0);
                 vec![Token::Embedded(cmd)]
             }
-            Token::Number(NumberToken::Cardinal(d) | NumberToken::Grouped(d)) if mode == DIGITS1 => {
+            Token::Number(NumberToken::Cardinal(d) | NumberToken::Grouped(d))
+                if mode == DIGITS1 =>
+            {
                 broken_digit_words(&d, grammar)
             }
             other => vec![other],
@@ -226,8 +273,16 @@ fn broken_digit_groups(digits: &str, grammar: &NumberGrammar) -> Option<Vec<Stri
     let last = groups.len() - 1;
     let mut start = 0;
     let words = groups.iter().enumerate().map(|(ix, group)| {
-        let padding = if pad && ix > 0 { zero_padding(digits.len() - start, grammar.break_numbers) } else { "" };
-        let sep = grammar.group_separator.filter(|_| ix < last).map(String::from).unwrap_or_default();
+        let padding = if pad && ix > 0 {
+            zero_padding(digits.len() - start, grammar.break_numbers)
+        } else {
+            ""
+        };
+        let sep = grammar
+            .group_separator
+            .filter(|_| ix < last)
+            .map(String::from)
+            .unwrap_or_default();
         start += group.len();
         format!("{padding}{group}{sep}")
     });
@@ -252,7 +307,11 @@ fn spelled_digit_groups(word: &str, grammar: &NumberGrammar) -> Vec<String> {
 /// The zeros C writes before a group that `remaining` digits start, when the group after it
 /// would be one or two digits long.
 fn zero_padding(remaining: usize, break_numbers: u32) -> &'static str {
-    let breaks_at = |back: usize| remaining.checked_sub(back).is_some_and(|n| break_numbers & (1 << n) != 0);
+    let breaks_at = |back: usize| {
+        remaining
+            .checked_sub(back)
+            .is_some_and(|n| break_numbers & (1 << n) != 0)
+    };
     match (breaks_at(1), breaks_at(2)) {
         (true, true) => "000",
         (true, false) => "00",

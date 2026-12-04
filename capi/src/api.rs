@@ -11,16 +11,19 @@ use std::sync::OnceLock;
 use espeak_ng::dictionary::compile_files::CompileError;
 use espeak_ng::translate::start::StartAt;
 
-use crate::ops::{self, Job};
 use crate::delivery::{deliver, Flow, Target, Trace};
-use crate::ptr::{c_string, read_ptr, text_arg, text_window, voice_criteria, wide_list, write_out, write_ptr};
+use crate::ops::{self, Job};
+use crate::ptr::{
+    c_string, read_ptr, text_arg, text_window, voice_criteria, wide_list, write_out, write_ptr,
+};
 use crate::settings::Settings;
 use crate::state::{self, with_state, State, CANCEL};
 use crate::types::{
     CFile, EspeakVoice, PhonemeCallback, SynthCallback, UriCallback, WChar, AUDIO_OUTPUT_RETRIEVAL,
     AUDIO_OUTPUT_SYNCHRONOUS, EE_INTERNAL_ERROR, EE_NOT_FOUND, EE_OK, ENOUTPUT_MODE_SPEAK_AUDIO,
-    ENOUTPUT_MODE_SYNCHRONOUS, ENS_AUDIO_ERROR, ENS_COMPILE_ERROR, ENS_NOT_INITIALIZED, ENS_NOT_SUPPORTED, ENS_OK,
-    ENS_UNKNOWN_TEXT_ENCODING, ENS_VOICE_NOT_FOUND, N_SPEECH_PARAM, PARAM_DEFAULTS, PHONEMES, SSML,
+    ENOUTPUT_MODE_SYNCHRONOUS, ENS_AUDIO_ERROR, ENS_COMPILE_ERROR, ENS_NOT_INITIALIZED,
+    ENS_NOT_SUPPORTED, ENS_OK, ENS_UNKNOWN_TEXT_ENCODING, ENS_VOICE_NOT_FOUND, N_SPEECH_PARAM,
+    PARAM_DEFAULTS, PHONEMES, SSML,
 };
 use crate::voicetab::VoiceTable;
 
@@ -68,7 +71,12 @@ fn start(path: Option<PathBuf>, mode: c_int, buflength: c_int) -> c_int {
 /// # Safety
 /// `path` is null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn espeak_Initialize(output: c_int, buflength: c_int, path: *const c_char, options: c_int) -> c_int {
+pub unsafe extern "C" fn espeak_Initialize(
+    output: c_int,
+    buflength: c_int,
+    path: *const c_char,
+    options: c_int,
+) -> c_int {
     guard(EE_INTERNAL_ERROR, || {
         let mode = match output {
             AUDIO_OUTPUT_RETRIEVAL => 0,
@@ -90,7 +98,9 @@ pub unsafe extern "C" fn espeak_Initialize(output: c_int, buflength: c_int, path
 /// `path` is null or a NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn espeak_ng_InitializePath(path: *const c_char) {
-    guard((), || state::set_pending_path(c_string(path).map(PathBuf::from)));
+    guard((), || {
+        state::set_pending_path(c_string(path).map(PathBuf::from))
+    });
 }
 
 /// # Safety
@@ -106,7 +116,11 @@ pub unsafe extern "C" fn espeak_ng_Initialize(context: *mut *mut c_void) -> c_in
 /// # Safety
 /// `_device` is unused.
 #[no_mangle]
-pub unsafe extern "C" fn espeak_ng_InitializeOutput(mode: c_int, buflength: c_int, _device: *const c_char) -> c_int {
+pub unsafe extern "C" fn espeak_ng_InitializeOutput(
+    mode: c_int,
+    buflength: c_int,
+    _device: *const c_char,
+) -> c_int {
     guard(ENS_NOT_INITIALIZED, || {
         if mode & ENOUTPUT_MODE_SPEAK_AUDIO != 0 {
             return ENS_AUDIO_ERROR;
@@ -171,9 +185,16 @@ fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_i
         let uid = if retrieval { s.next_uid } else { 0 };
         s.next_uid += u32::from(retrieval);
         s.settings.phoneme_input = req.flags & PHONEMES != 0;
-        (s.settings.clone(), s.buflength_ms, uid, retrieval, (s.phoneme_trace, s.trace_stream))
+        (
+            s.settings.clone(),
+            s.buflength_ms,
+            uid,
+            retrieval,
+            (s.phoneme_trace, s.trace_stream),
+        )
     });
-    let Some((settings, buflength_ms, uid, retrieval, (trace_mode, trace_stream))) = snapshot else {
+    let Some((settings, buflength_ms, uid, retrieval, (trace_mode, trace_stream))) = snapshot
+    else {
         return ENS_NOT_INITIALIZED;
     };
     let lookup = settings.clone();
@@ -190,7 +211,13 @@ fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_i
     };
     let callbacks = state::callbacks();
     let plain_text = req_flags & SSML == 0;
-    let target = callbacks.synth.map(|callback| Target { callback, uid, user_data, retrieval, plain_text });
+    let target = callbacks.synth.map(|callback| Target {
+        callback,
+        uid,
+        user_data,
+        retrieval,
+        plain_text,
+    });
     let print = trace_mode & 0xf != 0;
     let wants_lines = print || callbacks.phoneme.is_some();
     let mut known: Vec<i32> = Vec::new();
@@ -216,12 +243,27 @@ fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_i
             true => ops::replace_lines(&lookup, &job.text, trace_mode),
             false => Vec::new(),
         };
-        let trace = Trace { lines, replaced, print, stream: trace_stream, callback: callbacks.phoneme };
+        let trace = Trace {
+            lines,
+            replaced,
+            print,
+            stream: trace_stream,
+            callback: callbacks.phoneme,
+        };
         let mut before = |k: usize| answer_uri_calls(&rendered, &mut known, k, callbacks.uri);
-        match deliver(target.as_ref(), &rendered.clauses, &trace, from, &mut before) {
+        match deliver(
+            target.as_ref(),
+            &rendered.clauses,
+            &trace,
+            from,
+            &mut before,
+        ) {
             Flow::Done => return ENS_OK,
             Flow::Stopped { clause, samples } => {
-                let total: usize = rendered.clauses.get(clause).map_or(0, |b| b.iter().map(|x| x.samples.len()).sum());
+                let total: usize = rendered
+                    .clauses
+                    .get(clause)
+                    .map_or(0, |b| b.iter().map(|x| x.samples.len()).sum());
                 globals.restore(&pre_call);
                 ops::settle_after_stop(&job, &known, clause, (samples < total).then_some(samples));
                 return ENS_OK;
@@ -234,8 +276,15 @@ fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_i
 /// Call the URI callback for the `<audio>` tags the reader met in clauses up to `k`, as C does
 /// while it reads a clause.  The rendering assumed the callback accepts each one; true when one
 /// refused, which means the clauses from `k` on must be rendered again.
-fn answer_uri_calls(rendered: &ops::Rendered, known: &mut Vec<i32>, k: usize, uri: Option<UriCallback>) -> bool {
-    let (Some(markup), Some(callback)) = (&rendered.markup, uri) else { return false };
+fn answer_uri_calls(
+    rendered: &ops::Rendered,
+    known: &mut Vec<i32>,
+    k: usize,
+    uri: Option<UriCallback>,
+) -> bool {
+    let (Some(markup), Some(callback)) = (&rendered.markup, uri) else {
+        return false;
+    };
     while let Some(call) = markup.uri_calls.get(known.len()).filter(|c| c.clause <= k) {
         let reply = ops::call_uri(callback, &call.uri, call.base.as_deref());
         known.push(reply);
@@ -277,7 +326,14 @@ pub unsafe extern "C" fn espeak_Synth(
     unique_identifier: *mut c_uint,
     user_data: *mut c_void,
 ) -> c_int {
-    status_to_ee(synth_text(text, position, position_type, flags, unique_identifier, user_data))
+    status_to_ee(synth_text(
+        text,
+        position,
+        position_type,
+        flags,
+        unique_identifier,
+        user_data,
+    ))
 }
 
 /// # Safety
@@ -293,7 +349,14 @@ pub unsafe extern "C" fn espeak_ng_Synthesize(
     unique_identifier: *mut c_uint,
     user_data: *mut c_void,
 ) -> c_int {
-    synth_text(text, position, position_type, flags, unique_identifier, user_data)
+    synth_text(
+        text,
+        position,
+        position_type,
+        flags,
+        unique_identifier,
+        user_data,
+    )
 }
 
 unsafe fn synth_mark(
@@ -308,7 +371,15 @@ unsafe fn synth_mark(
             return ENS_UNKNOWN_TEXT_ENCODING;
         };
         let start = c_string(index_mark).map(StartAt::Mark);
-        synthesize(Request { text, flags: flags | SSML, start }, uid_out, user_data)
+        synthesize(
+            Request {
+                text,
+                flags: flags | SSML,
+                start,
+            },
+            uid_out,
+            user_data,
+        )
     })
 }
 
@@ -324,7 +395,13 @@ pub unsafe extern "C" fn espeak_Synth_Mark(
     unique_identifier: *mut c_uint,
     user_data: *mut c_void,
 ) -> c_int {
-    status_to_ee(synth_mark(text, index_mark, flags, unique_identifier, user_data))
+    status_to_ee(synth_mark(
+        text,
+        index_mark,
+        flags,
+        unique_identifier,
+        user_data,
+    ))
 }
 
 /// # Safety
@@ -343,7 +420,11 @@ pub unsafe extern "C" fn espeak_ng_SynthesizeMark(
 }
 
 fn speak_character(code: u32) -> c_int {
-    let req = Request { text: ops::character_markup(code), flags: SSML, start: None };
+    let req = Request {
+        text: ops::character_markup(code),
+        flags: SSML,
+        start: None,
+    };
     synthesize(req, ptr::null_mut(), ptr::null_mut())
 }
 
@@ -355,7 +436,11 @@ unsafe fn speak_key(key: *const c_char) -> c_int {
             match (chars.next(), chars.next()) {
                 (Some(c), None) => speak_character(c as u32),
                 _ => synthesize(
-                    Request { text: k, flags: 0, start: None },
+                    Request {
+                        text: k,
+                        flags: 0,
+                        start: None,
+                    },
                     ptr::null_mut(),
                     ptr::null_mut(),
                 ),
@@ -380,7 +465,9 @@ pub unsafe extern "C" fn espeak_ng_SpeakKeyName(key_name: *const c_char) -> c_in
 
 #[no_mangle]
 pub extern "C" fn espeak_Char(character: WChar) -> c_int {
-    status_to_ee(guard(ENS_NOT_SUPPORTED, || speak_character(character as u32)))
+    status_to_ee(guard(ENS_NOT_SUPPORTED, || {
+        speak_character(character as u32)
+    }))
 }
 
 #[no_mangle]
@@ -424,7 +511,9 @@ pub extern "C" fn espeak_ng_Synchronize() -> c_int {
 // ---------------------------------------------------------- parameters
 
 fn param_index(parameter: c_int) -> Option<usize> {
-    usize::try_from(parameter).ok().filter(|&i| i < N_SPEECH_PARAM)
+    usize::try_from(parameter)
+        .ok()
+        .filter(|&i| i < N_SPEECH_PARAM)
 }
 
 fn set_parameter(parameter: c_int, value: c_int, relative: c_int) -> c_int {
@@ -459,7 +548,9 @@ pub extern "C" fn espeak_GetParameter(parameter: c_int, current: c_int) -> c_int
         let Some(ix) = param_index(parameter) else {
             return 0;
         };
-        let live = (current != 0).then(|| with_state(|s| s.settings.params[ix])).flatten();
+        let live = (current != 0)
+            .then(|| with_state(|s| s.settings.params[ix]))
+            .flatten();
         live.unwrap_or(PARAM_DEFAULTS[ix])
     })
 }
@@ -467,7 +558,10 @@ pub extern "C" fn espeak_GetParameter(parameter: c_int, current: c_int) -> c_int
 unsafe fn set_punctuation(list: *const WChar) -> c_int {
     guard(ENS_NOT_INITIALIZED, || {
         let chars = wide_list(list).unwrap_or_default();
-        bool_status(with_state(|s| s.settings.punct_list = chars).is_some(), ENS_NOT_INITIALIZED)
+        bool_status(
+            with_state(|s| s.settings.punct_list = chars).is_some(),
+            ENS_NOT_INITIALIZED,
+        )
     })
 }
 
@@ -536,7 +630,12 @@ unsafe fn set_voice_file(name: *const c_char) -> c_int {
 unsafe fn set_voice_props(spec: *mut EspeakVoice) -> c_int {
     guard(ENS_NOT_INITIALIZED, || match voice_criteria(spec) {
         Some(c) => voice_status(with_state(|s| {
-            ops::select_by_properties(&mut s.settings, c.name.as_deref(), c.language.as_deref(), c.variant)
+            ops::select_by_properties(
+                &mut s.settings,
+                c.name.as_deref(),
+                c.language.as_deref(),
+                c.variant,
+            )
         })),
         None => ENS_VOICE_NOT_FOUND,
     })
@@ -588,7 +687,9 @@ pub unsafe extern "C" fn espeak_ng_SetVoiceByProperties(voice_spec: *mut EspeakV
 /// `voice_spec` is null or a readable `espeak_VOICE`.  The returned table is
 /// valid until the next call to this function or `espeak_Terminate`.
 #[no_mangle]
-pub unsafe extern "C" fn espeak_ListVoices(voice_spec: *mut EspeakVoice) -> *const *const EspeakVoice {
+pub unsafe extern "C" fn espeak_ListVoices(
+    voice_spec: *mut EspeakVoice,
+) -> *const *const EspeakVoice {
     guard(ptr::null(), || {
         let language = voice_criteria(voice_spec).and_then(|c| c.language);
         with_state(|s| {
@@ -632,13 +733,21 @@ unsafe fn text_to_phonemes(
         // SAFETY: the caller's text is NUL-terminated and of the width `textmode` names.
         let read = |units: usize| unsafe { text_window(p, textmode as c_uint, units) };
         let found = with_state(|s| {
-            let heard = s.walk.next_clause(&s.settings, p as usize, phonememode, &read).ok()?;
+            let heard = s
+                .walk
+                .next_clause(&s.settings, p as usize, phonememode, &read)
+                .ok()?;
             s.text_out = CString::new(heard.phonemes.replace('\0', "")).unwrap_or_default();
             Some((s.text_out.as_ptr(), heard.advance, heard.terminator))
         })
         .flatten();
         let advance = found.and_then(|(_, advance, _)| advance);
-        write_ptr(textptr.cast_mut(), advance.map_or(ptr::null(), |bytes| p.cast::<u8>().wrapping_add(bytes).cast()));
+        write_ptr(
+            textptr.cast_mut(),
+            advance.map_or(ptr::null(), |bytes| {
+                p.cast::<u8>().wrapping_add(bytes).cast()
+            }),
+        );
         let Some((out, _, term)) = found else {
             return ptr::null();
         };
@@ -651,7 +760,11 @@ unsafe fn text_to_phonemes(
 /// `textptr` points to a pointer to a NUL-terminated text; the result is valid
 /// until the next call.
 #[no_mangle]
-pub unsafe extern "C" fn espeak_TextToPhonemes(textptr: *const *const c_void, textmode: c_int, phonememode: c_int) -> *const c_char {
+pub unsafe extern "C" fn espeak_TextToPhonemes(
+    textptr: *const *const c_void,
+    textmode: c_int,
+    phonememode: c_int,
+) -> *const c_char {
     text_to_phonemes(textptr, textmode, phonememode, ptr::null_mut())
 }
 
@@ -697,7 +810,11 @@ fn compile_status(error: &CompileError) -> c_int {
 /// # Safety
 /// `path` is null or NUL-terminated; `_log` is not used.
 #[no_mangle]
-pub unsafe extern "C" fn espeak_CompileDictionary(path: *const c_char, _log: *mut CFile, _flags: c_int) {
+pub unsafe extern "C" fn espeak_CompileDictionary(
+    path: *const c_char,
+    _log: *mut CFile,
+    _flags: c_int,
+) {
     guard((), || {
         compile(path, ptr::null());
     });
@@ -787,7 +904,10 @@ fn status_message(status: c_int) -> String {
     match (fixed, status) {
         ("", 0..=255) => {
             let text = std::io::Error::from_raw_os_error(status).to_string();
-            text.split(" (os error").next().unwrap_or_default().to_string()
+            text.split(" (os error")
+                .next()
+                .unwrap_or_default()
+                .to_string()
         }
         ("", _) => format!("Unspecified error 0x{status:x}"),
         _ => fixed.to_string(),
@@ -801,12 +921,17 @@ extern "C" {
 /// # Safety
 /// `out` is null or an open C `FILE`; `_context` is not read.
 #[no_mangle]
-pub unsafe extern "C" fn espeak_ng_PrintStatusCodeMessage(status: c_int, out: *mut CFile, _context: *mut c_void) {
+pub unsafe extern "C" fn espeak_ng_PrintStatusCodeMessage(
+    status: c_int,
+    out: *mut CFile,
+    _context: *mut c_void,
+) {
     guard((), || {
         if out.is_null() {
             return;
         }
-        let line = CString::new(format!("Error: {}.\n", status_message(status))).unwrap_or_default();
+        let line =
+            CString::new(format!("Error: {}.\n", status_message(status))).unwrap_or_default();
         // SAFETY: `out` is a live `FILE*` supplied by the caller and `line`
         // is NUL-terminated.
         unsafe { fputs(line.as_ptr(), out) };
@@ -816,7 +941,11 @@ pub unsafe extern "C" fn espeak_ng_PrintStatusCodeMessage(status: c_int, out: *m
 /// # Safety
 /// `buffer` is null or writable for `length` bytes.
 #[no_mangle]
-pub unsafe extern "C" fn espeak_ng_GetStatusCodeMessage(status: c_int, buffer: *mut c_char, length: usize) {
+pub unsafe extern "C" fn espeak_ng_GetStatusCodeMessage(
+    status: c_int,
+    buffer: *mut c_char,
+    length: usize,
+) {
     guard((), || {
         if buffer.is_null() || length == 0 {
             return;
