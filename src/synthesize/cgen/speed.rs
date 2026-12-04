@@ -81,7 +81,7 @@ impl Speed {
         self.lenmod_factor = 110;
         self.lenmod2_factor = 100;
         self.min_pause = 5;
-        let wpm = if voice.speed_percent > 0 { wpm * voice.speed_percent / 100 } else { wpm };
+        let wpm = if voice.speed_percent > 0 { wpm.saturating_mul(voice.speed_percent) / 100 } else { wpm };
         let (x, wpm) = speed_multiplier(wpm);
         if control & 1 != 0 {
             self.set_factors(x, voice);

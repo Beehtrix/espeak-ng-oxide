@@ -263,14 +263,6 @@ pub fn text_to_ipa(lang: &str, text: &str) -> Result<String> {
 /// # Ok::<(), espeak_ng::Error>(())
 /// ```
 pub fn text_to_pcm(lang: &str, text: &str) -> Result<(PcmBuffer, u32)> {
-    #[cfg(feature = "c-oracle")]
-    {
-        let (samples, rate) = crate::oracle::text_to_pcm(lang, text);
-        if !samples.is_empty() {
-            return Ok((samples, rate));
-        }
-    }
-
     let engine = EspeakNg::new(lang)?;
     engine.synth(text)
 }

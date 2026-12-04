@@ -158,7 +158,7 @@ fn transcripts_match_c_except_the_known_diff() {
     let known = known_diff();
     let mut failures = Vec::new();
     for c in cases() {
-        let Some(got) = transcript(&c) else { return };
+        let got = transcript(&c).unwrap_or_else(|| panic!("no transcript for {}", c.id));
         let same = got == recorded(&c);
         match (known.get(&c.id), same) {
             (None, true) => {}
@@ -196,7 +196,7 @@ fn print_case() {
 #[ignore]
 fn print_known_diff() {
     for c in cases() {
-        let Some(got) = transcript(&c) else { return };
+        let got = transcript(&c).unwrap_or_else(|| panic!("no transcript for {}", c.id));
         if got != recorded(&c) {
             println!("{}\t{}", c.id, reason(&c, &got));
         }

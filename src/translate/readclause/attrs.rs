@@ -199,7 +199,7 @@ fn prosody_scaled(is_rate: bool, sign: i32, value: f64, tail: &[char]) -> (i32, 
         return (2, x as i32);
     }
     if is_rate {
-        let v = if sign == 0 { (value * 100.0) as i32 } else { 100 + (f64::from(sign) * value * 100.0) as i32 };
+        let v = if sign == 0 { (value * 100.0) as i32 } else { 100i32.saturating_add((f64::from(sign) * value * 100.0) as i32) };
         return (2, v);
     }
     (sign, value as i32)

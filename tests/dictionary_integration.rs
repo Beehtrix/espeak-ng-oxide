@@ -2,10 +2,9 @@
 //
 // Integration tests for the dictionary module.
 //
-// These tests exercise the full dictionary pipeline against the installed
+// These tests exercise the full dictionary pipeline against the repository's
+// espeak-ng-data directory.
 #![allow(unused_imports, dead_code)]
-// espeak-ng-data directory.  They are automatically skipped when that data is
-// not present.
 
 use espeak_ng::dictionary::{
     Dictionary, hash_word, lookup, LookupCtx, TransposeConfig, transpose_alphabet,
@@ -13,13 +12,11 @@ use espeak_ng::dictionary::{
 use std::path::PathBuf;
 
 fn data_dir() -> PathBuf {
-    PathBuf::from("/usr/share/espeak-ng-data")
+    PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data"))
 }
 
 fn en_dict() -> Option<Dictionary> {
-    let dir = data_dir();
-    if !dir.join("en_dict").exists() { return None; }
-    Some(Dictionary::load("en", &dir).expect("load en_dict"))
+    Some(Dictionary::load("en", &data_dir()).expect("load en_dict"))
 }
 
 // ── Hash function ──────────────────────────────────────────────────────────
@@ -259,9 +256,7 @@ fn rules_hello_debug() {
     println!("hello rules: phonemes={:?}", result.phonemes);
     
     // Decode phonemes
-    let phontab_path = std::path::Path::new("/usr/share/espeak-ng-data");
-    if !phontab_path.join("phontab").exists() { return; }
-    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(phontab_path).unwrap();
+    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(&data_dir()).unwrap();
     phdata.select_table_by_name("en").unwrap();
     for &code in &result.phonemes {
         if let Some(ph) = phdata.get(code) {
@@ -298,9 +293,7 @@ fn rules_hello_individual_chars() {
         bits
     }
     
-    let phontab_path = std::path::Path::new("/usr/share/espeak-ng-data");
-    if !phontab_path.join("phontab").exists() { return; }
-    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(phontab_path).unwrap();
+    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(&data_dir()).unwrap();
     phdata.select_table_by_name("en").unwrap();
     
     let letter_bits = english_letter_bits();
@@ -340,9 +333,7 @@ fn groups1_has_single_letters() {
 
 #[test]
 fn decode_phoneme_147() {
-    let phontab_path = std::path::Path::new("/usr/share/espeak-ng-data");
-    if !phontab_path.join("phontab").exists() { return; }
-    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(phontab_path).unwrap();
+    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(&data_dir()).unwrap();
     phdata.select_table_by_name("en").unwrap();
     for code in [93u8, 115, 13, 137, 3] {
         if let Some(ph) = phdata.get(code) {
@@ -356,9 +347,7 @@ fn decode_phoneme_147() {
 
 #[test]
 fn find_at_phoneme() {
-    let phontab_path = std::path::Path::new("/usr/share/espeak-ng-data");
-    if !phontab_path.join("phontab").exists() { return; }
-    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(phontab_path).unwrap();
+    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(&data_dir()).unwrap();
     phdata.select_table_by_name("en").unwrap();
     // Find phonemes with '@' in mnemonic
     for code in 0u8..=255 {
@@ -375,9 +364,7 @@ fn find_at_phoneme() {
 
 #[test]
 fn find_phoneme_123() {
-    let phontab_path = std::path::Path::new("/usr/share/espeak-ng-data");
-    if !phontab_path.join("phontab").exists() { return; }
-    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(phontab_path).unwrap();
+    let mut phdata = espeak_ng::phoneme::load::PhonemeData::load(&data_dir()).unwrap();
     phdata.select_table_by_name("en").unwrap();
     for code in [123u8, 124, 125, 126, 127, 128] {
         if let Some(ph) = phdata.get(code) {
@@ -432,9 +419,7 @@ fn dict_flags_check() {
 #[test]
 fn stress_phoneme_table() {
     use espeak_ng::phoneme::*;
-    let phdata = match PhonemeData::load(std::path::Path::new("/usr/share/espeak-ng-data")) {
-        Ok(d) => d, Err(_) => return
-    };
+    let phdata = PhonemeData::load(&data_dir()).unwrap();
     for code in 2..=7 {
         if let Some(ph) = phdata.get(code) {
             let mnem: Vec<u8> = (0..4).map(|i| ((ph.mnemonic >> (i*8)) & 0xff) as u8).take_while(|&b| b != 0).collect();
@@ -446,9 +431,7 @@ fn stress_phoneme_table() {
 #[test]
 fn stress_phoneme_table2() {
     use espeak_ng::phoneme::*;
-    let phdata = match PhonemeData::load(std::path::Path::new("/usr/share/espeak-ng-data")) {
-        Ok(d) => d, Err(e) => { println!("load error: {e}"); return; }
-    };
+    let phdata = PhonemeData::load(&data_dir()).unwrap();
     println!("n_tables={}", phdata.n_tables());
     for code in 2u8..=7u8 {
         let ph = phdata.get(code);
@@ -459,9 +442,7 @@ fn stress_phoneme_table2() {
 #[test]
 fn debug_phoneme_table() {
     use espeak_ng::phoneme::*;
-    let phdata = match PhonemeData::load(std::path::Path::new("/usr/share/espeak-ng-data")) {
-        Ok(d) => d, Err(e) => { println!("load error: {e}"); return; }
-    };
+    let phdata = PhonemeData::load(&data_dir()).unwrap();
     // Print first 20 non-None phonemes
     let mut found = 0;
     for code in 0u8..=255 {

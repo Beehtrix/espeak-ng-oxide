@@ -368,7 +368,7 @@ impl Wavegen {
 
     fn set_echo(&mut self) {
         self.voicing = self.voice.voicing;
-        let mut delay = self.voice.echo_delay.min(N_ECHO_BUF as i32 - 1);
+        let mut delay = self.voice.echo_delay.clamp(0, N_ECHO_BUF as i32 - 1);
         let mut amp = self.voice.echo_amp.min(100);
         self.echo_buf.iter_mut().for_each(|s| *s = 0);
         self.echo_tail = 0;
@@ -412,7 +412,7 @@ impl Wavegen {
             _ => 0,
         };
         if command < N_EMBEDDED_VALUES {
-            let v = if sign == 0 { value } else { self.embedded_value[command] + value * sign };
+            let v = if sign == 0 { value } else { self.embedded_value[command].saturating_add(value.saturating_mul(sign)) };
             self.embedded_value[command] = v.clamp(0, EMBEDDED_MAX[command].max(0));
         }
         match command {
@@ -739,8 +739,19 @@ impl Wavegen {
         self.out.push(z);
         self.reached_limit();
         self.since_reset += 1;
-        self.echo_buf[self.echo_head] = z;
-        self.echo_head = (self.echo_head + 1) % N_ECHO_BUF;
+        self.push_echo(z);
+    }
+
+    /// Stores one echo sample at the head. A head past the buffer drops the sample
+    /// and wraps to the start. C writes past the buffer.
+    fn push_echo(&mut self, sample: i16) {
+        if let Some(slot) = self.echo_buf.get_mut(self.echo_head) {
+            *slot = sample;
+        }
+        self.echo_head += 1;
+        if self.echo_head >= N_ECHO_BUF {
+            self.echo_head = 0;
+        }
     }
 
     fn echo(&mut self) -> i32 {
@@ -851,8 +862,7 @@ impl Wavegen {
             self.out.push(value as i16);
             self.reached_limit();
             self.since_reset += 1;
-            self.echo_buf[self.echo_head] = ((value * 3) / 4) as i16;
-            self.echo_head = (self.echo_head + 1) % N_ECHO_BUF;
+            self.push_echo(((value * 3) / 4) as i16);
             if self.stopped {
                 return;
             }
@@ -1199,5 +1209,16 @@ mod resume_tests {
         g.resume(WVoice::default(), next, false, false);
         let got = [EMBED_S, EMBED_S2, EMBED_P, EMBED_A, EMBED_R].map(|i| g.embedded_value[i]);
         assert_eq!(got, [300, 300, 70, 150, 20]);
+    }
+
+    #[test]
+    fn a_long_echo_delay_drops_the_write_and_wraps() {
+        let voice = WVoice { echo_delay: 5000, echo_amp: 50, ..WVoice::default() };
+        let mut w = Wavegen::new(voice, [0; N_EMBEDDED_VALUES], 1);
+
+        w.emit(1);
+        w.emit(2);
+
+        assert_eq!((w.echo_head, w.echo_buf[0]), (1, 2));
     }
 }

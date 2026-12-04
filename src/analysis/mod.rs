@@ -24,6 +24,21 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+const WAVE_PCM: u16 = 1;
+const WAVE_EXTENSIBLE: u16 = 0xFFFE;
+/// `KSDATAFORMAT_SUBTYPE_PCM` as stored in a `fmt ` chunk.
+const PCM_SUB_FORMAT: [u8; 16] = [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71];
+
+/// The sample format of a `fmt ` chunk. An extensible chunk yields a format
+/// only when its `SubFormat` GUID is the PCM one.
+fn format_tag(fmt: &[u8]) -> Option<u16> {
+    let word = |at: usize| fmt.get(at..at + 2).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes);
+    match word(0)? {
+        WAVE_EXTENSIBLE => (fmt.get(24..40)? == PCM_SUB_FORMAT).then_some(WAVE_PCM),
+        tag => Some(tag),
+    }
+}
+
 /// Decoded mono 16-bit PCM at a known sample rate.
 #[derive(Debug, Clone)]
 pub struct Pcm {
@@ -88,10 +103,17 @@ impl Pcm {
             let body_start = pos + 8;
             let body_end = (body_start + size).min(bytes.len());
             match id {
-                b"fmt " if size >= 16 => {
-                    channels = u16::from_le_bytes(bytes[body_start + 2..body_start + 4].try_into().unwrap());
-                    sample_rate = u32::from_le_bytes(bytes[body_start + 4..body_start + 8].try_into().unwrap());
-                    bits = u16::from_le_bytes(bytes[body_start + 14..body_start + 16].try_into().unwrap());
+                b"fmt " => {
+                    let fmt = bytes
+                        .get(body_start..body_end)
+                        .filter(|fmt| fmt.len() >= 16)
+                        .ok_or_else(|| err("truncated fmt chunk"))?;
+                    if format_tag(fmt) != Some(WAVE_PCM) {
+                        return Err(err("only 16-bit PCM WAV is supported"));
+                    }
+                    channels = u16::from_le_bytes([fmt[2], fmt[3]]);
+                    sample_rate = u32::from_le_bytes([fmt[4], fmt[5], fmt[6], fmt[7]]);
+                    bits = u16::from_le_bytes([fmt[14], fmt[15]]);
                 }
                 b"data" => data = Some(&bytes[body_start..body_end]),
                 _ => {}
@@ -170,14 +192,14 @@ impl Pcm {
         let mut out = Vec::new();
         let mut start = 0;
         while start < self.samples.len() {
-            let end = (start + frame).min(self.samples.len());
+            let end = start.saturating_add(frame).min(self.samples.len());
             let win = &self.samples[start..end];
             let sum: f64 = win.iter().map(|&s| {
                 let v = s as f64 / i16::MAX as f64;
                 v * v
             }).sum();
             out.push((sum / win.len().max(1) as f64).sqrt() as f32);
-            start += hop;
+            start = start.saturating_add(hop);
         }
         out
     }
@@ -189,16 +211,17 @@ impl Pcm {
         let sr = self.sample_rate as f32;
         let min_lag = (sr / opts.fmax).floor() as usize;
         let max_lag = (sr / opts.fmin).ceil() as usize;
-        let frame = opts.frame.max(max_lag + 1);
+        let frame = opts.frame.max(max_lag.saturating_add(1));
+        let hop = opts.hop.max(1);
         let mut out = Vec::new();
         let mut start = 0;
-        while start + frame <= self.samples.len() {
+        while frame <= self.samples.len().saturating_sub(start) {
             let win: Vec<f64> = self.samples[start..start + frame]
                 .iter()
                 .map(|&s| s as f64)
                 .collect();
             out.push(estimate_f0(&win, sr, min_lag, max_lag, opts.voicing_threshold));
-            start += opts.hop;
+            start = start.saturating_add(hop);
         }
         out
     }
@@ -232,10 +255,10 @@ impl Pcm {
         let mut acc = vec![0f64; half];
         let mut frames = 0usize;
         let mut start = 0;
-        while start + n <= self.samples.len() {
+        while n <= self.samples.len().saturating_sub(start) {
             self.accumulate_frame(start, n, &hann, &mut acc);
             frames += 1;
-            start += hop;
+            start = start.saturating_add(hop);
         }
         if frames == 0 {
             // Shorter than one frame: analyse a single zero-padded frame.
@@ -516,7 +539,7 @@ fn estimate_f0(win: &[f64], sr: f32, min_lag: usize, max_lag: usize, thresh: f32
     let mut tau = min_lag.max(1);
     while tau <= max_lag {
         if cmnd[tau] < yin_thresh {
-            while tau + 1 <= max_lag && cmnd[tau + 1] < cmnd[tau] {
+            while tau < max_lag && cmnd[tau + 1] < cmnd[tau] {
                 tau += 1;
             }
             best_tau = tau;
@@ -528,9 +551,9 @@ fn estimate_f0(win: &[f64], sr: f32, min_lag: usize, max_lag: usize, thresh: f32
     // reasonably strong periodicity (else the frame is unvoiced).
     if best_tau == 0 {
         let mut mval = f64::INFINITY;
-        for t in min_lag..=max_lag {
-            if cmnd[t] < mval {
-                mval = cmnd[t];
+        for (t, &value) in cmnd.iter().enumerate().skip(min_lag) {
+            if value < mval {
+                mval = value;
                 best_tau = t;
             }
         }
@@ -641,6 +664,62 @@ mod tests {
     }
 
     #[test]
+    fn parse_wav_rejects_a_truncated_fmt_chunk() {
+        let bytes = sine(220.0, 0.1, 22_050, 0.5).to_wav();
+        assert!(Pcm::parse_wav(&bytes[..24]).is_err());
+    }
+
+    #[test]
+    fn parse_wav_rejects_a_non_pcm_format_tag() {
+        let mut bytes = sine(220.0, 0.1, 22_050, 0.5).to_wav();
+        bytes[20] = 3;
+        assert!(Pcm::parse_wav(&bytes).is_err());
+    }
+
+    #[test]
+    fn parse_wav_rejects_a_short_fmt_chunk() {
+        let mut bytes = sine(220.0, 0.1, 22_050, 0.5).to_wav();
+        bytes[16] = 14;
+        bytes.drain(34..36);
+        assert!(Pcm::parse_wav(&bytes).is_err());
+    }
+
+    #[test]
+    fn parse_wav_checks_the_extensible_sub_format() {
+        let extensible = |sub_format: [u8; 16]| {
+            let mut bytes = sine(220.0, 0.1, 22_050, 0.5).to_wav();
+            bytes[16] = 40;
+            bytes[20..22].copy_from_slice(&WAVE_EXTENSIBLE.to_le_bytes());
+            let mut extension = [0u8; 24];
+            extension[8..].copy_from_slice(&sub_format);
+            bytes.splice(36..36, extension);
+            Pcm::parse_wav(&bytes).is_ok()
+        };
+        let mut float = PCM_SUB_FORMAT;
+        float[0] = 3;
+        let mut foreign = PCM_SUB_FORMAT;
+        foreign[15] = 0;
+        let accepted = (extensible(PCM_SUB_FORMAT), extensible(float), extensible(foreign));
+        assert_eq!(accepted, (true, false, false));
+    }
+
+    #[test]
+    fn framed_analysis_ends_with_a_huge_hop() {
+        let s = sine(220.0, 0.1, 22_050, 0.5);
+        assert_eq!(s.energy_envelope(usize::MAX, usize::MAX).len(), 1);
+        assert_eq!(s.avg_spectrum(64, usize::MAX).len(), 33);
+    }
+
+    #[test]
+    fn pitch_track_ends_with_a_zero_hop_or_fmin() {
+        let s = sine(220.0, 0.1, 22_050, 0.5);
+        let zero_hop = PitchOptions { hop: 0, ..PitchOptions::default() };
+        assert!(s.pitch_track(zero_hop).len() <= s.samples.len());
+        let zero_fmin = PitchOptions { fmin: 0.0, ..PitchOptions::default() };
+        assert!(s.pitch_track(zero_fmin).is_empty());
+    }
+
+    #[test]
     fn wav_roundtrip() {
         let s = sine(200.0, 0.25, 22_050, 0.4);
         let bytes = s.to_wav();
@@ -742,7 +821,7 @@ mod tests {
     fn rolloff_and_band_energy() {
         let s = sine(3000.0, 0.4, 22_050, 0.7);
         let ro = s.spectral_rolloff(2048, 512, 0.85);
-        assert!(ro >= 2000.0 && ro <= 4500.0, "rolloff {ro}");
+        assert!((2000.0..=4500.0).contains(&ro), "rolloff {ro}");
         // Most power is in the 2–4 kHz band for a 3 kHz tone.
         let be = s.band_energy(2048, 512, 2000.0, 4000.0);
         assert!(be > 0.7, "band energy {be}");

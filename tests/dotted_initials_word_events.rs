@@ -28,7 +28,11 @@ fn joined_initials_start_after_the_abbreviation() {
     let bad: Vec<String> = CASES
         .iter()
         .filter_map(|&(voice, text, want)| {
-            let engine = EspeakNg::builder().voice(voice).data_dir(dir).build().ok()?;
+            let engine = EspeakNg::builder()
+                .voice(voice)
+                .data_dir(dir)
+                .build()
+                .unwrap_or_else(|e| panic!("engine for {voice}: {e}"));
             let (_, _, events) = engine.synth_with_events(text).expect("synth");
             let got: Vec<(u32, u32)> = events
                 .iter()

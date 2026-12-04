@@ -621,7 +621,7 @@ pub fn match_rule(
                             } else { failed = 1; }
                         }
                         RULE_DOLLAR => {
-                            let command = rules[r_pos];
+                            let command = rules.get(r_pos).copied().unwrap_or(0);
                             r_pos += 1;
                             post_ptr -= 1;
                             if command == DOLLAR_UNPR {
@@ -693,7 +693,7 @@ pub fn match_rule(
                         }
                         RULE_SKIPCHARS => {
                             // Skip forward until we find the char(s) indicated by the rule
-                            let target = rules[r_pos] as u32;
+                            let target = u32::from(rules.get(r_pos).copied().unwrap_or(0));
                             let mut p2 = post_ptr.saturating_sub(1);
                             let mut p2_prev = p2;
                             let mut found_lw = letter_w;
@@ -825,7 +825,7 @@ pub fn match_rule(
                             } else { failed = 1; }
                         }
                         RULE_DOLLAR => {
-                            let command = rules[r_pos];
+                            let command = rules.get(r_pos).copied().unwrap_or(0);
                             r_pos += 1;
                             if pre_ptr < word.len() { pre_ptr += 1; }
                             if (command & 0xf0) == 0x10 {
@@ -903,7 +903,7 @@ pub fn match_rule(
                             } else { failed = 1; }
                         }
                         RULE_SKIPCHARS => {
-                            let target = rules[r_pos];
+                            let target = rules.get(r_pos).copied().unwrap_or(0);
                             let mut p2 = (pre_ptr + 1).min(word.len().saturating_sub(1));
                             let mut p2_prev = p2;
                             loop {
@@ -980,13 +980,8 @@ pub fn match_rule(
                     let phonemes = if match_.phonemes_offset == usize::MAX {
                         Vec::new()
                     } else {
-                        let start = match_.phonemes_offset;
-                        let end = dict.data[start..]
-                            .iter()
-                            .position(|&b| b == 0)
-                            .map(|rel| start + rel)
-                            .unwrap_or(dict.data.len());
-                        dict.data[start..end].to_vec()
+                        let tail = dict.data.get(match_.phonemes_offset..).unwrap_or_default();
+                        tail.iter().copied().take_while(|&b| b != 0).collect()
                     };
                     trace_push(RuleTrace {
                         word_pos: ctx.word_pos,
@@ -1419,7 +1414,7 @@ pub fn translate_rules_ext(
                 && !(match1.end_type & SUFX_P != 0 && word_flags & FLAG_NO_PREFIX != 0);
             // Append phonemes from best match
             if match1.phonemes_offset != MatchRecord::NONE {
-                let ph_start = match1.phonemes_offset;
+                let ph_start = match1.phonemes_offset.min(dict.data.len());
                 let mut ph_end = ph_start;
                 while ph_end < dict.data.len() && dict.data[ph_end] != 0 {
                     ph_end += 1;
@@ -1655,8 +1650,7 @@ mod tests {
     use crate::dictionary::Dictionary;
 
     fn en_dict() -> Option<Dictionary> {
-        let dir = PathBuf::from("/usr/share/espeak-ng-data");
-        if !dir.join("en_dict").exists() { return None; }
+        let dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data"));
         Some(Dictionary::load("en", &dir).unwrap())
     }
 
@@ -1709,6 +1703,24 @@ mod tests {
         SYMBOL_UNMATCHED.with(|u| u.set(true));
         let _ = translate_rules_ext(&dict, b" a \0", 1, 0, 0, &[0u8; 256], 0, &mut 0, &mut 0, None, false);
         assert!(!last_call_left_symbol_unmatched());
+    }
+
+    #[test]
+    fn rules_cut_off_after_an_opcode_do_not_panic() {
+        let n = crate::dictionary::N_HASH_DICT;
+        let mut data = vec![0u8; 8 + n];
+        data[..4].copy_from_slice(&u32::try_from(n).unwrap().to_le_bytes());
+        let rules_offset = u32::try_from(data.len()).unwrap();
+        data[4..8].copy_from_slice(&rules_offset.to_le_bytes());
+        let dict = Dictionary::from_bytes("xx", data).unwrap();
+        let letter_bits = default_letter_bits();
+        let ctx = make_ctx(b" ab ", 1, 1, 1, 0, 0, 0, &letter_bits, 0, 0, 0);
+
+        for context in [RULE_PRE, RULE_POST] {
+            for opcode in [RULE_DOLLAR, RULE_SKIPCHARS] {
+                let _ = match_rule(&dict, &ctx, &[context, opcode], 0, &mut 1);
+            }
+        }
     }
 
     #[test]

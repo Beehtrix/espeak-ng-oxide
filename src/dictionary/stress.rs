@@ -1478,10 +1478,9 @@ mod tests {
     use std::path::Path;
 
     fn load_phdata() -> Option<PhonemeData> {
-        let dir = Path::new("/usr/share/espeak-ng-data");
-        if !dir.join("phontab").exists() { return None; }
-        let mut pd = PhonemeData::load(dir).ok()?;
-        pd.select_table_by_name("en").ok()?;
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data"));
+        let mut pd = PhonemeData::load(dir).unwrap();
+        pd.select_table_by_name("en").unwrap();
         Some(pd)
     }
 

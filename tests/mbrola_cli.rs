@@ -178,11 +178,16 @@ fn mbrola_voice_falls_back_to_the_builtin_synthesizer() {
     let dir = scratch("mbrola_cli_speak");
     let wav = dir.join("out.wav");
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
+    // Absolute, because the child runs in `dir`.
+    let data = std::path::absolute(data_dir()).expect("absolute data dir");
     let out = Command::new(bin)
         .args(["-v", "mb-en1", "-w"])
         .arg(&wav)
         .arg("hello")
-        .env("ESPEAK_DATA_PATH", data_dir())
+        // Runs in `dir`, so the `find_database` current-directory fallback finds no `en1`.
+        .current_dir(&dir)
+        .env("ESPEAK_DATA_PATH", data)
+        .env("XDG_DATA_DIRS", dir.join("no-system-voices"))
         .output()
         .expect("run -v mb-en1");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));

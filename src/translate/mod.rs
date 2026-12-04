@@ -4991,7 +4991,13 @@ fn reads_digit_by_digit(digits: &str, grammar: &NumberGrammar) -> bool {
 
 fn digit_groups<'a>(digits: &'a str, grammar: &NumberGrammar) -> Vec<&'a str> {
     let n = digits.len();
-    let mut starts: Vec<usize> = (1..n).filter(|j| grammar.break_numbers & (1 << (n - j)) != 0).collect();
+    let breaks_at = |from_end: usize| {
+        u32::try_from(from_end)
+            .ok()
+            .and_then(|shift| grammar.break_numbers.checked_shr(shift))
+            .is_some_and(|mask| mask & 1 != 0)
+    };
+    let mut starts: Vec<usize> = (1..n).filter(|j| breaks_at(n - j)).collect();
     starts.insert(0, 0);
     starts.push(n);
     starts.windows(2).map(|w| &digits[w[0]..w[1]]).collect()
@@ -15652,10 +15658,9 @@ mod tests {
     // ── phonemes_to_ipa ────────────────────────────────────────────────────
 
     fn make_phdata() -> Option<PhonemeData> {
-        let dir = std::path::Path::new("/usr/share/espeak-ng-data");
-        if !dir.join("phontab").exists() { return None; }
-        let mut phdata = PhonemeData::load(dir).ok()?;
-        phdata.select_table_by_name("en").ok()?;
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data"));
+        let mut phdata = PhonemeData::load(dir).unwrap();
+        phdata.select_table_by_name("en").unwrap();
         Some(phdata)
     }
 
@@ -15688,7 +15693,6 @@ mod tests {
     #[test]
     fn text_to_ipa_be() {
         let t = Translator::new_default("en").unwrap();
-        if !Path::new("/usr/share/espeak-ng-data/en_dict").exists() { return; }
         let ipa = t.text_to_ipa("be").unwrap();
         // "be" in isolation gets primary stress via clause-level promotion
         assert_eq!(ipa, "bˈiː");
@@ -15797,7 +15801,6 @@ mod tests {
     #[test]
     fn text_to_ipa_he() {
         let t = Translator::new_default("en").unwrap();
-        if !Path::new("/usr/share/espeak-ng-data/en_dict").exists() { return; }
         let ipa = t.text_to_ipa("he").unwrap();
         // "he" in isolation gets primary stress via clause-level promotion
         assert_eq!(ipa, "hˈiː");
@@ -15806,7 +15809,6 @@ mod tests {
     #[test]
     fn text_to_ipa_do() {
         let t = Translator::new_default("en").unwrap();
-        if !Path::new("/usr/share/espeak-ng-data/en_dict").exists() { return; }
         let ipa = t.text_to_ipa("do").unwrap();
         assert_eq!(ipa, "dˈuː");
     }
@@ -15814,7 +15816,6 @@ mod tests {
     #[test]
     fn text_to_ipa_the() {
         let t = Translator::new_default("en").unwrap();
-        if !Path::new("/usr/share/espeak-ng-data/en_dict").exists() { return; }
         let ipa = t.text_to_ipa("the").unwrap();
         // "the" in isolation gets primary stress via clause-level promotion (matches C oracle)
         assert_eq!(ipa, "ðˈə");
@@ -15910,7 +15911,6 @@ mod tests {
     #[test]
     fn text_to_ipa_english_sentence_weak_forms() {
         let t = Translator::new_default("en").unwrap();
-        if !Path::new("/usr/share/espeak-ng-data/en_dict").exists() { return; }
         let ipa = t.text_to_ipa("A rainbow is a meteorological phenomenon that is caused by reflection, refraction and dispersion of light in water droplets resulting in a spectrum of light appearing in the sky.").unwrap();
         assert_eq!(
             ipa,

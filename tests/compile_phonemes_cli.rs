@@ -59,6 +59,23 @@ fn compile_phonemes_then_parse() {
 }
 
 #[test]
+fn compile_phonemes_keeps_an_installed_phontab() {
+    let dir = scratch("compile_phonemes_cli_installed");
+    std::fs::write(dir.join("phonemes"), SOURCE).unwrap();
+    std::fs::write(dir.join("phontab"), b"installed table").unwrap();
+    std::fs::write(dir.join("phonindex"), b"installed index").unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+        .args(["--compile-phonemes", "--path"])
+        .arg(&dir)
+        .output()
+        .expect("run");
+
+    assert!(!out.status.success(), "overwriting compiled data should fail");
+    assert_eq!(std::fs::read(dir.join("phontab")).unwrap(), b"installed table");
+}
+
+#[test]
 fn compile_phonemes_missing_source_errors() {
     let dir = scratch("compile_phonemes_cli_missing");
     let bin = env!("CARGO_BIN_EXE_espeak_cli");

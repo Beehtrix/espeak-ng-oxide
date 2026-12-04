@@ -255,17 +255,23 @@ impl SsmlState {
         };
         let value = attr_lookup(Some(attr), table, -1);
         if value >= 0 {
-            self.param_stack[sp].parameter[param] = self.param_stack[0].parameter[param].wrapping_mul(value) / 100;
+            self.param_stack[sp].parameter[param] = percent_of(self.param_stack[0].parameter[param], value);
             return;
         }
         let (sign, value) = prosody_value(param == P_RATE, attr);
         let current = self.speech_parameters[param];
         self.param_stack[sp].parameter[param] = match sign {
             0 => value,
-            2 => current.wrapping_mul(value) / 100,
-            _ => current.wrapping_add(value.wrapping_mul(sign)),
+            2 => percent_of(current, value),
+            _ => current.saturating_add(value.saturating_mul(sign)),
         };
     }
+}
+
+/// `percent` percent of `base`, saturating at the `i32` limits.
+fn percent_of(base: i32, percent: i32) -> i32 {
+    let scaled = i64::from(base) * i64::from(percent) / 100;
+    scaled.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 type AttrFn<'a> = dyn Fn(&str) -> Option<AttrVal<'a>> + 'a;
@@ -595,4 +601,25 @@ pub fn parse_ssml_reference(reference: &str, c2: &mut u32) -> Option<u32> {
 fn scan_number(text: &str, radix: u32) -> Option<u32> {
     let digits: String = text.chars().take_while(|c| c.is_digit(radix)).collect();
     u32::from_str_radix(&digits, radix).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_prosody_rate_saturates() {
+        let rate_for = |text: &str| {
+            let mut defaults = [0; N_SPEECH_PARAM];
+            defaults[P_RATE] = 175;
+            let mut state = SsmlState::new(defaults, BaseVoice::default(), "");
+            let rest: Vec<char> = text.chars().collect();
+            state.set_prosody(1, P_RATE, &AttrVal { rest: &rest, quote: Some('"') });
+            state.param_stack[1].parameter[P_RATE]
+        };
+        let huge = "9".repeat(20);
+        let relative = rate_for(&format!("+{huge}\""));
+        let absolute = rate_for(&format!("{huge}\""));
+        assert_eq!((relative, absolute), (i32::MAX, i32::MAX));
+    }
 }

@@ -120,8 +120,8 @@ pub fn embed_code(letter: char) -> Option<usize> {
 /// `SetEmbedded`'s value update: absolute, or relative by `sign` bits.
 pub fn apply_embedded(cur: i32, sign: i32, value: i32, max: i32) -> i32 {
     let v = match sign {
-        0x40 => cur + value,
-        0x60 => cur - value,
+        0x40 => cur.saturating_add(value),
+        0x60 => cur.saturating_sub(value),
         _ => value,
     };
     v.clamp(0, max)
@@ -183,7 +183,8 @@ pub fn wvoice(voice: &VoiceParams) -> WVoice {
         }
     }
     if voice.echo_amp > 0 {
-        v.echo_delay = (voice.echo_delay_samples as i32 * 1000) / 22050;
+        let delay_ms = voice.echo_delay_samples as u128 * 1000 / 22050;
+        v.echo_delay = i32::try_from(delay_ms).unwrap_or(i32::MAX);
         v.echo_amp = voice.echo_amp;
     }
     if voice.flutter > 0 {
@@ -723,6 +724,21 @@ pub fn render(
 mod tests {
     use super::*;
     use crate::synthesize::Synthesizer;
+
+    #[test]
+    fn a_huge_relative_embedded_value_stops_at_the_limit() {
+        assert_eq!(apply_embedded(i32::MAX, 0x40, 1, 2000), 2000);
+        assert_eq!(apply_embedded(i32::MIN, 0x60, 1, 2000), 0);
+    }
+
+    #[test]
+    fn a_huge_echo_delay_converts_to_milliseconds() {
+        let delay = |echo_delay_samples| {
+            wvoice(&VoiceParams { echo_delay_samples, echo_amp: 50, ..VoiceParams::default() }).echo_delay
+        };
+        let largest = if cfg!(target_pointer_width = "64") { i32::MAX } else { 194_783_097 };
+        assert_eq!((delay(22_050 * 100), delay(usize::MAX)), (100_000, largest));
+    }
 
     fn hello_world_events() -> Option<(Vec<RawEvent>, Vec<usize>, Vec<usize>)> {
         let dir = Path::new("espeak-ng-data");

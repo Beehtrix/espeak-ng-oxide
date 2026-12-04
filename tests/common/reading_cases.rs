@@ -37,7 +37,7 @@ pub fn assert_wav(cases: &[WavCase]) {
 
 pub fn assert_events(cases: &[EventCase]) {
     for &(voice, input, expected) in cases {
-        let Some(got) = events(voice, input) else { return };
+        let got = events(voice, input).unwrap_or_else(|| panic!("no events for {voice} {input:?}"));
         assert_eq!(got, expected, "{voice} events {input:?}");
     }
 }

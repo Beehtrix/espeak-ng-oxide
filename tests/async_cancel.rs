@@ -40,8 +40,10 @@ fn cancel_stops_delivery_and_drains_the_queue() {
         synth.speak("the quick brown fox jumps over the lazy dog");
     }
     // Let the worker get going, then cancel.
+    let waiting = Instant::now();
     while chunks.load(Ordering::SeqCst) == 0 {
-        std::hint::spin_loop();
+        assert!(waiting.elapsed().as_secs() < 30, "no chunk was delivered");
+        std::thread::yield_now();
     }
     // Mark *after* `cancel()` returns: the contract is about what happens from
     // then on, and a chunk already inside the callback when cancel is called is

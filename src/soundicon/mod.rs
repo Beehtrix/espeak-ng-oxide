@@ -84,13 +84,18 @@ impl SoundIconTable {
             self.load(idx, base_dir)?;
             return Ok(idx);
         }
+        // C registers the mapping before loading, so a failed load keeps it.
+        let idx = self.push(SoundIcon { name: Some(ch), samples: Vec::new(), filename: Some(path.into()) })?;
+        self.load(idx, base_dir)?;
+        Ok(idx)
+    }
+
+    fn push(&mut self, icon: SoundIcon) -> Result<usize> {
         if self.icons.len() >= N_SOUNDICON_TAB {
             return Err(Error::InvalidData("soundicon table full".into()));
         }
-        self.icons.push(SoundIcon { name: Some(ch), samples: Vec::new(), filename: Some(path.into()) });
-        let idx = self.icons.len() - 1;
-        self.load(idx, base_dir)?;
-        Ok(idx)
+        self.icons.push(icon);
+        Ok(self.icons.len() - 1)
     }
 
     /// Look up (lazily loading if needed) the icon for a punctuation character.
@@ -114,12 +119,12 @@ impl SoundIconTable {
             }
             return Ok(idx);
         }
-        if self.icons.len() >= N_SOUNDICON_TAB {
-            return Err(Error::InvalidData("soundicon table full".into()));
+        let idx = self.push(SoundIcon { name: None, samples: Vec::new(), filename: Some(path) })?;
+        // Unlike a punctuation mapping, a failed load frees the slot, as C `LoadSoundFile2` does.
+        if let Err(e) = self.load(idx, base_dir) {
+            self.icons.pop();
+            return Err(e);
         }
-        self.icons.push(SoundIcon { name: None, samples: Vec::new(), filename: Some(path) });
-        let idx = self.icons.len() - 1;
-        self.load(idx, base_dir)?;
         Ok(idx)
     }
 
@@ -420,6 +425,25 @@ mod tests {
         assert_eq!(table.lookup_punct('?', &dir), None);
         assert_eq!(table.samples(idx).len(), 50);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn unloadable_files_take_no_slot() {
+        let dir = std::env::temp_dir();
+        let mut table = SoundIconTable::new(22_050);
+        for n in 0..=N_SOUNDICON_TAB {
+            assert!(table.load_file(format!("oxide-no-such-icon-{n}.wav"), &dir).is_err());
+        }
+        assert!(table.is_empty());
+    }
+
+    #[test]
+    fn a_punct_mapping_survives_a_load_failure() {
+        let dir = std::env::temp_dir();
+        let mut table = SoundIconTable::new(22_050);
+        assert!(table.register_punct('!', "oxide-no-such-icon.wav", &dir).is_err());
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.lookup_punct('!', &dir), None);
     }
 
     #[test]

@@ -55,12 +55,10 @@ pub struct AudioChunk {
 /// ```
 pub async fn synth(engine: Arc<EspeakNg>, text: impl Into<String>) -> Result<(PcmBuffer, u32)> {
     let text = text.into();
-    // `spawn_blocking` can only fail if the runtime is shutting down; surface
-    // that as an empty result rather than panicking in the caller's task.
-    match tokio::task::spawn_blocking(move || engine.with_isolated_state(|| engine.synth(&text))).await {
-        Ok(result) => result,
-        Err(_) => Ok((Vec::new(), 0)),
-    }
+    // A join error means the task panicked or the runtime is shutting down.
+    tokio::task::spawn_blocking(move || engine.with_isolated_state(|| engine.synth(&text)))
+        .await
+        .map_err(std::io::Error::other)?
 }
 
 /// Synthesize `text`, streaming each clause's audio through the returned
@@ -139,6 +137,19 @@ mod tests {
             assert_eq!(rate, e.sample_rate());
             assert_eq!(pcm, e.synth("hello world").unwrap().0, "async result must match sync");
         });
+    }
+
+    #[test]
+    fn a_task_the_runtime_cannot_run_is_an_error() {
+        if !have_data() {
+            eprintln!("[SKIP] no en data");
+            return;
+        }
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let handle = rt.handle().clone();
+        drop(rt);
+        let result = handle.block_on(synth(engine(), "hello"));
+        assert!(result.is_err(), "got {:?} samples", result.map(|(pcm, _)| pcm.len()));
     }
 
     /// Concurrent calls on one engine never see each other's carried state: every one renders

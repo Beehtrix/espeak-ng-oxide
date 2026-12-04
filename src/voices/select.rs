@@ -192,8 +192,7 @@ type Candidate<'a> = (&'a VoiceEntry, i32);
 /// The top voices with their variants, then the remaining variants of the last voice.
 fn with_variants<'a>(voices: &[&'a VoiceEntry], gender: i32, aged: bool) -> Vec<Candidate<'a>> {
     let all = variant_list(gender);
-    let start = usize::from(!aged);
-    let mut p = start;
+    let mut p = usize::from(!aged);
     let mut out: Vec<Candidate> = Vec::new();
     let mut n_variants = 0;
     for v in voices {
@@ -204,7 +203,7 @@ fn with_variants<'a>(voices: &[&'a VoiceEntry], gender: i32, aged: bool) -> Vec<
         let mut j = 0;
         while j < v.variants.unwrap_or(4) && n_variants < N_VOICE_VARIANTS {
             match all.get(p) {
-                None => p = start,
+                None => p = 0,
                 Some(&n) => {
                     out.push((v, n));
                     n_variants += 1;
@@ -262,4 +261,19 @@ pub fn select_voice(list: &[VoiceEntry], req: &VoiceRequest) -> Option<Selection
         v => format!("{}+{v}", vp.file),
     };
     Some(Selection { id, found })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variants_wrap_to_the_head_of_the_list_like_select_voice_in_c() {
+        let path = std::env::temp_dir().join(format!("oxide-select-wrap-{}", std::process::id()));
+        std::fs::write(&path, "name wrap\nlanguage xx\ngender female\n").expect("write voice");
+        let voice = super::super::load_voice_file(&path).expect("voice parses");
+        let _ = std::fs::remove_file(&path);
+        let numbers: Vec<i32> = with_variants(&[&voice], GENDER_FEMALE, false).iter().map(|c| c.1).collect();
+        assert_eq!(&numbers[..5], &[0, 12, 13, 14, 11]);
+    }
 }

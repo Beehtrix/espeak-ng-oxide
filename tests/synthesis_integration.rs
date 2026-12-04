@@ -58,9 +58,9 @@ fn text_to_pcm_empty_string() {
         println!("[SKIP] espeak-ng data not found at {ESPEAK_DATA_DIR}");
         return;
     }
-    // Empty input should return empty or very short PCM
+    // C `espeak-ng -v en -w out.wav ""` writes 154 silent samples.
     let (pcm, _) = text_to_pcm("en", "").expect("empty input should not error");
-    assert!(pcm.len() < 100, "Empty string → very short PCM");
+    assert_eq!(pcm, [0i16; 154]);
 }
 
 #[test]

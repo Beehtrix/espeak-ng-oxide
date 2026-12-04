@@ -812,23 +812,19 @@ mod tests {
     use std::path::PathBuf;
 
     fn data_dir() -> PathBuf {
-        PathBuf::from("/usr/share/espeak-ng-data")
+        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data"))
     }
 
     fn try_load(lang: &str) -> Option<Dictionary> {
-        let dir = data_dir();
-        if !dir.join(format!("{}_dict", lang)).exists() {
-            return None;
-        }
-        Some(Dictionary::load(lang, &dir).expect("load succeeded"))
+        Some(Dictionary::load(lang, &data_dir()).expect("load succeeded"))
     }
 
     #[test]
     fn load_en_dict() {
         let dict = match try_load("en") { Some(d) => d, None => return };
         assert_eq!(dict.lang, "en");
-        assert_eq!(dict.rules_offset, 0x0001_b188,
-            "rules_offset should be 0x1b188 for installed en_dict");
+        assert_eq!(dict.rules_offset, 0x0001_e833,
+            "rules_offset should be 0x1e833 for the repository en_dict");
         // groups1['a'] must be non-null (English has 'a' rules)
         assert!(dict.groups.groups1[b'a' as usize].is_some(),
             "groups1['a'] should be set");

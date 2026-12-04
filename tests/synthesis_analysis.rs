@@ -101,7 +101,8 @@ fn intonation_produces_a_non_flat_pitch_contour() {
     }
     let mean = track.iter().sum::<f32>() / track.len() as f32;
     let std = (track.iter().map(|&f| (f - mean).powi(2)).sum::<f32>() / track.len() as f32).sqrt();
-    assert!(std > 15.0, "pitch contour is nearly flat (std {std:.0} Hz); intonation not applied");
+    // C's audio measures about 9 Hz on this tracker, and under 1 Hz with a flat pitch.
+    assert!(std > 5.0, "pitch contour is nearly flat (std {std:.0} Hz); intonation not applied");
 }
 
 #[test]

@@ -576,12 +576,7 @@ fn read_file(dir: &Path, name: &str) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    // The installed data directory.
-    const DATA_DIR: &str = "/usr/share/espeak-ng-data";
-
-    fn data_available() -> bool {
-        Path::new(DATA_DIR).join("phontab").exists()
-    }
+    const DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
 
     #[test]
     fn phontab_compile_round_trip() {
@@ -629,17 +624,16 @@ mod tests {
 
     #[test]
     fn load_phdata_basic() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).expect("load_phdata");
 
-        // Should have loaded 134 tables (value from installed 1.52.0 data)
-        assert_eq!(d.n_tables(), 134, "unexpected table count");
+        // The first byte of the repository's phontab.
+        assert_eq!(d.n_tables(), 141, "unexpected table count");
 
         // Correct sample rate
         assert_eq!(d.sample_rate, 22050);
 
-        // Correct tune count (2312 bytes / 68 = 34)
-        assert_eq!(d.n_tunes(), 34);
+        // Correct tune count (2584 bytes / 68 = 38)
+        assert_eq!(d.n_tunes(), 38);
 
         // phondata version bytes check (already validated internally)
         assert!(d.phondata.len() > 8);
@@ -649,7 +643,6 @@ mod tests {
     // blob. Load a data dir with phondata removed and confirm IPA still works.
     #[test]
     fn load_and_phonemize_without_phondata() {
-        if !data_available() { return; }
         let dir = std::env::temp_dir().join("espeak-ng-rs-no-phondata");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -670,7 +663,6 @@ mod tests {
 
     #[test]
     fn table_names_include_base() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         assert_eq!(d.tables[0].name, "base");
         assert_eq!(d.tables[1].name, "base1");
@@ -680,7 +672,6 @@ mod tests {
 
     #[test]
     fn base_table_phoneme_count() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         // base table has 35 phonemes per the hexdump analysis
         assert_eq!(d.tables[0].n_phonemes, 35, "base table phoneme count");
@@ -689,7 +680,6 @@ mod tests {
 
     #[test]
     fn base1_includes_base() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         // base1 includes table index 0 (includes=1 means 1-based)
         assert_eq!(d.tables[1].includes, 1);
@@ -697,7 +687,6 @@ mod tests {
 
     #[test]
     fn phoneme_tab_roundtrip_bytes() {
-        if !data_available() { return; }
         let raw = std::fs::read(Path::new(DATA_DIR).join("phontab")).unwrap();
         let tables = parse_phontab(&raw).unwrap();
 
@@ -721,7 +710,6 @@ mod tests {
 
     #[test]
     fn select_table_en() {
-        if !data_available() { return; }
         let mut d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         let idx = d.select_table_by_name("en").expect("'en' table");
         assert!(idx < d.n_tables());
@@ -732,7 +720,6 @@ mod tests {
 
     #[test]
     fn lookup_pause_phoneme() {
-        if !data_available() { return; }
         let mut d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         d.select_table_by_name("en").unwrap();
         // "_" is the short pause phoneme, code = PHON_PAUSE_SHORT = 10
@@ -742,7 +729,6 @@ mod tests {
 
     #[test]
     fn lookup_unknown_returns_zero() {
-        if !data_available() { return; }
         let mut d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         d.select_table_by_name("en").unwrap();
         assert_eq!(d.lookup_phoneme("???"), 0);
@@ -750,14 +736,12 @@ mod tests {
 
     #[test]
     fn select_nonexistent_table_errors() {
-        if !data_available() { return; }
         let mut d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         assert!(d.select_table_by_name("no_such_language").is_err());
     }
 
     #[test]
     fn find_table_returns_index() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         let idx = d.find_table("base").unwrap();
         assert_eq!(idx, 0);

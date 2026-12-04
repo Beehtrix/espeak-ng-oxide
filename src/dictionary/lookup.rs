@@ -380,8 +380,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn en_dict() -> Option<Dictionary> {
-        let dir = PathBuf::from("/usr/share/espeak-ng-data");
-        if !dir.join("en_dict").exists() { return None; }
+        let dir = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data"));
         Some(Dictionary::load("en", &dir).unwrap())
     }
 

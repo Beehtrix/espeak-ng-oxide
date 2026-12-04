@@ -384,10 +384,9 @@ fn speak_mbrola(
         .round() as u32;
         voice.pitch_range_units = (p2 - p1) as f64 * 108.0;
     }
-    let rate = voice.sample_rate;
     let synth = Synthesizer::new(voice);
     let pho = write_pho(&table.translate(&synth.mbrola_phonemes(&codes, &phdata)));
-    let pcm = mbrola::synthesize(&pho, &database).map_err(ioerr)?;
+    let (pcm, rate) = mbrola::synthesize_with_rate(&pho, &database).map_err(ioerr)?;
     if pcm.is_empty() {
         return Err(std::io::Error::other("mbrola produced no audio"));
     }
@@ -558,6 +557,15 @@ fn run_compile_phonemes(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
     let bytes = compile_phontab(&tables)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
     let out = data_dir.join("phontab");
+    if out.exists() && data_dir.join("phonindex").exists() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            format!(
+                "not overwriting {}: this directory holds compiled phoneme data and only the phoneme table can be rebuilt",
+                out.display()
+            ),
+        ));
+    }
     std::fs::write(&out, &bytes)?;
     let n_ph: usize = tables.iter().map(|t| t.phonemes.len()).sum();
     eprintln!(

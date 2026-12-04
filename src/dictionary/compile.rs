@@ -47,6 +47,7 @@ pub fn parse_list_dsl_mode(
 ) -> Vec<ListEntry> {
     const BITNUM_FLAG_TEXTMODE: u8 = 29;
     const BITNUM_FLAG_ONLY_S: u8 = 0x2f;
+    const MAX_REPLACEMENT_BYTES: usize = 155;
     // `$textmode` switches the *file* into replacement-text mode; the language's
     // own `langopts.textmode` only decides whether the difference is flagged.
     let mut file_textmode = false;
@@ -96,17 +97,9 @@ pub fn parse_list_dsl_mode(
         let joined;
         let mnemonics: Option<&str> = match tail {
             [] => None,
-            [one] => Some(one),
             many if text_not_phonemes => {
                 joined = many.join(" ");
-                // C copies the replacement text with `strncpy0(…, N_WORD_BYTES-4)`.
-                let cut = joined
-                    .char_indices()
-                    .map(|(i, _)| i)
-                    .take_while(|&i| i <= 156)
-                    .last()
-                    .unwrap_or(0);
-                Some(&joined[..cut.min(joined.len())])
+                Some(joined.as_str())
             }
             many => Some(many[0]),
         };
@@ -118,7 +111,11 @@ pub fn parse_list_dsl_mode(
             // additionally translates a `_…` internal name to phonemes at
             // compile time; that needs a loaded dictionary, so it is left as
             // text here.)
-            Some(m) if text_not_phonemes => m.as_bytes().to_vec(),
+            // As C's `strncpy0(…, N_WORD_BYTES-4)`: the cut counts bytes, so it may
+            // split a character.
+            Some(m) if text_not_phonemes => {
+                m.bytes().take(MAX_REPLACEMENT_BYTES).collect()
+            }
             Some(m) => {
                 let ph = crate::translate::parse_inline_phonemes(m, phdata);
                 if ph.contains(&crate::phoneme::PHON_SWITCH) {
@@ -910,6 +907,42 @@ mod tests {
         }
         // A word absent from the list is not found (no rules section).
         assert!(lookup(&dict, "zzqxyw", &ctx).is_none());
+    }
+
+    #[test]
+    fn multi_word_replacement_keeps_up_to_the_c_buffer_size() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
+        let phdata = PhonemeData::load(&dir).expect("phdata");
+        let long = "ab ".repeat(60);
+
+        let entries = parse_list_dsl(&format!("$textmode\nx grinning face\ny {long}\n"), &phdata);
+
+        let lengths: Vec<usize> = entries.iter().map(|e| e.phonemes.len()).collect();
+        assert_eq!(lengths, ["grinning face".len(), 155]);
+    }
+
+    #[test]
+    fn single_word_replacement_is_cut_like_a_longer_one() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
+        let phdata = PhonemeData::load(&dir).expect("phdata");
+        let long = "a".repeat(200);
+
+        let entries = parse_list_dsl(&format!("$textmode\nx {long}\n"), &phdata);
+
+        let lengths: Vec<usize> = entries.iter().map(|e| e.phonemes.len()).collect();
+        assert_eq!(lengths, [155]);
+    }
+
+    #[test]
+    fn a_replacement_is_cut_at_a_byte_as_c_does() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
+        let phdata = PhonemeData::load(&dir).expect("phdata");
+        let long = "cat ".repeat(38) + "abé";
+
+        let entries = parse_list_dsl(&format!("$textmode\nx {long}\n"), &phdata);
+
+        let stored: Vec<&[u8]> = entries.iter().map(|e| e.phonemes.as_slice()).collect();
+        assert_eq!(stored, [&long.as_bytes()[..155]]);
     }
 
     #[test]

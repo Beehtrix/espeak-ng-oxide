@@ -29,9 +29,9 @@ fn espeak_cmd() -> Command {
 // Data directory helpers
 // ---------------------------------------------------------------------------
 
-/// Default path to the espeak-ng data directory.
+/// The repository's espeak-ng data directory.
 #[allow(dead_code)]
-pub const ESPEAK_DATA_DIR: &str = "/usr/share/espeak-ng-data";
+pub const ESPEAK_DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
 
 /// Returns `true` if the espeak-ng data directory exists and contains
 /// the core files needed for synthesis (phontab, en_dict, phondata).
