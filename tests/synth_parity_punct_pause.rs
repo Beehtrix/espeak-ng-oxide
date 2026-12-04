@@ -24,6 +24,9 @@ const CASES: &[(&str, usize, u64)] = &[
 
 #[test]
 fn clause_terminator_pauses_match_c() {
-    let cases: Vec<_> = CASES.iter().map(|&(text, samples, hash)| ("en", text, samples, hash)).collect();
+    let cases: Vec<_> = CASES
+        .iter()
+        .map(|&(text, samples, hash)| ("en", text, samples, hash))
+        .collect();
     check_voices(&cases);
 }

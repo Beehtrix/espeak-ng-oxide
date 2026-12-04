@@ -17,7 +17,10 @@ fn list_entry_tone_follows_the_vowel() {
         ("再见", "z'oi3_| g'i3n_|"),
         ("对不起", "d'eoi3_| b'a1t_| h'ei2_|"),
         ("没关系", "m'u6t_| gw'aa1n_| h'ai6_|"),
-        ("今天天气很好", "g'a1m_| t'i1n_| t'i1n_| h'ei3_| h'a2n_| h'ou2_|"),
+        (
+            "今天天气很好",
+            "g'a1m_| t'i1n_| t'i1n_| h'ei3_| h'a2n_| h'ou2_|",
+        ),
     ];
     for (text, want) in cases {
         for lang in ["yue", "yue-Latn-jyutping"] {

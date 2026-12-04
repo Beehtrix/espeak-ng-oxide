@@ -13,7 +13,17 @@ use pcm_cases::check;
 #[test]
 fn weak_breaks_are_a_command_pause() {
     check(&[
-        (&["-m", "-v", "en"], "Hello <break strength=\"weak\"/> world", 22829, 0xedf5fedb8591157b),
-        (&["-m", "-v", "de"], "Guten <break strength=\"none\"/> Tag", 22224, 0x064fd1db7464f621),
+        (
+            &["-m", "-v", "en"],
+            "Hello <break strength=\"weak\"/> world",
+            22829,
+            0xedf5fedb8591157b,
+        ),
+        (
+            &["-m", "-v", "de"],
+            "Guten <break strength=\"none\"/> Tag",
+            22224,
+            0x064fd1db7464f621,
+        ),
     ]);
 }

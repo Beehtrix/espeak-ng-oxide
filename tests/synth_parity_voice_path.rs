@@ -58,7 +58,9 @@ fn scratch_data() -> PathBuf {
     link_entries(&data.join("voices"), &ours.join("voices"), "");
     let kw = ours.join("voices").join("kw");
     std::fs::create_dir_all(&kw).expect("mkdir kw");
-    VOICES.iter().for_each(|(n, body)| std::fs::write(kw.join(n), body).expect("write voice"));
+    VOICES
+        .iter()
+        .for_each(|(n, body)| std::fs::write(kw.join(n), body).expect("write voice"));
     root
 }
 
@@ -78,7 +80,8 @@ fn voice_named_by_path_matches_c_byte_for_byte() {
         .iter()
         .filter_map(|&(voice, n, hash)| {
             let pcm = render(&root, voice);
-            (pcm.len() / 2 != n || fnv1a(&pcm) != hash).then(|| format!("{voice}: {} samples (C {n})", pcm.len() / 2))
+            (pcm.len() / 2 != n || fnv1a(&pcm) != hash)
+                .then(|| format!("{voice}: {} samples (C {n})", pcm.len() / 2))
         })
         .collect();
     let _ = std::fs::remove_dir_all(&root);

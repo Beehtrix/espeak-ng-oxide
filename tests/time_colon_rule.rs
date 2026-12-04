@@ -36,6 +36,10 @@ fn time_colon_follows_the_c_rule_context() {
             eprintln!("[SKIP] no {lang} data");
             continue;
         };
-        assert_eq!(t.text_to_ipa(text).unwrap_or_default().trim_end(), want, "{lang} {text}");
+        assert_eq!(
+            t.text_to_ipa(text).unwrap_or_default().trim_end(),
+            want,
+            "{lang} {text}"
+        );
     }
 }

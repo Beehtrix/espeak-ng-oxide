@@ -28,7 +28,10 @@ fn half_is_read_from_the_dictionary() {
 
 #[test]
 fn language_without_an_entry_switches_to_english() {
-    check(&[("es", "½", "(en)ɐ hˈɑːf(es)"), ("tr", "½", "(en)ɐ hˈɑːf(tr)")]);
+    check(&[
+        ("es", "½", "(en)ɐ hˈɑːf(es)"),
+        ("tr", "½", "(en)ɐ hˈɑːf(tr)"),
+    ]);
 }
 
 #[test]

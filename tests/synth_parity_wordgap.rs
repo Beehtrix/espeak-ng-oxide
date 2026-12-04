@@ -12,11 +12,36 @@ use pcm_cases::check;
 
 /// (args, text, C sample count, C PCM hash)
 const CASES: &[(&[&str], &str, usize, u64)] = &[
-    (&["-v", "en", "-g", "10"], "The quick brown fox jumps.", 54106, 0x5d9bf18beadf4a54),
-    (&["-v", "en", "-g", "1"], "Hello there my friend.", 31801, 0xd0046323c0d0a9df),
-    (&["-v", "de", "-g", "5"], "Guten Morgen, wie geht es?", 43952, 0xca1447efa4f3db3f),
-    (&["-v", "fr", "-g", "20"], "Je suis très content.", 46402, 0x8c3ab9debb64f4b2),
-    (&["-v", "es", "-g", "8"], "El perro come carne.", 39040, 0xf522b4de4a68072e),
+    (
+        &["-v", "en", "-g", "10"],
+        "The quick brown fox jumps.",
+        54106,
+        0x5d9bf18beadf4a54,
+    ),
+    (
+        &["-v", "en", "-g", "1"],
+        "Hello there my friend.",
+        31801,
+        0xd0046323c0d0a9df,
+    ),
+    (
+        &["-v", "de", "-g", "5"],
+        "Guten Morgen, wie geht es?",
+        43952,
+        0xca1447efa4f3db3f,
+    ),
+    (
+        &["-v", "fr", "-g", "20"],
+        "Je suis très content.",
+        46402,
+        0x8c3ab9debb64f4b2,
+    ),
+    (
+        &["-v", "es", "-g", "8"],
+        "El perro come carne.",
+        39040,
+        0xf522b4de4a68072e,
+    ),
 ];
 
 #[test]

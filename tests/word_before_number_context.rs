@@ -22,7 +22,11 @@ fn article_before_a_number_keeps_its_unstressed_form() {
         ("a 3 b", "ɐ θɹˈiː bˈiː\n", "a# Tr'i: b'i:\n"),
         ("a 1", "ɐ wˈɒn\n", "a# w'0n\n"),
         ("a 12 b", "ɐ twˈɛlv bˈiː\n", "a# tw'Elv b'i:\n"),
-        ("a 123", "ɐ wˈɒnhˈʌndɹɪdən twˈɛnti θɹˈiː\n", "a# w'0nh'VndrI2d@n tw'Enti Tr'i:\n"),
+        (
+            "a 123",
+            "ɐ wˈɒnhˈʌndɹɪdən twˈɛnti θɹˈiː\n",
+            "a# w'0nh'VndrI2d@n tw'Enti Tr'i:\n",
+        ),
         ("a <3 b", "ɐ θɹˈiː bˈiː\n", "a#_:_: Tr'i: b'i:\n"),
         ("a (3 b", "ɐ θɹˈiː bˈiː\n", "a#_:_: Tr'i: b'i:\n"),
         ("b 3 c", "bˈiː θɹˈiː sˈiː\n", "b'i: Tr'i: s'i:\n"),
