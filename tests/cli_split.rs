@@ -40,7 +40,9 @@ fn split_parts(extra: &[&str], name: &str) -> Vec<usize> {
     assert!(status.success());
     let mut parts = Vec::new();
     while dir.join(format!("out_{:02}.wav", parts.len() + 1)).exists() {
-        parts.push(part_samples(&dir.join(format!("out_{:02}.wav", parts.len() + 1))));
+        parts.push(part_samples(
+            &dir.join(format!("out_{:02}.wav", parts.len() + 1)),
+        ));
     }
     let _ = std::fs::remove_dir_all(&dir);
     parts

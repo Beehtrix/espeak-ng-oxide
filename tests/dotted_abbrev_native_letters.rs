@@ -24,7 +24,12 @@ const CASES: [Case; 9] = [
     ("ta", "A.B.C.", "ˈeːjbˌiːsˌiː", "'e:jb,i:s,i:"),
     ("mk", "a.b.c", "ˌæbˌətsˈə", ",&b,@ts'@"),
     ("ta", "a.b.c", "ˈeːjbˌiːsˌiː", "'e:jb,i:s,i:"),
-    ("hy", "e.g. this", "(en)fˌɔːɹɛɡzˈampəl ðˈɪs(hy)", "(en)f,O@rEgz'aamp@L D'Is(hy)"),
+    (
+        "hy",
+        "e.g. this",
+        "(en)fˌɔːɹɛɡzˈampəl ðˈɪs(hy)",
+        "(en)f,O@rEgz'aamp@L D'Is(hy)",
+    ),
     ("hy", "A.B.C.", "ˌabˌisˈi", ",ab,is'i"),
     ("hy", "e.b.", "ˌebˈi", ",eb'i"),
 ];

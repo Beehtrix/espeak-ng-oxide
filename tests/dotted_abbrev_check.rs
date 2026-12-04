@@ -21,20 +21,40 @@ const CASES: [Case; 26] = [
     ("en", "a . b", "ˌeɪbˈiː", ",eIb'i:"),
     ("en", "x . y z", "ˌɛkswˈaɪ zˈɛd", ",Eksw'aI z'Ed"),
     ("en", "a . b . c", "ˌeɪbˌiːsˈiː", ",eIb,i:s'i:"),
-    ("en", "<speak>a <emphasis>.</emphasis> b</speak>", "ˌeɪbˈiː", ",eIb'i:"),
-    ("en", "<speak>x<mark name=\"m\"/>. y</speak>", "ˌɛkswˈaɪ", ",Eksw'aI"),
+    (
+        "en",
+        "<speak>a <emphasis>.</emphasis> b</speak>",
+        "ˌeɪbˈiː",
+        ",eIb'i:",
+    ),
+    (
+        "en",
+        "<speak>x<mark name=\"m\"/>. y</speak>",
+        "ˌɛkswˈaɪ",
+        ",Eksw'aI",
+    ),
     ("de", "a . b", "ˌɑːbˈeː", "_!,A:b'e:"),
     ("es", "a . b", "ˌaβˈe", ",aB'e"),
     ("ru", "a . b", "(en)ˈab(ru)", "(en)'ab(ru)"),
     ("zh", "a . b", "(en)ˈa5b(cmn)", "(en)'a55b(cmn)_|"),
     ("pt", "x . y . z", "ʃˌiʒˌipsˌilɔŋzˈe", "S,iZ,ips,ilONz'e"),
-    ("en", "e . g . it", "fˌɔːɹɛɡzˈampəl ɪt", "f,O@rEgz'aamp@L It"),
+    (
+        "en",
+        "e . g . it",
+        "fˌɔːɹɛɡzˈampəl ɪt",
+        "f,O@rEgz'aamp@L It",
+    ),
     ("en", "a . b . x y", "ˌeɪbˌiːˈɛks wˈaɪ", ",eIb,i:;'Eks w'aI"),
     ("en", "a.b . c", "ˌeɪbˌiːsˈiː", ",eIb,i:s'i:"),
     ("en", "ab . c . d", "ˈab dˈɒt sˌiːdˈiː", "'ab d'0t s,i:d'i:"),
     ("en", "a . dog", "ˈeɪ dˈɒt dˈɒɡ", "'eI d'0t d'0g"),
     ("en", "a . bc", "ˈeɪ dˈɒt bˌiːsˈiː", "'eI d'0t b,i:s'i:"),
-    ("en", "the a . b cat", "ðɪ ˌeɪbˈiː kˈat", "DI2; ,eIb'i: k'at"),
+    (
+        "en",
+        "the a . b cat",
+        "ðɪ ˌeɪbˈiː kˈat",
+        "DI2; ,eIb'i: k'at",
+    ),
     ("en", "a . b . c . d", "ˌeɪbˌiːsˌiːdˈiː", ",eIb,i:s,i:d'i:"),
     ("fr", "a . b", "ˌabˈe", ",ab'e"),
     ("it", "a . b . c", "ˌaːbˌitʃˈi", ",a:b,itS'i"),
@@ -53,7 +73,9 @@ fn dotted_initials_join_as_c_checks_them() {
         for (flag, want) in [("--ipa", ipa), ("-x", x)] {
             let got = run(lang, flag, text);
             if got != want {
-                failures.push(format!("{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"));
+                failures.push(format!(
+                    "{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"
+                ));
             }
         }
     }

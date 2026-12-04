@@ -17,7 +17,11 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 
 fn cyrillic(count: usize) -> String {
     let letters: Vec<String> = (0..count)
-        .map(|i| char::from_u32(0x430 + (i % 32) as u32).unwrap_or('a').to_string())
+        .map(|i| {
+            char::from_u32(0x430 + (i % 32) as u32)
+                .unwrap_or('a')
+                .to_string()
+        })
         .collect();
     format!("{} done", letters.join(" . "))
 }

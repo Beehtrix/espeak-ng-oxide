@@ -22,7 +22,12 @@ fn run_with(args: &[&str], stdin: &[u8]) -> Run {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn");
-    child.stdin.take().expect("stdin").write_all(stdin).expect("write");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(stdin)
+        .expect("write");
     let o = child.wait_with_output().expect("wait");
     Run {
         code: o.status.code(),
@@ -44,7 +49,10 @@ fn scratch(name: &str) -> PathBuf {
 
 fn version_line() -> String {
     let data = Path::new(DATA_PARENT).join("espeak-ng-data");
-    format!("eSpeak NG text-to-speech: 1.53.0  Data at: {}", data.display())
+    format!(
+        "eSpeak NG text-to-speech: 1.53.0  Data at: {}",
+        data.display()
+    )
 }
 
 #[test]
@@ -57,8 +65,15 @@ fn version_is_the_c_line() {
 #[test]
 fn help_is_the_c_text_after_a_blank_line_and_the_version_line() {
     let r = run(&["--help"]);
-    let want = format!("\n{}\n{}", version_line(), include_str!("cli_help/body.txt"));
-    assert_eq!((r.code, r.out, r.err), (Some(0), want.clone(), String::new()));
+    let want = format!(
+        "\n{}\n{}",
+        version_line(),
+        include_str!("cli_help/body.txt")
+    );
+    assert_eq!(
+        (r.code, r.out, r.err),
+        (Some(0), want.clone(), String::new())
+    );
     assert_eq!(run(&["-h"]).out, want);
 }
 
@@ -66,25 +81,37 @@ fn help_is_the_c_text_after_a_blank_line_and_the_version_line() {
 fn unknown_voice_prints_the_c_error_and_exits_1() {
     let r = run(&["-q", "-x", "-v", "nonexistent", "hi"]);
     let want = "Error: The specified espeak-ng voice does not exist.\n";
-    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (Some(1), "", want));
+    assert_eq!(
+        (r.code, r.out.as_str(), r.err.as_str()),
+        (Some(1), "", want)
+    );
 }
 
 #[test]
 fn missing_input_file_is_reported_with_status_1() {
     let r = run(&["-q", "-f", "missing.txt"]);
-    assert_eq!((r.code, r.err.as_str()), (Some(1), "Failed to stat() file 'missing.txt'\n"));
+    assert_eq!(
+        (r.code, r.err.as_str()),
+        (Some(1), "Failed to stat() file 'missing.txt'\n")
+    );
 }
 
 #[test]
 fn unwritable_wav_is_reported_with_status_0() {
     let r = run(&["-w", "/nonexistent/x.wav", "hi"]);
-    assert_eq!((r.code, r.err.as_str()), (Some(0), "Can't write to: '/nonexistent/x.wav'\n"));
+    assert_eq!(
+        (r.code, r.err.as_str()),
+        (Some(0), "Can't write to: '/nonexistent/x.wav'\n")
+    );
 }
 
 #[test]
 fn compile_without_a_voice_name_is_reported() {
     let r = run(&["--compile"]);
-    assert_eq!((r.code, r.err.as_str()), (Some(1), "Voice name to '--compile' not specified.\n"));
+    assert_eq!(
+        (r.code, r.err.as_str()),
+        (Some(1), "Voice name to '--compile' not specified.\n")
+    );
 }
 
 #[test]
@@ -118,17 +145,29 @@ fn phonout_file_exists_even_when_nothing_is_written() {
 fn speech_without_an_output_option_fails_like_a_missing_audio_device() {
     let r = run(&["hi"]);
     let want = "Error: Cannot initialize the audio device.\n";
-    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (Some(1), "", want));
+    assert_eq!(
+        (r.code, r.out.as_str(), r.err.as_str()),
+        (Some(1), "", want)
+    );
 }
 
 #[test]
 fn compile_phonemes_missing_source_prints_the_c_messages() {
     let r = run(&["--compile-phonemes=/nonexistent"]);
     let source = Path::new("/nonexistent").join("phonemes");
-    assert_eq!(r.out, format!("Compiling phoneme data: {}\n", source.display()));
+    assert_eq!(
+        r.out,
+        format!("Compiling phoneme data: {}\n", source.display())
+    );
     assert_eq!(
         (r.code, r.err),
-        (Some(1), format!("Error processing file '{}': No such file or directory.\n", source.display()))
+        (
+            Some(1),
+            format!(
+                "Error processing file '{}': No such file or directory.\n",
+                source.display()
+            )
+        )
     );
 }
 

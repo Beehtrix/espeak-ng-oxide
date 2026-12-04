@@ -19,16 +19,56 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 const CASES: [Case; 10] = [
-    ("de", "Hallo x .-Ж Welt", "hˈaloː ˌɪkskyːrˌɪlɪʃ(en)ʒˈɛː(de) vˈɛlt", "h'alo: _!,Iksky:R,IlIS_:(en)Z'E:(de) v'Elt"),
-    ("ky", "Салам a .-b дүйнө", "sɑlˈɑm (en)ˌeɪbˈiː(ky) d[yjnˈoe", "sal'am _:(en),eI_:b'i:(ky) dyjn'O"),
-    ("ky", "Салам a . b дүйнө", "sɑlˈɑm (en)ˌeɪbˈiː(ky) d[yjnˈoe", "sal'am _:(en),eI_:b'i:(ky) dyjn'O"),
+    (
+        "de",
+        "Hallo x .-Ж Welt",
+        "hˈaloː ˌɪkskyːrˌɪlɪʃ(en)ʒˈɛː(de) vˈɛlt",
+        "h'alo: _!,Iksky:R,IlIS_:(en)Z'E:(de) v'Elt",
+    ),
+    (
+        "ky",
+        "Салам a .-b дүйнө",
+        "sɑlˈɑm (en)ˌeɪbˈiː(ky) d[yjnˈoe",
+        "sal'am _:(en),eI_:b'i:(ky) dyjn'O",
+    ),
+    (
+        "ky",
+        "Салам a . b дүйнө",
+        "sɑlˈɑm (en)ˌeɪbˈiː(ky) d[yjnˈoe",
+        "sal'am _:(en),eI_:b'i:(ky) dyjn'O",
+    ),
     ("ba", "a .-b", "(en)ˌeɪbˈiː(ba)", "_:(en),eI_:b'i:(ba)"),
     ("cv", "I .-a", "(en)ˌaɪˈeɪ(cv)", "_:(en),aI_:'eI(cv)"),
-    ("mi", "Q .-W .-E", "(en)kjˌuː(mi)wˈe", "_:(en)kj,u:(mi)w'e_|"),
-    ("ja", "A.B.C.", "(en)ˌeɪbˌiːsˈiː(ja)", "_:(en),eI_:b,i:_:s'i:(ja)"),
-    ("ja", "R.I.P.", "(en)ˌɑːˌaɪpˈiː(ja)", "_:(en),A@_:,aI_:p'i:(ja)"),
-    ("ky", "A.B.C.", "(en)ˌeɪbˌiːsˈiː(ky)", "_:(en),eI_:b,i:_:s'i:(ky)"),
-    ("mi", "A.B.C.", "ˌa(en)bˌiːsˈiː(mi)", ",a_:(en)b,i:_:s'i:(mi)_|"),
+    (
+        "mi",
+        "Q .-W .-E",
+        "(en)kjˌuː(mi)wˈe",
+        "_:(en)kj,u:(mi)w'e_|",
+    ),
+    (
+        "ja",
+        "A.B.C.",
+        "(en)ˌeɪbˌiːsˈiː(ja)",
+        "_:(en),eI_:b,i:_:s'i:(ja)",
+    ),
+    (
+        "ja",
+        "R.I.P.",
+        "(en)ˌɑːˌaɪpˈiː(ja)",
+        "_:(en),A@_:,aI_:p'i:(ja)",
+    ),
+    (
+        "ky",
+        "A.B.C.",
+        "(en)ˌeɪbˌiːsˈiː(ky)",
+        "_:(en),eI_:b,i:_:s'i:(ky)",
+    ),
+    (
+        "mi",
+        "A.B.C.",
+        "ˌa(en)bˌiːsˈiː(mi)",
+        ",a_:(en)b,i:_:s'i:(mi)_|",
+    ),
 ];
 
 #[test]

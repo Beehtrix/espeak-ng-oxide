@@ -12,15 +12,71 @@ mod spoken;
 use spoken::assert_spoken;
 
 /// (voice, SSML, input, `-x`, `--ipa`, samples, PCM hash)
-type Case = (&'static str, bool, &'static str, &'static str, &'static str, usize, u64);
+type Case = (
+    &'static str,
+    bool,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    u64,
+);
 
 const CASES: [Case; 6] = [
-    ("el", false, "σ' . αυτό", "stel'i;a_:_: aft'o", "stelˈia aftˈo", 24164, 0x8f55_5c9d_3051_7ad2),
-    ("el", false, "σ' (αυτό)", "s_:_: aft'o", "s aftˈo", 18960, 0xdd7e_5d44_dc83_048e),
-    ("el", false, "σ' \"αυτό\"", "s_:_: aft'o", "s aftˈo", 18960, 0xdd7e_5d44_dc83_048e),
-    ("io", false, "l' . homo", "l_:_: h'omo", "l hˈomo", 17180, 0x65e3_5748_52ea_c7eb),
-    ("el", false, "σ' - αυτό", "s'iQma_:_: aft'o", "sˈiɣma aftˈo", 24778, 0xc2ad_6822_fdc0_baa4),
-    ("el", true, "<speak>σ' . αυτό</speak>", "stel'i;a_:_: aft'o", "stelˈia aftˈo", 24318, 0xc746_ba57_9d14_b672),
+    (
+        "el",
+        false,
+        "σ' . αυτό",
+        "stel'i;a_:_: aft'o",
+        "stelˈia aftˈo",
+        24164,
+        0x8f55_5c9d_3051_7ad2,
+    ),
+    (
+        "el",
+        false,
+        "σ' (αυτό)",
+        "s_:_: aft'o",
+        "s aftˈo",
+        18960,
+        0xdd7e_5d44_dc83_048e,
+    ),
+    (
+        "el",
+        false,
+        "σ' \"αυτό\"",
+        "s_:_: aft'o",
+        "s aftˈo",
+        18960,
+        0xdd7e_5d44_dc83_048e,
+    ),
+    (
+        "io",
+        false,
+        "l' . homo",
+        "l_:_: h'omo",
+        "l hˈomo",
+        17180,
+        0x65e3_5748_52ea_c7eb,
+    ),
+    (
+        "el",
+        false,
+        "σ' - αυτό",
+        "s'iQma_:_: aft'o",
+        "sˈiɣma aftˈo",
+        24778,
+        0xc2ad_6822_fdc0_baa4,
+    ),
+    (
+        "el",
+        true,
+        "<speak>σ' . αυτό</speak>",
+        "stel'i;a_:_: aft'o",
+        "stelˈia aftˈo",
+        24318,
+        0xc746_ba57_9d14_b672,
+    ),
 ];
 
 #[test]
@@ -30,7 +86,10 @@ fn a_letter_and_its_apostrophe_take_what_follows_the_blank() {
         return;
     }
     let cases = CASES.map(|(voice, markup, input, x, ipa, samples, hash)| {
-        let options = ["-v", voice].into_iter().chain(markup.then_some("-m")).collect();
+        let options = ["-v", voice]
+            .into_iter()
+            .chain(markup.then_some("-m"))
+            .collect();
         (options, input, (x, ipa, 2 * samples, hash))
     });
     assert_spoken((&[], &["--"]), cases);

@@ -18,53 +18,193 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 const CASES: &[Case] = &[
-    ("en", "He said .. Then left", "hiː sˈɛd\nðˈɛn lˈɛft", "hi: s'Ed\nD'En l'Eft"),
-    ("en", "He said .. 5 left", "hiː sˈɛd\nfˈaɪv lˈɛft", "hi: s'Ed\nf'aIv l'Eft"),
+    (
+        "en",
+        "He said .. Then left",
+        "hiː sˈɛd\nðˈɛn lˈɛft",
+        "hi: s'Ed\nD'En l'Eft",
+    ),
+    (
+        "en",
+        "He said .. 5 left",
+        "hiː sˈɛd\nfˈaɪv lˈɛft",
+        "hi: s'Ed\nf'aIv l'Eft",
+    ),
     ("en", "He said ..", "hiː sˈɛd", "hi: s'Ed"),
-    ("ar", "قال .. ثم غادر", "qˈaːl\nθˈumma ɣˈaːdar", "q'a:l\nT'umma gH'a:daR"),
-    ("hi", "उसने कहा .. फिर गया", "ˈʊsnˌeː kˈʌhaː\npʰˈɪɾ ɡˈʌjaː", "'Usn,e: k'VHa:\np#'Ir g'Vja:"),
-    ("fa", "گفت .. سپس رفت", "ɡˈoft\nsˈepas rˈaft", "g'oft\ns'epas R'aft"),
+    (
+        "ar",
+        "قال .. ثم غادر",
+        "qˈaːl\nθˈumma ɣˈaːdar",
+        "q'a:l\nT'umma gH'a:daR",
+    ),
+    (
+        "hi",
+        "उसने कहा .. फिर गया",
+        "ˈʊsnˌeː kˈʌhaː\npʰˈɪɾ ɡˈʌjaː",
+        "'Usn,e: k'VHa:\np#'Ir g'Vja:",
+    ),
+    (
+        "fa",
+        "گفت .. سپس رفت",
+        "ɡˈoft\nsˈepas rˈaft",
+        "g'oft\ns'epas R'aft",
+    ),
 ];
 
 const NEWLINE_CASES: &[Case] = &[
-    ("en", "He said .\nthen left", "hiː sˈɛd\nðˈɛn lˈɛft", "hi: s'Ed\nD'En l'Eft"),
-    ("en", "He said .\n\nthen left", "hiː sˈɛd\nðˈɛn lˈɛft", "hi: s'Ed\nD'En l'Eft"),
-    ("en", "He said .  \n  then left", "hiː sˈɛd\nðˈɛn lˈɛft", "hi: s'Ed\nD'En l'Eft"),
-    ("en", "He said.\nthen left", "hiː sˈɛd\nðˈɛn lˈɛft", "hi: s'Ed\nD'En l'Eft"),
-    ("de", "Er sagte .\ndann ging er", "ɛɾ zˈɑːɡtə\ndan ɡˈɪŋ ɛɾ", "_!_|Er z'A:gt@\ndan g'IN _|Er"),
-    ("es", "Dijo .\nluego se fue", "dˈixo\nluˈeɣo se fwˈe", "d'ixo\nlu'eQo se fw'e"),
-    ("ru", "Он сказал .\nпотом ушёл", "ˈon skazˈɑɭ\npˈotʌm uʃˈoɭ", "'on_ skaz'Al\np'otVm uS'ol"),
+    (
+        "en",
+        "He said .\nthen left",
+        "hiː sˈɛd\nðˈɛn lˈɛft",
+        "hi: s'Ed\nD'En l'Eft",
+    ),
+    (
+        "en",
+        "He said .\n\nthen left",
+        "hiː sˈɛd\nðˈɛn lˈɛft",
+        "hi: s'Ed\nD'En l'Eft",
+    ),
+    (
+        "en",
+        "He said .  \n  then left",
+        "hiː sˈɛd\nðˈɛn lˈɛft",
+        "hi: s'Ed\nD'En l'Eft",
+    ),
+    (
+        "en",
+        "He said.\nthen left",
+        "hiː sˈɛd\nðˈɛn lˈɛft",
+        "hi: s'Ed\nD'En l'Eft",
+    ),
+    (
+        "de",
+        "Er sagte .\ndann ging er",
+        "ɛɾ zˈɑːɡtə\ndan ɡˈɪŋ ɛɾ",
+        "_!_|Er z'A:gt@\ndan g'IN _|Er",
+    ),
+    (
+        "es",
+        "Dijo .\nluego se fue",
+        "dˈixo\nluˈeɣo se fwˈe",
+        "d'ixo\nlu'eQo se fw'e",
+    ),
+    (
+        "ru",
+        "Он сказал .\nпотом ушёл",
+        "ˈon skazˈɑɭ\npˈotʌm uʃˈoɭ",
+        "'on_ skaz'Al\np'otVm uS'ol",
+    ),
 ];
 
 const SYMBOL_AFTER_DOT_CASES: &[Case] = &[
-    ("en", "He said .,then left", "hiː sˈɛd dˈɒt ðˈɛn lˈɛft", "hi: s'Ed d'0t D'En l'Eft"),
-    ("en", "He said .;then left", "hiː sˈɛd dˈɒt ðˈɛn lˈɛft", "hi: s'Ed d'0t D'En l'Eft"),
-    ("en", "He said .?then left", "hiː sˈɛd dˈɒt ðˈɛn lˈɛft", "hi: s'Ed d'0t D'En l'Eft"),
-    ("de", "Er sagte .;dann ging er", "ɛɾ zˈɑːɡtə dan ɡˈɪŋ ɛɾ", "_!_|Er z'A:gt@ dan g'IN _|Er"),
-    ("es", "Dijo .,luego se fue", "dˈixo pˈunto luˈeɣo se fwˈe", "d'ixo p'unto lu'eQo se fw'e"),
-    ("en", "He said.,then left", "hiː sˈɛd dˈɒt ðˈɛn lˈɛft", "hi: s'Ed d'0t D'En l'Eft"),
+    (
+        "en",
+        "He said .,then left",
+        "hiː sˈɛd dˈɒt ðˈɛn lˈɛft",
+        "hi: s'Ed d'0t D'En l'Eft",
+    ),
+    (
+        "en",
+        "He said .;then left",
+        "hiː sˈɛd dˈɒt ðˈɛn lˈɛft",
+        "hi: s'Ed d'0t D'En l'Eft",
+    ),
+    (
+        "en",
+        "He said .?then left",
+        "hiː sˈɛd dˈɒt ðˈɛn lˈɛft",
+        "hi: s'Ed d'0t D'En l'Eft",
+    ),
+    (
+        "de",
+        "Er sagte .;dann ging er",
+        "ɛɾ zˈɑːɡtə dan ɡˈɪŋ ɛɾ",
+        "_!_|Er z'A:gt@ dan g'IN _|Er",
+    ),
+    (
+        "es",
+        "Dijo .,luego se fue",
+        "dˈixo pˈunto luˈeɣo se fwˈe",
+        "d'ixo p'unto lu'eQo se fw'e",
+    ),
+    (
+        "en",
+        "He said.,then left",
+        "hiː sˈɛd dˈɒt ðˈɛn lˈɛft",
+        "hi: s'Ed d'0t D'En l'Eft",
+    ),
     ("en", "He said .,", "hiː sˈɛd", "hi: s'Ed"),
-    ("en", "He said .? Then left", "hiː sˈɛd\nðˈɛn lˈɛft", "hi: s'Ed\nD'En l'Eft"),
+    (
+        "en",
+        "He said .? Then left",
+        "hiː sˈɛd\nðˈɛn lˈɛft",
+        "hi: s'Ed\nD'En l'Eft",
+    ),
 ];
 
 const DOT_AFTER_MARK_CASES: &[Case] = &[
-    ("en", "He said -. then left", "hiː sˈɛd dˈɒt ðˈɛn lˈɛft", "hi: s'Ed d'0t D'En l'Eft"),
-    ("es", "Dijo -. luego se fue", "dˈixo pˈunto luˈeɣo se fwˈe", "d'ixo p'unto lu'eQo se fw'e"),
+    (
+        "en",
+        "He said -. then left",
+        "hiː sˈɛd dˈɒt ðˈɛn lˈɛft",
+        "hi: s'Ed d'0t D'En l'Eft",
+    ),
+    (
+        "es",
+        "Dijo -. luego se fue",
+        "dˈixo pˈunto luˈeɣo se fwˈe",
+        "d'ixo p'unto lu'eQo se fw'e",
+    ),
     // `-x` is not compared for the bracket cases: C puts the bracket pause after "dot", this
     // port before it.
     ("en", "He said (. then left", "hiː sˈɛd dˈɒt ðˈɛn lˈɛft", ""),
-    ("es", "Dijo (. luego se fue", "dˈixo pˈunto luˈeɣo se fwˈe", ""),
+    (
+        "es",
+        "Dijo (. luego se fue",
+        "dˈixo pˈunto luˈeɣo se fwˈe",
+        "",
+    ),
     ("en", "He said ). then left", "hiː sˈɛd dˈɒt ðˈɛn lˈɛft", ""),
-    ("en", "Item (5). then left", "ˈaɪtəm fˈaɪv dˈɒt ðˈɛn lˈɛft", ""),
+    (
+        "en",
+        "Item (5). then left",
+        "ˈaɪtəm fˈaɪv dˈɒt ðˈɛn lˈɛft",
+        "",
+    ),
 ];
 
 const LOWERCASE_SENTENCE_CASES: &[Case] = &[
-    ("ka", "მან თქვა . მერე წავიდა.", "mˈan tʰkʰvˈa\nmˈere tsˈavida", "m'an t#k#v'a\nm'ere ts'avida"),
-    ("ka", "მან თქვა. მერე წავიდა.", "mˈan tʰkʰvˈa\nmˈere tsˈavida", "m'an t#k#v'a\nm'ere ts'avida"),
-    ("mto", "mi sa . ta ko.", "ˈm̩i sˈa\ntˈa kˈo", "'mi s'a\nt'a k'o"),
-    ("mto", "mi sa. ta ko.", "ˈm̩i sˈa\ntˈa kˈo", "'mi s'a\nt'a k'o"),
+    (
+        "ka",
+        "მან თქვა . მერე წავიდა.",
+        "mˈan tʰkʰvˈa\nmˈere tsˈavida",
+        "m'an t#k#v'a\nm'ere ts'avida",
+    ),
+    (
+        "ka",
+        "მან თქვა. მერე წავიდა.",
+        "mˈan tʰkʰvˈa\nmˈere tsˈavida",
+        "m'an t#k#v'a\nm'ere ts'avida",
+    ),
+    (
+        "mto",
+        "mi sa . ta ko.",
+        "ˈm̩i sˈa\ntˈa kˈo",
+        "'mi s'a\nt'a k'o",
+    ),
+    (
+        "mto",
+        "mi sa. ta ko.",
+        "ˈm̩i sˈa\ntˈa kˈo",
+        "'mi s'a\nt'a k'o",
+    ),
     ("xex", "mi sa . ta ko.", "mˈi sa\ntˈa ko", "m'i sa\nt'a ko"),
-    ("xex", "mi sa ta. ko ta", "mi sa tˈa\nkˈo ta", "mi sa t'a\nk'o ta"),
+    (
+        "xex",
+        "mi sa ta. ko ta",
+        "mi sa tˈa\nkˈo ta",
+        "mi sa t'a\nk'o ta",
+    ),
 ];
 
 fn check(cases: &[Case]) {

@@ -62,7 +62,10 @@ fn dict_with_entry(word: &str, tail: &[u8]) -> Vec<u8> {
 #[test]
 fn rule_group_name_without_terminator_is_invalid_data() {
     let data = dict_with_rules(&[RULE_GROUP_START, b'a']);
-    assert!(matches!(Dictionary::from_bytes("xx", data), Err(Error::InvalidData(_))));
+    assert!(matches!(
+        Dictionary::from_bytes("xx", data),
+        Err(Error::InvalidData(_))
+    ));
 }
 
 #[test]
@@ -82,7 +85,10 @@ fn flags_of(tail: &[u8], ctx: &LookupCtx) -> Option<(u32, u32)> {
 // C shifts an `int`, and x86-64 keeps five bits of the count: flag 167 tests bit 3.
 #[test]
 fn negated_condition_flags_past_31_wrap_to_five_bits() {
-    let only = |bit: u32| LookupCtx { dict_condition: 1 << bit, ..LookupCtx::default() };
+    let only = |bit: u32| LookupCtx {
+        dict_condition: 1 << bit,
+        ..LookupCtx::default()
+    };
     assert!(flags_of(&[132 + 35], &only(3)).is_none());
     assert!(flags_of(&[132 + 35], &only(4)).is_some());
     assert!(flags_of(&[255], &only(27)).is_none());
@@ -91,7 +97,10 @@ fn negated_condition_flags_past_31_wrap_to_five_bits() {
 
 #[test]
 fn negative_condition_flags_below_32_still_select_their_bit() {
-    let ctx = LookupCtx { dict_condition: 1 << 3, ..LookupCtx::default() };
+    let ctx = LookupCtx {
+        dict_condition: 1 << 3,
+        ..LookupCtx::default()
+    };
     assert!(flags_of(&[132 + 3], &ctx).is_none());
     assert!(flags_of(&[132 + 4], &ctx).is_some());
 }
@@ -116,8 +125,22 @@ fn default_group_phonemes(lang: &str, rules: &[u8], word: &[u8], dict_condition:
     group.extend_from_slice(rules);
     let dict = Dictionary::from_bytes(lang, dict_with_rules(&group)).unwrap();
     let (mut vowels, mut stressed) = (0, 0);
-    let result = translate_rules(&dict, word, 1, 0, 0, &[0u8; 256], dict_condition, &mut vowels, &mut stressed);
-    result.phonemes.strip_suffix(&[0]).unwrap_or(&result.phonemes).to_vec()
+    let result = translate_rules(
+        &dict,
+        word,
+        1,
+        0,
+        0,
+        &[0u8; 256],
+        dict_condition,
+        &mut vowels,
+        &mut stressed,
+    );
+    result
+        .phonemes
+        .strip_suffix(&[0])
+        .unwrap_or(&result.phonemes)
+        .to_vec()
 }
 
 // The truncated two-letter rule fails, so each `a` takes the one-letter rule.
@@ -171,7 +194,12 @@ fn table(name: &str, includes: u8, codes: &[u8]) -> PhonemeTabList {
             ..PhonemeTab::default()
         })
         .collect();
-    PhonemeTabList { name: name.into(), n_phonemes: phonemes.len(), phonemes, includes }
+    PhonemeTabList {
+        name: name.into(),
+        n_phonemes: phonemes.len(),
+        phonemes,
+        includes,
+    }
 }
 
 fn load(tag: &str, tables: &[PhonemeTabList]) -> PhonemeData {
@@ -207,15 +235,28 @@ fn mutually_inheriting_tables_are_invalid_data() {
 
 #[test]
 fn valid_parent_overlays_are_kept() {
-    let mut data = load("overlay", &[table("base", 0, &[1, 2]), table("child", 1, &[2, 3])]);
+    let mut data = load(
+        "overlay",
+        &[table("base", 0, &[1, 2]), table("child", 1, &[2, 3])],
+    );
     data.select_table(1).unwrap();
     assert!(data.get(1).is_some() && data.get(2).is_some() && data.get(3).is_some());
-    assert_eq!(data.get(2).map(|p| p.mnemonic), Some(PhonemeTab::pack_mnemonic("p2")));
+    assert_eq!(
+        data.get(2).map(|p| p.mnemonic),
+        Some(PhonemeTab::pack_mnemonic("p2"))
+    );
 }
 
 #[test]
 fn a_failed_selection_leaves_the_previous_table_active() {
-    let mut data = load("keep", &[table("a", 0, &[1]), table("b", 1, &[2]), table("c", 3, &[4])]);
+    let mut data = load(
+        "keep",
+        &[
+            table("a", 0, &[1]),
+            table("b", 1, &[2]),
+            table("c", 3, &[4]),
+        ],
+    );
     data.select_table(1).unwrap();
     assert!(data.select_table(2).is_err());
     assert!(data.get(1).is_some() && data.get(2).is_some());
@@ -244,13 +285,19 @@ fn phondata_at_past_the_end_is_empty() {
 #[test]
 fn compile_phontab_rejects_a_table_with_256_phonemes() {
     let codes: Vec<u8> = (0..=255).collect();
-    assert!(matches!(compile_phontab(&[table("a", 0, &codes)]), Err(Error::InvalidData(_))));
+    assert!(matches!(
+        compile_phontab(&[table("a", 0, &codes)]),
+        Err(Error::InvalidData(_))
+    ));
 }
 
 #[test]
 fn compile_phontab_rejects_256_tables() {
     let tables: Vec<PhonemeTabList> = (0..256).map(|i| table(&format!("t{i}"), 0, &[1])).collect();
-    assert!(matches!(compile_phontab(&tables), Err(Error::InvalidData(_))));
+    assert!(matches!(
+        compile_phontab(&tables),
+        Err(Error::InvalidData(_))
+    ));
 }
 
 #[test]
@@ -260,7 +307,8 @@ fn compile_phontab_keeps_255_phonemes_and_255_tables_valid() {
     let parsed = espeak_ng::phoneme::load::parse_phontab(&bytes).unwrap();
     assert_eq!(parsed[0].phonemes.len(), 255);
     let tables: Vec<PhonemeTabList> = (0..255).map(|i| table(&format!("t{i}"), 0, &[1])).collect();
-    let parsed = espeak_ng::phoneme::load::parse_phontab(&compile_phontab(&tables).unwrap()).unwrap();
+    let parsed =
+        espeak_ng::phoneme::load::parse_phontab(&compile_phontab(&tables).unwrap()).unwrap();
     assert_eq!(parsed.len(), 255);
 }
 
@@ -311,7 +359,12 @@ fn pcm_wav(samples: &[i16]) -> Vec<u8> {
 
 #[test]
 fn complete_pcm_fmt_chunk_still_decodes() {
-    assert_eq!(decode_wav_mono16(&pcm_wav(&[100; 8]), 22_050).unwrap().len(), 8);
+    assert_eq!(
+        decode_wav_mono16(&pcm_wav(&[100; 8]), 22_050)
+            .unwrap()
+            .len(),
+        8
+    );
 }
 
 fn table_with_icon(c: char) -> (SoundIconTable, usize, PathBuf) {
@@ -329,7 +382,10 @@ fn table_with_icon(c: char) -> (SoundIconTable, usize, PathBuf) {
 fn markup_audio_tag_keeps_its_src_whole() {
     let (mut table, idx, dir) = table_with_icon('.');
     let text = r#"<audio src="bell.wav"/>"#;
-    assert_eq!(split_pieces(text, &mut table, &dir, true), vec![Piece::Text(text.into())]);
+    assert_eq!(
+        split_pieces(text, &mut table, &dir, true),
+        vec![Piece::Text(text.into())]
+    );
     let around = format!("a.{text}b.");
     assert_eq!(
         split_pieces(&around, &mut table, &dir, true),
@@ -347,7 +403,11 @@ fn plain_text_still_splits_inside_angle_brackets() {
     let (mut table, idx, dir) = table_with_icon('.');
     assert_eq!(
         split_pieces("<a.b>", &mut table, &dir, false),
-        vec![Piece::Text("<a".into()), Piece::Icon(idx), Piece::Text("b>".into())]
+        vec![
+            Piece::Text("<a".into()),
+            Piece::Icon(idx),
+            Piece::Text("b>".into())
+        ]
     );
 }
 

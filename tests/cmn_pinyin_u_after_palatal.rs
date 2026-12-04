@@ -20,7 +20,11 @@ fn u_before_n_after_palatal_initial() {
         ("cmn", "lun2", "l'u@35n_|"),
         ("cmn", "讯", "S;'y@51n_|"),
         ("cmn", "版权", "p'a21n_| tS;h'y&35n_|"),
-        ("cmn", "拳击手套", "tS;h'y&35n_| tS;'i55_| s.'ou21_| th'Au51_|"),
+        (
+            "cmn",
+            "拳击手套",
+            "tS;h'y&35n_| tS;'i55_| s.'ou21_| th'Au51_|",
+        ),
         ("cmn-latn-pinyin", "xun4", "S;'y@51n_|"),
     ];
     for (lang, text, want) in cases {

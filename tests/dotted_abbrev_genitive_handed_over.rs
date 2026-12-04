@@ -19,7 +19,12 @@ type Case = (&'static str, &'static str, &'static str, &'static str);
 const CASES: [Case; 5] = [
     ("ru", "U.S.'s", "(en)jˌuːˈɛs z(ru)", "(en)j,u:'Es z(ru)"),
     ("ko", "U.S.'s", "(en)jˌuːˈɛs z(ko)", "(en)j,u:'Es z(ko)"),
-    ("zh", "U.S.'s", "(en)jˌuː5ˈɛ5s z(cmn)", "(en)j,u:55'E55s_| z(cmn)_|"),
+    (
+        "zh",
+        "U.S.'s",
+        "(en)jˌuː5ˈɛ5s z(cmn)",
+        "(en)j,u:55'E55s_| z(cmn)_|",
+    ),
     ("ar", "U.S.'s", "(en)jˌuːˈɛs z(ar)", "(en)j,u:'Es z(ar)"),
     ("hi", "U.S.'s", "(en)jˌuːˈɛs z(hi)", "(en)j,u:'Es z(hi)"),
 ];

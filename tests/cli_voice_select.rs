@@ -22,7 +22,10 @@ fn run_in(data: &str, args: &[&str]) -> (Option<i32>, String, String) {
 }
 
 fn rejects_voice(voice: &str) {
-    assert_eq!(run(&["-q", "-x", "-v", voice, "hello"]), (Some(1), String::new(), NO_VOICE.into()));
+    assert_eq!(
+        run(&["-q", "-x", "-v", voice, "hello"]),
+        (Some(1), String::new(), NO_VOICE.into())
+    );
 }
 
 fn speaks(args: &[&str], phonemes: &str) {
@@ -31,7 +34,10 @@ fn speaks(args: &[&str], phonemes: &str) {
 
 #[test]
 fn voice_names_are_matched_exactly_ignoring_case() {
-    speaks(&["-q", "-x", "-v", "French (France)", "bonjour"], "bO~Z'ur\n");
+    speaks(
+        &["-q", "-x", "-v", "French (France)", "bonjour"],
+        "bO~Z'ur\n",
+    );
     rejects_voice("French");
     rejects_voice("french_(france)");
 }
@@ -57,7 +63,10 @@ fn empty_voice_name_means_the_default_voice() {
 #[test]
 /// Guards against regression; the behaviour already held before the voice-select fix.
 fn missing_variant_file_is_not_reported() {
-    speaks(&["-q", "-x", "-v", "en+nonexistentvariant", "hello"], "h@l'oU\n");
+    speaks(
+        &["-q", "-x", "-v", "en+nonexistentvariant", "hello"],
+        "h@l'oU\n",
+    );
 }
 
 #[test]
@@ -67,14 +76,20 @@ fn mbrola_voice_prints_its_language_phonemes() {
 
 #[test]
 fn compile_checks_the_voice_first() {
-    assert_eq!(run(&["--compile=xx"]), (Some(1), String::new(), NO_VOICE.into()));
+    assert_eq!(
+        run(&["--compile=xx"]),
+        (Some(1), String::new(), NO_VOICE.into())
+    );
 }
 
 #[test]
 fn data_directory_without_phontab_is_reported() {
     let empty = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("voice_select_no_phontab");
     std::fs::create_dir_all(&empty).expect("empty data dir");
-    let want = format!("Error processing file '{}': No such file or directory.\n", empty.join("phontab").display());
+    let want = format!(
+        "Error processing file '{}': No such file or directory.\n",
+        empty.join("phontab").display()
+    );
     let got = run_in(empty.to_str().expect("utf8"), &["-q", "-x", "hello"]);
     assert_eq!(got, (Some(1), String::new(), want));
 }
@@ -86,10 +101,16 @@ fn pho_does_not_replace_x_output() {
 
 #[test]
 fn input_encoding_applies_to_the_text_argument() {
-    speaks(&["-q", "-x", "-b", "4", "hello"], "tS'aIni:zl,Et3 tS'aIni:zl,Et3\n");
+    speaks(
+        &["-q", "-x", "-b", "4", "hello"],
+        "tS'aIni:zl,Et3 tS'aIni:zl,Et3\n",
+    );
 }
 
 #[test]
 fn trace_with_ipa_prints_the_ipa_after_the_trace() {
-    speaks(&["-q", "-X", "--ipa", "hello"], "Found: 'hello' [h@loU]  \nhəlˈəʊ\n");
+    speaks(
+        &["-q", "-X", "--ipa", "hello"],
+        "Found: 'hello' [h@loU]  \nhəlˈəʊ\n",
+    );
 }

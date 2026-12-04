@@ -25,7 +25,9 @@ const CASES: &[(&str, &str)] = &[
 ];
 
 fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -33,19 +35,33 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn row(args: &str, text: &str, out: &[u8]) -> String {
-    format!("{args}\t{text}\t{}\t{:016x}\t{}\n", out.len(), fnv(out), hex(&out[..44.min(out.len())]))
+    format!(
+        "{args}\t{text}\t{}\t{:016x}\t{}\n",
+        out.len(),
+        fnv(out),
+        hex(&out[..44.min(out.len())])
+    )
 }
 
 fn tmp(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("espeak-rs-{}-{name}", std::process::id()))
 }
 
-fn run(exe: &str, data: Option<&str>, args: &str, text: &str, stdout_args: &[&str], to_file: bool) -> Vec<u8> {
+fn run(
+    exe: &str,
+    data: Option<&str>,
+    args: &str,
+    text: &str,
+    stdout_args: &[&str],
+    to_file: bool,
+) -> Vec<u8> {
     let mut cmd = Command::new(exe);
     if let Some(d) = data {
         cmd.env("ESPEAK_DATA_PATH", d);
     }
-    cmd.args(args.split_whitespace()).args(stdout_args).arg(text);
+    cmd.args(args.split_whitespace())
+        .args(stdout_args)
+        .arg(text);
     if to_file {
         let path = tmp("redirect.wav");
         cmd.stdout(std::fs::File::create(&path).expect("create"));
@@ -68,7 +84,10 @@ fn stdout_wav_equals_the_c_bytes() {
     let recorded = std::fs::read_to_string(fixture_path()).expect("fixture");
     let mut failures = Vec::new();
     for (args, text) in CASES {
-        let want = recorded.lines().find(|l| l.starts_with(&format!("{args}\t{text}\t"))).expect("row");
+        let want = recorded
+            .lines()
+            .find(|l| l.starts_with(&format!("{args}\t{text}\t")))
+            .expect("row");
         for (mode, flags, to_file) in [
             ("pipe", &["--stdout"][..], false),
             ("redirected file", &["--stdout"][..], true),
@@ -76,7 +95,10 @@ fn stdout_wav_equals_the_c_bytes() {
         ] {
             let got = run(bin(), None, args, text, flags, to_file);
             if row(args, text, &got).trim_end() != want {
-                failures.push(format!("{mode} {args:?} {text:?}: {}", hex(&got[..44.min(got.len())])));
+                failures.push(format!(
+                    "{mode} {args:?} {text:?}: {}",
+                    hex(&got[..44.min(got.len())])
+                ));
             }
         }
     }
@@ -92,7 +114,13 @@ fn record_from_c() {
     let data = std::env::var("C_ESPEAK_DATA").expect("C_ESPEAK_DATA");
     let rows: String = CASES
         .iter()
-        .map(|(args, text)| row(args, text, &run(&exe, Some(&data), args, text, &["--stdout"], false)))
+        .map(|(args, text)| {
+            row(
+                args,
+                text,
+                &run(&exe, Some(&data), args, text, &["--stdout"], false),
+            )
+        })
         .collect();
     std::fs::write(fixture_path(), rows).expect("write fixture");
 }

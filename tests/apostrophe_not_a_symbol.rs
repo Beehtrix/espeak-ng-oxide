@@ -24,6 +24,8 @@ fn a_stray_apostrophe_is_not_read_as_its_dictionary_name() {
         eprintln!("[SKIP] no data");
         return;
     }
-    let cases = CASES.map(|(input, x, ipa, samples, hash)| (vec!["-v", "ca"], input, (x, ipa, 2 * samples, hash)));
+    let cases = CASES.map(|(input, x, ipa, samples, hash)| {
+        (vec!["-v", "ca"], input, (x, ipa, 2 * samples, hash))
+    });
     assert_spoken((&["-D"], &[]), cases);
 }

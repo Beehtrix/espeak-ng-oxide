@@ -22,8 +22,14 @@ fn check(cases: &[(&str, &str)]) {
 fn conjunction_before_a_bare_scaled_group() {
     check(&[
         ("1021000", "miljˌuːn wa wˈaːħidwˌaʕiʃrˈuːn ʔˈalf"),
-        ("3045000", "θˌalaːθat mˈalaːjˌiːn wa xˈamsawˌaʔarbˌaʕʕˈuːn ʔˈalf"),
-        ("5071000", "χˌamsat mˈalaːjˌiːn wa wˈaːħidwˌasabʕʕˈuːn ʔˈalf"),
+        (
+            "3045000",
+            "θˌalaːθat mˈalaːjˌiːn wa xˈamsawˌaʔarbˌaʕʕˈuːn ʔˈalf",
+        ),
+        (
+            "5071000",
+            "χˌamsat mˈalaːjˌiːn wa wˈaːħidwˌasabʕʕˈuːn ʔˈalf",
+        ),
         (
             "12034056",
             "ʔˈiθnˈaː ʕʕˌaʃar miljuːn wa ʔˈarbaʕʕˌawaθˌalaːθˈuːn ʔˈalf wa sˈitːawˌaxamsˈuːn",

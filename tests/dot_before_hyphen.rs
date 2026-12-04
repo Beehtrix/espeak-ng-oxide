@@ -30,7 +30,9 @@ fn dot_between_a_word_and_a_hyphen_is_blanked() {
         for (flag, want) in [("--ipa", ipa), ("-x", x)] {
             let got = run(lang, flag, text);
             if got != want {
-                failures.push(format!("{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"));
+                failures.push(format!(
+                    "{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"
+                ));
             }
         }
     }

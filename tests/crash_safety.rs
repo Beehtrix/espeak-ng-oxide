@@ -17,8 +17,16 @@ fn works(lang: &str) -> Option<Translator> {
 fn greek_replace_group_chars_do_not_panic() {
     // Upstream espeak-ng #2467: certain Greek letters (ϖ = U+03D6) inside a
     // `.replace` group segfault the C engine.  The Rust port must not panic.
-    let Some(t) = works("el") else { eprintln!("[SKIP] no el data"); return };
-    for input in ["\u{03D6}", "\u{03D6}\u{03D6}\u{03D6}", "\u{03D6} τεστ", "αϖβ"] {
+    let Some(t) = works("el") else {
+        eprintln!("[SKIP] no el data");
+        return;
+    };
+    for input in [
+        "\u{03D6}",
+        "\u{03D6}\u{03D6}\u{03D6}",
+        "\u{03D6} τεστ",
+        "αϖβ",
+    ] {
         // The result content is irrelevant; it must simply not panic.
         let _ = t.text_to_ipa(input);
     }
@@ -28,10 +36,16 @@ fn greek_replace_group_chars_do_not_panic() {
 fn unknown_and_empty_voice_error_cleanly() {
     // Upstream #2469 segfaults on an empty/unknown phoneme table.  Here it must
     // surface as a typed error, never a panic.
-    let Some(_) = works("en") else { eprintln!("[SKIP] no en data"); return };
+    let Some(_) = works("en") else {
+        eprintln!("[SKIP] no en data");
+        return;
+    };
 
     let t = Translator::new("definitely-not-a-language", None).expect("builds lazily");
-    assert!(t.text_to_ipa("hello").is_err(), "unknown language must error");
+    assert!(
+        t.text_to_ipa("hello").is_err(),
+        "unknown language must error"
+    );
 
     let t = Translator::new("", None).expect("builds lazily");
     assert!(t.text_to_ipa("hello").is_err(), "empty language must error");
@@ -45,10 +59,10 @@ fn adversarial_inputs_do_not_panic() {
         "",
         "   ",
         "\u{0000}\u{FFFD}",
-        "((([[[",         // unterminated brackets
-        "[[",             // unterminated inline-phoneme open
-        "a\u{200B}b",     // zero-width space
-        "😀🇬🇧",           // emoji + flag sequence
+        "((([[[",     // unterminated brackets
+        "[[",         // unterminated inline-phoneme open
+        "a\u{200B}b", // zero-width space
+        "😀🇬🇧",       // emoji + flag sequence
         "\t\n\r",
         &"a,".repeat(200), // many clause boundaries
     ] {
@@ -60,7 +74,10 @@ struct Lcg(u64);
 
 impl Lcg {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         self.0 >> 33
     }
     fn below(&mut self, n: usize) -> usize {
@@ -94,7 +111,10 @@ fn random_text(rng: &mut Lcg) -> String {
                 out.remove(at.min(out.len() - 1));
             }
             1 => out.insert(at, PUNCT[rng.below(PUNCT.len())]),
-            _ => out.insert(at, char::from_u32(0xa0 + rng.below(0x2f00) as u32).unwrap_or('?')),
+            _ => out.insert(
+                at,
+                char::from_u32(0xa0 + rng.below(0x2f00) as u32).unwrap_or('?'),
+            ),
         }
     }
     out.into_iter().collect()
@@ -120,7 +140,9 @@ fn random_text_never_panics_in_any_language() {
     }
     let mut rng = Lcg(0xC0FFEE);
     for lang in &languages {
-        let Ok(mut t) = Translator::new(lang, None) else { continue };
+        let Ok(mut t) = Translator::new(lang, None) else {
+            continue;
+        };
         for round in 0..3 {
             let text = random_text(&mut rng);
             t.options.punct = match round % 3 {
@@ -140,7 +162,15 @@ fn undecodable_bytes_never_panic_in_any_encoding() {
     use espeak_ng::encoding::{DecodeMode, Encoding, TextDecoder};
     let mut rng = Lcg(0xBADF00D);
     let bytes: Vec<u8> = (0..4096).map(|_| rng.next() as u8).collect();
-    for name in ["UTF-8", "ISO-8859-1", "ISO-8859-2", "KOI8-R", "ISCII", "UCS-2", "ASCII"] {
+    for name in [
+        "UTF-8",
+        "ISO-8859-1",
+        "ISO-8859-2",
+        "KOI8-R",
+        "ISCII",
+        "UCS-2",
+        "ASCII",
+    ] {
         for mode in [DecodeMode::Strict, DecodeMode::Auto] {
             let Ok(mut d) = TextDecoder::new(&bytes, Encoding::from_name(name), mode) else {
                 continue;
@@ -155,7 +185,9 @@ fn synthesis_survives_random_text() {
     let Some(_) = works("en") else { return };
     let mut rng = Lcg(0x5EED5);
     for lang in ["en", "de", "ru", "cmn", "ja", "ar", "hi"] {
-        let Ok(mut engine) = espeak_ng::engine::EspeakNg::new(lang) else { continue };
+        let Ok(mut engine) = espeak_ng::engine::EspeakNg::new(lang) else {
+            continue;
+        };
         for markup in [false, true] {
             engine.set_markup(markup);
             for punct in [None, Some(Vec::new())] {

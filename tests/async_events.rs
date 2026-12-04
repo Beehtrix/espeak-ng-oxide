@@ -20,7 +20,10 @@ fn have_data() -> bool {
 type Shape = (EventKind, u32, u32);
 
 fn shapes(events: &[SynthEvent]) -> Vec<Shape> {
-    events.iter().map(|e| (e.kind.clone(), e.text_position, e.length)).collect()
+    events
+        .iter()
+        .map(|e| (e.kind.clone(), e.text_position, e.length))
+        .collect()
 }
 
 /// The events of `text` from the synchronous engine, without the sample-rate event that only
@@ -31,7 +34,10 @@ fn sync_shapes(text: &str) -> Vec<Shape> {
 }
 
 fn without_rate(events: Vec<Shape>) -> Vec<Shape> {
-    events.into_iter().filter(|e| !matches!(e.0, EventKind::SampleRate(_))).collect()
+    events
+        .into_iter()
+        .filter(|e| !matches!(e.0, EventKind::SampleRate(_)))
+        .collect()
 }
 
 type Finals = Vec<(String, Vec<Shape>)>;
@@ -50,12 +56,22 @@ fn queued_utterances_each_report_their_events_once_in_order() {
         eprintln!("[SKIP] no en data");
         return;
     }
-    let texts = ["Hello world.", "How are you? Fine, thanks.", "One two three four."];
-    let log = Arc::new(Mutex::new(Log { monotonic: true, ..Log::default() }));
+    let texts = [
+        "Hello world.",
+        "How are you? Fine, thanks.",
+        "One two three four.",
+    ];
+    let log = Arc::new(Mutex::new(Log {
+        monotonic: true,
+        ..Log::default()
+    }));
     let sink = Arc::clone(&log);
     let synth = AsyncSynth::new("en", None, move |chunk| {
         let mut log = sink.lock().unwrap();
-        if log.finals.iter().any(|(t, _)| t == chunk.text) && !chunk.is_final && !chunk.samples.is_empty() {
+        if log.finals.iter().any(|(t, _)| t == chunk.text)
+            && !chunk.is_final
+            && !chunk.samples.is_empty()
+        {
             log.audio_after_final += 1;
         }
         if chunk.is_final {
@@ -66,7 +82,8 @@ fn queued_utterances_each_report_their_events_once_in_order() {
                 .map(|e| e.audio_position_ms)
                 .collect();
             log.monotonic &= times.windows(2).all(|w| w[0] <= w[1]);
-            log.finals.push((chunk.text.to_string(), shapes(chunk.events)));
+            log.finals
+                .push((chunk.text.to_string(), shapes(chunk.events)));
         } else if !chunk.events.is_empty() {
             log.early_events += 1;
         }
@@ -81,14 +98,28 @@ fn queued_utterances_each_report_their_events_once_in_order() {
     let got: Vec<&str> = log.finals.iter().map(|(t, _)| t.as_str()).collect();
     assert_eq!(got, texts, "one final chunk per utterance, in queue order");
     for (ix, (text, events)) in log.finals.iter().enumerate() {
-        let has_rate = matches!(events.first().map(|e| &e.0), Some(EventKind::SampleRate(22050)));
-        assert_eq!(has_rate, ix == 0, "only the first utterance reports the sample rate");
-        assert_eq!(&without_rate(events.clone()), &sync_shapes(text), "events of {text:?}");
+        let has_rate = matches!(
+            events.first().map(|e| &e.0),
+            Some(EventKind::SampleRate(22050))
+        );
+        assert_eq!(
+            has_rate,
+            ix == 0,
+            "only the first utterance reports the sample rate"
+        );
+        assert_eq!(
+            &without_rate(events.clone()),
+            &sync_shapes(text),
+            "events of {text:?}"
+        );
         assert_eq!(events.last().map(|e| &e.0), Some(&EventKind::MsgTerminated));
     }
     assert_eq!(log.early_events, 0, "events only come with the final chunk");
     assert_eq!(log.audio_after_final, 0);
-    assert!(log.monotonic, "audio positions never go backwards within an utterance");
+    assert!(
+        log.monotonic,
+        "audio positions never go backwards within an utterance"
+    );
 }
 
 struct Gate {
@@ -102,11 +133,15 @@ fn a_cancelled_utterance_reports_no_events_and_the_next_is_whole() {
         eprintln!("[SKIP] no en data");
         return;
     }
-    let long = "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.";
+    let long =
+        "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.";
     let next = "Hello world.";
     let (reached_tx, reached_rx) = channel::<()>();
     let (release_tx, release_rx) = channel::<()>();
-    let gate = Gate { reached: reached_rx, release: release_tx };
+    let gate = Gate {
+        reached: reached_rx,
+        release: release_tx,
+    };
     let finals: Arc<Mutex<Finals>> = Arc::default();
     let sink = Arc::clone(&finals);
     let mut gated = false;
@@ -117,7 +152,9 @@ fn a_cancelled_utterance_reports_no_events_and_the_next_is_whole() {
             release_rx.recv().unwrap();
         }
         if chunk.is_final {
-            sink.lock().unwrap().push((chunk.text.to_string(), shapes(chunk.events)));
+            sink.lock()
+                .unwrap()
+                .push((chunk.text.to_string(), shapes(chunk.events)));
         }
         false
     })
@@ -131,7 +168,10 @@ fn a_cancelled_utterance_reports_no_events_and_the_next_is_whole() {
     synth.synchronize();
 
     let finals = finals.lock().unwrap();
-    assert!(finals.iter().all(|(t, _)| t != long), "the cancelled utterance reported events");
+    assert!(
+        finals.iter().all(|(t, _)| t != long),
+        "the cancelled utterance reported events"
+    );
     assert_eq!(finals.len(), 1);
     assert_eq!(finals[0].0, next);
     assert_eq!(without_rate(finals[0].1.clone()), sync_shapes(next));

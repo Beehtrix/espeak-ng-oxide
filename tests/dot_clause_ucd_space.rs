@@ -21,13 +21,33 @@ const CASES: [Case; 10] = [
     ("en", "Hi.\u{a0}there", "hˈaɪ dˈɒt ðˈeə", "h'aI d'0t D'e@"),
     ("en", "one.\u{2007}two", "wˈɒn dˈɒt tˈuː", "w'0n d'0t t'u:"),
     ("en", "one.\u{202f}two", "wˈɒn dˈɒt tˈuː", "w'0n d'0t t'u:"),
-    ("en", "one.\u{a0}\u{a0}two", "wˈɒn dˈɒt tˈuː", "w'0n d'0t t'u:"),
+    (
+        "en",
+        "one.\u{a0}\u{a0}two",
+        "wˈɒn dˈɒt tˈuː",
+        "w'0n d'0t t'u:",
+    ),
     ("en", "one. \u{a0}two", "wˈɒn\ntˈuː", "w'0n\nt'u:"),
     ("en", "Hi.\u{a0}There", "hˈaɪ dˈɒt ðˈeə", "h'aI d'0t D'e@"),
-    ("nl", "Hi.\u{a0}there", "hˈi pˈɵn tˈɪːrə", "h'i p'8n! t'I:r@"),
-    ("sv", "Hi.\u{a0}there", "hˈiː pˈɵŋt thˈeːrə", "h'i: p'8Nt th'e:RE-"),
+    (
+        "nl",
+        "Hi.\u{a0}there",
+        "hˈi pˈɵn tˈɪːrə",
+        "h'i p'8n! t'I:r@",
+    ),
+    (
+        "sv",
+        "Hi.\u{a0}there",
+        "hˈiː pˈɵŋt thˈeːrə",
+        "h'i: p'8Nt th'e:RE-",
+    ),
     ("hu", "Hi.\u{a0}there", "hˈi pont thˈɛrɛ", "h'i pont th'ERE"),
-    ("mto", "one .\u{a0}two", "oˈn̩e puˈn̩to tʰ ˌuβe dˈoβle ˈo", "o'ne pu'nto t# ,uBe d'oBle 'o"),
+    (
+        "mto",
+        "one .\u{a0}two",
+        "oˈn̩e puˈn̩to tʰ ˌuβe dˈoβle ˈo",
+        "o'ne pu'nto t# ,uBe d'oBle 'o",
+    ),
 ];
 
 #[test]
@@ -37,7 +57,9 @@ fn dot_before_a_no_break_space_stays_in_the_clause() {
         for (flag, want) in [("--ipa", ipa), ("-x", x)] {
             let got = run(lang, flag, text);
             if got != want {
-                failures.push(format!("{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"));
+                failures.push(format!(
+                    "{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"
+                ));
             }
         }
     }

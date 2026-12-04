@@ -12,7 +12,11 @@ int main(void) { const char *p = NULL; printf(\"%s\\n\", espeak_Info(&p)); retur
 
 #[test]
 fn installed_package_links_through_pkg_config() {
-    if Command::new("pkg-config").arg("--version").output().is_err() {
+    if Command::new("pkg-config")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
         eprintln!("[SKIP] no pkg-config");
         return;
     }
@@ -31,7 +35,11 @@ fn installed_package_links_through_pkg_config() {
         .env("PKG_CONFIG_PATH", &pc_dir)
         .output()
         .expect("pkg-config");
-    assert!(flags.status.success(), "{}", String::from_utf8_lossy(&flags.stderr));
+    assert!(
+        flags.status.success(),
+        "{}",
+        String::from_utf8_lossy(&flags.stderr)
+    );
     let flags = String::from_utf8_lossy(&flags.stdout).into_owned();
     let src = prefix.join("info.c");
     std::fs::write(&src, PROGRAM).unwrap();
@@ -40,9 +48,15 @@ fn installed_package_links_through_pkg_config() {
     let mut extra: Vec<&str> = flags.split_whitespace().collect();
     extra.push(&rpath);
     compile_c(&src, &out, &extra);
-    let run = Command::new(&out).env("ESPEAK_DATA_PATH", data_root()).output().unwrap();
+    let run = Command::new(&out)
+        .env("ESPEAK_DATA_PATH", data_root())
+        .output()
+        .unwrap();
     assert!(String::from_utf8_lossy(&run.stdout).starts_with("1.53"));
-    let soname = Command::new("readelf").arg("-d").arg(prefix.join("lib/libespeak-ng.so.1")).output();
+    let soname = Command::new("readelf")
+        .arg("-d")
+        .arg(prefix.join("lib/libespeak-ng.so.1"))
+        .output();
     if let Ok(o) = soname {
         assert!(String::from_utf8_lossy(&o.stdout).contains("libespeak-ng.so.1"));
     }

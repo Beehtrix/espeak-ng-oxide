@@ -19,7 +19,11 @@ fn unknown_letter_words_are_not_silent() {
         ("ru", "бѣ", "bˌɛɭˌitətʃʲɪtˈyrʲɪʃˌɛsʲtʲtrʲˈi"),
         ("ru", "дꙋм", "dˌɛɭˌitəˈeːjʃˌɛsʲtʲtʃʲɪtˌyrʲɪbˌiːˈɛm"),
         ("ru", "дᲀм", "dˌɛɭˌitəʌdʲˈinsˌiːvˌʌsʲimʲnˌʌɭˈɛm"),
-        ("ru", "хлѣбъ", "xˌɑˌɛɭɭˈetətʃʲɪtˌyrʲɪʃˌɛsʲtʲtrʲˈibˌɛtvʲˌʌrdyjznˈɑk"),
+        (
+            "ru",
+            "хлѣбъ",
+            "xˌɑˌɛɭɭˈetətʃʲɪtˌyrʲɪʃˌɛsʲtʲtrʲˈibˌɛtvʲˌʌrdyjznˈɑk",
+        ),
         ("bg", "ꙋм", "bˌukvɐˌeːjʃˈesttʃˌetirˌibˌiːmˈə"),
         ("uk", "дѣ", "dˌɛlˌetətʃotˈereʃˌiːsttrˈɪ"),
     ];

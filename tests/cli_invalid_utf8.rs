@@ -13,9 +13,17 @@ fn run_stdin(args: &[&str], input: &[u8]) -> (Option<i32>, String) {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn");
-    child.stdin.take().expect("stdin").write_all(input).expect("write");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input)
+        .expect("write");
     let out = child.wait_with_output().expect("wait");
-    (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
 }
 
 macro_rules! skip_without_en {
@@ -35,7 +43,10 @@ fn assert_speaks_valid_parts(code: Option<i32>, out: &str) {
 #[test]
 fn stdin_flag_with_stray_bytes_and_truncated_sequence() {
     skip_without_en!();
-    let (code, out) = run_stdin(&["-q", "--ipa", "-v", "en", "--stdin"], b"hello \xff\xfe world \xe2\x82");
+    let (code, out) = run_stdin(
+        &["-q", "--ipa", "-v", "en", "--stdin"],
+        b"hello \xff\xfe world \xe2\x82",
+    );
     assert_speaks_valid_parts(code, &out);
 }
 

@@ -47,11 +47,15 @@ fn unescape(s: &str) -> String {
             Some('n') => out.push('\n'),
             Some('x') => {
                 let hex: String = it.by_ref().take(2).collect();
-                out.push(char::from(u8::from_str_radix(&hex, 16).expect("hex escape")));
+                out.push(char::from(
+                    u8::from_str_radix(&hex, 16).expect("hex escape"),
+                ));
             }
             Some('u') => {
                 let hex: String = it.by_ref().skip(1).take_while(|&h| h != '}').collect();
-                out.push(char::from_u32(u32::from_str_radix(&hex, 16).expect("hex")).expect("scalar"));
+                out.push(
+                    char::from_u32(u32::from_str_radix(&hex, 16).expect("hex")).expect("scalar"),
+                );
             }
             other => panic!("bad escape {other:?} in {s:?}"),
         }
@@ -94,9 +98,16 @@ fn engine(case: &Case) -> Option<EspeakNg> {
     if !dir.join("phontab").exists() {
         return None;
     }
-    let mut e = EspeakNg::builder().voice(&case.voice).data_dir(dir).build().ok()?;
+    let mut e = EspeakNg::builder()
+        .voice(&case.voice)
+        .data_dir(dir)
+        .build()
+        .ok()?;
     e.set_markup(case.flags & SSML_FLAG != 0);
-    e.set_phoneme_events(case.options & PHONEME_EVENTS != 0, case.options & PHONEME_IPA != 0);
+    e.set_phoneme_events(
+        case.options & PHONEME_EVENTS != 0,
+        case.options & PHONEME_IPA != 0,
+    );
     if case.options & ACCEPT_URI != 0 {
         e.set_uri_callback(Some(Box::new(|_, _| 0)));
     }
@@ -125,7 +136,10 @@ fn transcript(case: &Case) -> Option<String> {
     let (pcm, _rate, events) = e.synth_with_events(&case.text).ok()?;
     let mut out = String::new();
     // The probe runs C in synchronous mode, which never delivers MSG_TERMINATED.
-    for ev in events.iter().filter(|e| !matches!(e.kind, EventKind::MsgTerminated)) {
+    for ev in events
+        .iter()
+        .filter(|e| !matches!(e.kind, EventKind::MsgTerminated))
+    {
         let (ty, value) = line(&ev.kind);
         out.push_str(&format!(
             "ev {ty} {} {} {} {} {value}\n",
@@ -162,10 +176,19 @@ fn transcripts_match_c_except_the_known_diff() {
         let same = got == recorded(&c);
         match (known.get(&c.id), same) {
             (None, true) => {}
-            (None, false) => failures.push(format!("{}: differs from C and is not in known_diff", c.id)),
-            (Some(_), true) => failures.push(format!("{}: now matches C, remove it from known_diff", c.id)),
+            (None, false) => {
+                failures.push(format!("{}: differs from C and is not in known_diff", c.id))
+            }
+            (Some(_), true) => failures.push(format!(
+                "{}: now matches C, remove it from known_diff",
+                c.id
+            )),
             (Some(r), false) if r != reason(&c, &got) => {
-                failures.push(format!("{}: known_diff says {r}, actual {}", c.id, reason(&c, &got)));
+                failures.push(format!(
+                    "{}: known_diff says {r}, actual {}",
+                    c.id,
+                    reason(&c, &got)
+                ));
             }
             (Some(_), false) => {}
         }

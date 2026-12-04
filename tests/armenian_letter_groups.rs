@@ -14,7 +14,12 @@ fn cli(lang: &str, flag: &str, text: &str) -> String {
 
 /// (voice, text, `--ipa` stdout, `-x` stdout)
 const CASES: &[(&str, &str, &str, &str)] = &[
-    ("hy", "շնորհակալություն", "ʃənˌorhakˌalutʰjˈun|", "S@n,orhak,alut#j'un|"),
+    (
+        "hy",
+        "շնորհակալություն",
+        "ʃənˌorhakˌalutʰjˈun|",
+        "S@n,orhak,alut#j'un|",
+    ),
     ("hy", "գրադարան", "ɡəɹˌadaɹˈan|", "g@r,adar'an|"),
     ("hyw", "բարեւ", "pʰaɹˈev|", "p#ar'ev|"),
     ("hyw", "Հայաստան", "hˌaɪasdˈan|", "h,aIasd'an|"),

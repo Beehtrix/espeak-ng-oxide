@@ -14,7 +14,10 @@ fn neutral_tone_syllables_are_unstressed() {
     let cases = [
         ("坊", "fA11N_|"),
         ("棺材", "kwa55ntshai22_|"),
-        ("地球上的美洲", "ti51tS;h'iou35_| s.'A51N_| t@11_| m'ei21_| ts.'ou55_|"),
+        (
+            "地球上的美洲",
+            "ti51tS;h'iou35_| s.'A51N_| t@11_| m'ei21_| ts.'ou55_|",
+        ),
         ("钥匙和锁", "j'Au51_| s.i.11_| X'o-35_| s'uo214_|"),
     ];
     for (text, want) in cases {

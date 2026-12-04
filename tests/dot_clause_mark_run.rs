@@ -34,8 +34,18 @@ const CASES: [Case; 16] = [
     ("en", "one.–two", "wˈɒn dˈɒt tˈuː", "w'0n d'0t t'u:"),
     ("xex", "one.… two", "ˈoːnɛ\ntwˈoː", "_!'o:nE\ntw'o:"),
     ("xex", "one.– two", "ˈoːnɛ\ntwˈoː", "_!'o:nE\ntw'o:"),
-    ("mto", "one.… two", "oˈn̩e\ntʰ ˌuβe dˈoβle ˈo", "o'ne\nt# ,uBe d'oBle 'o"),
-    ("ka", "one.– two", "(en)wˈɒn(ka)\n(en)tˈuː(ka)", "(en)w'0n(ka)\n(en)t'u:(ka)"),
+    (
+        "mto",
+        "one.… two",
+        "oˈn̩e\ntʰ ˌuβe dˈoβle ˈo",
+        "o'ne\nt# ,uBe d'oBle 'o",
+    ),
+    (
+        "ka",
+        "one.– two",
+        "(en)wˈɒn(ka)\n(en)tˈuː(ka)",
+        "(en)w'0n(ka)\n(en)t'u:(ka)",
+    ),
 ];
 
 #[test]
@@ -45,7 +55,9 @@ fn a_clause_mark_run_after_a_dot_collapses_to_its_first_mark() {
         for (flag, want) in [("--ipa", ipa), ("-x", x)] {
             let got = run(lang, flag, text);
             if got != want {
-                failures.push(format!("{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"));
+                failures.push(format!(
+                    "{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"
+                ));
             }
         }
     }

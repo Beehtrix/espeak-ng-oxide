@@ -15,11 +15,41 @@ use spoken::assert_spoken;
 type Case = (&'static str, &'static str, &'static str, usize, u64);
 
 const CASES: [Case; 5] = [
-    ("a.b.c. x", ",eIb,i:s,i:;'Eks", "ˌeɪbˌiːsˌiːˈɛks", 22752, 0x985a_3282_d840_4f10),
-    ("a.b.c. y", ",eIb,i:s,i:w'aI", "ˌeɪbˌiːsˌiːwˈaɪ", 23391, 0xfc0a_ac27_f829_ba1e),
-    ("u.s.a. x", "j,u:,Es,eI'Eks", "jˌuːˌɛsˌeɪˈɛks", 22051, 0x2b0f_e0d7_8b0f_14c3),
-    ("i.e. x", ",aI,i:;'Eks", "ˌaɪˌiːˈɛks", 17976, 0xfab6_dfa6_dabf_9764),
-    ("a.b.c. x y", ",eIb,i:s,i:;'Eks w'aI", "ˌeɪbˌiːsˌiːˈɛks wˈaɪ", 28780, 0x34cd_f608_ec22_992d),
+    (
+        "a.b.c. x",
+        ",eIb,i:s,i:;'Eks",
+        "ˌeɪbˌiːsˌiːˈɛks",
+        22752,
+        0x985a_3282_d840_4f10,
+    ),
+    (
+        "a.b.c. y",
+        ",eIb,i:s,i:w'aI",
+        "ˌeɪbˌiːsˌiːwˈaɪ",
+        23391,
+        0xfc0a_ac27_f829_ba1e,
+    ),
+    (
+        "u.s.a. x",
+        "j,u:,Es,eI'Eks",
+        "jˌuːˌɛsˌeɪˈɛks",
+        22051,
+        0x2b0f_e0d7_8b0f_14c3,
+    ),
+    (
+        "i.e. x",
+        ",aI,i:;'Eks",
+        "ˌaɪˌiːˈɛks",
+        17976,
+        0xfab6_dfa6_dabf_9764,
+    ),
+    (
+        "a.b.c. x y",
+        ",eIb,i:s,i:;'Eks w'aI",
+        "ˌeɪbˌiːsˌiːˈɛks wˈaɪ",
+        28780,
+        0x34cd_f608_ec22_992d,
+    ),
 ];
 
 #[test]
@@ -28,6 +58,8 @@ fn a_letter_after_the_last_dot_joins_the_initials() {
         eprintln!("[SKIP] no data");
         return;
     }
-    let cases = CASES.map(|(input, x, ipa, samples, hash)| (vec!["-v", "en"], input, (x, ipa, 2 * samples, hash)));
+    let cases = CASES.map(|(input, x, ipa, samples, hash)| {
+        (vec!["-v", "en"], input, (x, ipa, 2 * samples, hash))
+    });
     assert_spoken((&["-D"], &[]), cases);
 }

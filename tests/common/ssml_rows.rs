@@ -8,11 +8,25 @@ mod c_fields;
 use c_fields::{differing_fields, Expected};
 
 /// (voice, input, SSML, `-x`, `--ipa`, PCM bytes, PCM hash, transcript hash, check events)
-pub type Row = (&'static str, &'static str, bool, &'static str, &'static str, usize, u64, u64, bool);
+pub type Row = (
+    &'static str,
+    &'static str,
+    bool,
+    &'static str,
+    &'static str,
+    usize,
+    u64,
+    u64,
+    bool,
+);
 
 fn differences(row: &Row, known: impl Fn(&str, &str, &str) -> bool) -> Vec<String> {
     let &(voice, input, ssml, x, ipa, bytes, hash, events, check_events) = row;
-    let args: &[&str] = if ssml { &["-v", voice, "-m"] } else { &["-v", voice] };
+    let args: &[&str] = if ssml {
+        &["-v", voice, "-m"]
+    } else {
+        &["-v", voice]
+    };
     let want = Expected {
         x: Some(x),
         ipa: Some(ipa),
@@ -32,6 +46,9 @@ pub fn assert_rows(rows: &[Row], known: impl Fn(&str, &str, &str) -> bool) {
         eprintln!("[SKIP] no data");
         return;
     }
-    let bad: Vec<String> = rows.iter().flat_map(|row| differences(row, &known)).collect();
+    let bad: Vec<String> = rows
+        .iter()
+        .flat_map(|row| differences(row, &known))
+        .collect();
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
 }

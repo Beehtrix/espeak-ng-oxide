@@ -10,7 +10,9 @@ fn cli(lang: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 #[test]
@@ -21,7 +23,11 @@ fn colon_reading_follows_the_rule_context() {
         ("fr", "10:30", "d'iz 'Wr tr'A~t"),
         ("de", "25:30", "f'ynf _|Unttsv'antsIC dr'aIsIC"),
         ("lt", "25:30", "dv;'Id;eS;imtp;enk'I t@-r;'Isd;eS;imt"),
-        ("lt", "10:30.5", "d;'eS;imt d;v;'ItaS;k;is t@-r;'Isd;eS;imt t'aSkas p;enk'I"),
+        (
+            "lt",
+            "10:30.5",
+            "d;'eS;imt d;v;'ItaS;k;is t@-r;'Isd;eS;imt t'aSkas p;enk'I",
+        ),
         ("en", "3::2", "Tr'i: k'oUl@n t'u:"),
         ("lt", "3::2", "t@-r'i:s d;v;'ItaS;k;is d'u"),
         ("lv", "3::2", "tR'i:s k'o:ls d'ivi"),

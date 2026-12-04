@@ -24,13 +24,20 @@ fn x(voice: &str, text: &str) -> (Option<i32>, String, String) {
 }
 
 fn speaks(voice: &str, phonemes: &str) {
-    assert_eq!(x(voice, TEXT), (Some(0), phonemes.into(), String::new()), "-v {voice}");
+    assert_eq!(
+        x(voice, TEXT),
+        (Some(0), phonemes.into(), String::new()),
+        "-v {voice}"
+    );
 }
 
 #[test]
 fn voice_file_with_its_own_dictionary_name() {
     speaks("gmq/nb", NORWEGIAN);
-    speaks("gmq/da", "b?VNZ'ur s'?oD?i@-n s'?ilv?ek,?i kj'E?V_! t'?Ak\n");
+    speaks(
+        "gmq/da",
+        "b?VNZ'ur s'?oD?i@-n s'?ilv?ek,?i kj'E?V_! t'?Ak\n",
+    );
 }
 
 #[test]
@@ -47,6 +54,12 @@ fn variant_suffix_applies_to_a_voice_file_path() {
 
 #[test]
 fn simple_voice_file_paths() {
-    assert_eq!(x("art/eo", "saluton"), (Some(0), "sal'uton\n".into(), String::new()));
-    assert_eq!(x("aav/vi", "xin chao"), (Some(0), "s'i1n_| tS'a:7w_|\n".into(), String::new()));
+    assert_eq!(
+        x("art/eo", "saluton"),
+        (Some(0), "sal'uton\n".into(), String::new())
+    );
+    assert_eq!(
+        x("aav/vi", "xin chao"),
+        (Some(0), "s'i1n_| tS'a:7w_|\n".into(), String::new())
+    );
 }

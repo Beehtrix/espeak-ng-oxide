@@ -15,5 +15,9 @@ pub fn mnemonics(dict: &str, voice: &str, text: &str, line_break: &str) -> Optio
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .ok()?;
-    Some(String::from_utf8_lossy(&out.stdout).trim().replace('\n', line_break))
+    Some(
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .replace('\n', line_break),
+    )
 }

@@ -20,7 +20,9 @@ fn have_data() -> bool {
 }
 
 fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn scratch_dir(name: &str) -> PathBuf {
@@ -41,7 +43,12 @@ fn run_with_stdin(args: &[&str], stdin: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn");
-    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
     child.wait_with_output().expect("wait")
 }
 
@@ -56,9 +63,16 @@ fn trace_prints_per_clause_with_the_audio_on_stdout() {
     if !have_data() {
         return;
     }
-    for args in [&["-X", "-w", "stdout", "Hello. Hello."][..], &["-X", "-x", "-w", "stdout", "Hello. Hello."]] {
+    for args in [
+        &["-X", "-w", "stdout", "Hello. Hello."][..],
+        &["-X", "-x", "-w", "stdout", "Hello. Hello."],
+    ] {
         let out = run_with_stdin(args, "").stdout;
-        assert_eq!((out.len(), fnv(&out)), (63338, 0xfc5c_bf61_38df_fef2), "{args:?}");
+        assert_eq!(
+            (out.len(), fnv(&out)),
+            (63338, 0xfc5c_bf61_38df_fef2),
+            "{args:?}"
+        );
         assert_eq!(&out[..32], HELLO_TRACE.as_bytes());
         assert_eq!(&out[32..36], b"RIFF");
         assert_eq!(&out[31672..31672 + 32], HELLO_TRACE.as_bytes());
@@ -75,12 +89,21 @@ fn trace_prints_per_clause_without_audio() {
         return;
     }
     let twice = HELLO_TRACE.repeat(2);
-    for args in [&["-X", "-q", "Hello. Hello."][..], &["-X", "-x", "-q", "Hello. Hello."]] {
+    for args in [
+        &["-X", "-q", "Hello. Hello."][..],
+        &["-X", "-x", "-q", "Hello. Hello."],
+    ] {
         assert_eq!(text(&run_with_stdin(args, "").stdout), twice, "{args:?}");
     }
     let ipa = "Found: 'hello' [h@loU]  \nhəlˈəʊ\n".repeat(2);
-    assert_eq!(text(&run_with_stdin(&["-X", "--ipa", "-q", "Hello. Hello."], "").stdout), ipa);
-    assert_eq!(text(&run_with_stdin(&["-X", "-q"], "hello\nhello\n").stdout), twice);
+    assert_eq!(
+        text(&run_with_stdin(&["-X", "--ipa", "-q", "Hello. Hello."], "").stdout),
+        ipa
+    );
+    assert_eq!(
+        text(&run_with_stdin(&["-X", "-q"], "hello\nhello\n").stdout),
+        twice
+    );
 }
 
 const SPLIT_LINES: &str = "hello world\ngood morning\n";
@@ -107,7 +130,11 @@ fn split_runs_one_synthesis_per_stdin_line() {
     let (out, wav) = split_run(&["-x"], SPLIT_LINES, &dir.join("x.wav"));
     assert_eq!(text(&out.stdout), "h@l'oU w'3:ld\ng'Ud m'O@nIN\n");
     assert_eq!((wav.len(), fnv(&wav)), (87420, 0x754c_9cd4_5b70_2492));
-    let (_, wav) = split_run(&[], "hello world\ngood morning\nthank you\n", &dir.join("three.wav"));
+    let (_, wav) = split_run(
+        &[],
+        "hello world\ngood morning\nthank you\n",
+        &dir.join("three.wav"),
+    );
     assert_eq!((wav.len(), fnv(&wav)), (125868, 0x4063_6405_f69a_6b8d));
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -120,16 +147,28 @@ fn split_to_an_unwritable_target_reports_once_per_synthesis_and_exits_zero() {
     let out = run_with_stdin(&["-w", "/nonexistent/o.wav", "--split=1"], SPLIT_LINES);
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(text(&out.stdout), "");
-    assert_eq!(text(&out.stderr), "Can't write to: '/nonexistent/o_01.wav'\nCan't write to: '/nonexistent/o_01.wav'\n");
+    assert_eq!(
+        text(&out.stderr),
+        "Can't write to: '/nonexistent/o_01.wav'\nCan't write to: '/nonexistent/o_01.wav'\n"
+    );
 
-    let out = run_with_stdin(&["-x", "-w", "/nonexistent/o.wav", "--split=1"], SPLIT_LINES);
+    let out = run_with_stdin(
+        &["-x", "-w", "/nonexistent/o.wav", "--split=1"],
+        SPLIT_LINES,
+    );
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(text(&out.stdout), "h@l'oU w'3:ld\ng'Ud m'O@nIN\n");
-    assert_eq!(text(&out.stderr), "Can't write to: '/nonexistent/o_01.wav'\nCan't write to: '/nonexistent/o_01.wav'\n");
+    assert_eq!(
+        text(&out.stderr),
+        "Can't write to: '/nonexistent/o_01.wav'\nCan't write to: '/nonexistent/o_01.wav'\n"
+    );
 
     let out = run_with_stdin(&["-w", "/nonexistent/o.wav", "--split=1", "hi. there"], "");
     assert_eq!(out.status.code(), Some(0));
-    assert_eq!(text(&out.stderr), "Can't write to: '/nonexistent/o_01.wav'\n");
+    assert_eq!(
+        text(&out.stderr),
+        "Can't write to: '/nonexistent/o_01.wav'\n"
+    );
 
     let out = run_with_stdin(&["-w", "/nonexistent/o", "--split=1", "hi"], "");
     assert_eq!(out.status.code(), Some(0));
@@ -143,7 +182,9 @@ fn streaming_texts_ends_on_one_final_chunk_for_empty_input() {
     }
     let data = Path::new("espeak-ng-data");
     let plain = espeak_ng::EspeakNg::with_data_dir("en", data).expect("engine");
-    let slowed = espeak_ng::EspeakNg::with_data_dir("en", data).expect("engine").with_post_tempo(1.5);
+    let slowed = espeak_ng::EspeakNg::with_data_dir("en", data)
+        .expect("engine")
+        .with_post_tempo(1.5);
     for engine in [plain, slowed] {
         let mut calls = Vec::new();
         let none: [&str; 0] = [];

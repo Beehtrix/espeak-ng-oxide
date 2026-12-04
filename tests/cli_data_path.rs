@@ -11,7 +11,9 @@ fn parent() -> &'static str {
 
 fn run(env_path: Option<&str>, args: &[&str]) -> (Option<i32>, String, String) {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_espeak_cli"));
-    cmd.env_remove("ESPEAK_DATA_PATH").env("HOME", "/nonexistent").args(args);
+    cmd.env_remove("ESPEAK_DATA_PATH")
+        .env("HOME", "/nonexistent")
+        .args(args);
     if let Some(p) = env_path {
         cmd.env("ESPEAK_DATA_PATH", p);
     }
@@ -63,8 +65,10 @@ fn unusable_path_option_falls_back_to_the_environment() {
     if !have_data() {
         return;
     }
-    let (code, out, _) =
-        run(Some(parent()), &["-q", "--ipa", "--path=/nonexistent", "Hello world"]);
+    let (code, out, _) = run(
+        Some(parent()),
+        &["-q", "--ipa", "--path=/nonexistent", "Hello world"],
+    );
     assert_eq!((code, out.as_str()), (Some(0), HELLO_IPA));
 }
 
@@ -75,5 +79,9 @@ fn version_reports_the_resolved_data_directory() {
     }
     let (_, out, _) = run(Some(parent()), &["--version"]);
     let data = std::path::Path::new(parent()).join("espeak-ng-data");
-    assert!(out.trim_end().ends_with(&format!("Data at: {}", data.display())), "{out}");
+    assert!(
+        out.trim_end()
+            .ends_with(&format!("Data at: {}", data.display())),
+        "{out}"
+    );
 }

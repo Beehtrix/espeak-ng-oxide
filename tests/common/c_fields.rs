@@ -29,7 +29,12 @@ pub struct Expected<'a> {
 }
 
 /// The names of the fields that differ from `want`; `args` are the CLI options before `-q` or `-w`.
-pub fn differing_fields(args: &[&str], voice: &str, input: &str, want: &Expected<'_>) -> Vec<&'static str> {
+pub fn differing_fields(
+    args: &[&str],
+    voice: &str,
+    input: &str,
+    want: &Expected<'_>,
+) -> Vec<&'static str> {
     let quiet = |flag| text(&[args, &["-q", flag]].concat(), input);
     let audio = || {
         let bytes = wav::wav_samples(args, &["--", input]);
@@ -39,13 +44,25 @@ pub fn differing_fields(args: &[&str], voice: &str, input: &str, want: &Expected
         ("-x", want.x.map(|x| quiet("-x") == x)),
         ("--ipa", want.ipa.map(|ipa| quiet("--ipa") == ipa)),
         ("wav", want.wav.map(|wav| audio() == wav)),
-        ("events", want.events.map(|hash| transcript_hash(voice, input) == hash)),
+        (
+            "events",
+            want.events
+                .map(|hash| transcript_hash(voice, input) == hash),
+        ),
     ];
-    checks.into_iter().filter(|&(_, same)| same == Some(false)).map(|(field, _)| field).collect()
+    checks
+        .into_iter()
+        .filter(|&(_, same)| same == Some(false))
+        .map(|(field, _)| field)
+        .collect()
 }
 
 fn transcript_hash(voice: &str, input: &str) -> u64 {
-    let engine = EspeakNg::builder().voice(voice).data_dir(Path::new("espeak-ng-data")).build().expect("engine");
+    let engine = EspeakNg::builder()
+        .voice(voice)
+        .data_dir(Path::new("espeak-ng-data"))
+        .build()
+        .expect("engine");
     let (samples, _rate, events) = engine.synth_with_events(input).expect("synth");
     transcript(&events, samples.len())
 }

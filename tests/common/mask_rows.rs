@@ -14,7 +14,16 @@ pub const EVENTS: u8 = 8;
 pub const ALL: u8 = X | IPA | WAV | EVENTS;
 
 /// (voice, input, `-x`, `--ipa`, PCM bytes, PCM hash, transcript hash, fields to check)
-pub type Row = (&'static str, &'static str, &'static str, &'static str, usize, u64, u64, u8);
+pub type Row = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    u64,
+    u64,
+    u8,
+);
 
 fn differences(row: &Row, checked: u8) -> Vec<String> {
     let &(voice, input, x, ipa, bytes, hash, events, _) = row;
@@ -26,7 +35,10 @@ fn differences(row: &Row, checked: u8) -> Vec<String> {
         events: on(EVENTS).then_some(events),
     };
     let differing = differing_fields(&["-v", voice], voice, input, &want);
-    differing.into_iter().map(|field| format!("{voice} {field} {input:?}")).collect()
+    differing
+        .into_iter()
+        .map(|field| format!("{voice} {field} {input:?}"))
+        .collect()
 }
 
 /// Panics with every checked field that differs; `checked` picks the fields of a row.
@@ -35,6 +47,9 @@ pub fn assert_rows(rows: &[Row], checked: impl Fn(&Row) -> u8) {
         eprintln!("[SKIP] no data");
         return;
     }
-    let bad: Vec<String> = rows.iter().flat_map(|row| differences(row, checked(row))).collect();
+    let bad: Vec<String> = rows
+        .iter()
+        .flat_map(|row| differences(row, checked(row)))
+        .collect();
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
 }

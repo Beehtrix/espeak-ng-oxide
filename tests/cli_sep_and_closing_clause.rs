@@ -27,7 +27,13 @@ fn separator_skips_the_gap_after_opening_pauses() {
 
 #[test]
 fn a_closer_after_the_last_mark_prints_an_empty_clause() {
-    assert_eq!(cli(&["-q", "-x", "-v", "en"], "Come here!\""), "k'Vm h'i@3\n\n");
+    assert_eq!(
+        cli(&["-q", "-x", "-v", "en"], "Come here!\""),
+        "k'Vm h'i@3\n\n"
+    );
     assert_eq!(cli(&["-q", "--ipa", "-v", "en"], "Hello! \""), "həlˈəʊ\n\n");
-    assert_eq!(cli(&["-q", "-x", "-v", "en"], "A 5\" pipe").lines().count(), 1);
+    assert_eq!(
+        cli(&["-q", "-x", "-v", "en"], "A 5\" pipe").lines().count(),
+        1
+    );
 }

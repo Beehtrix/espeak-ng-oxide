@@ -28,7 +28,11 @@ fn a_dot_between_words_is_named_when_the_language_names_it() {
 fn a_word_that_allows_a_dot_drops_it() {
     check(&[
         ("es", "p.ej. manzanas", "pˈe pˈunto exˈemplo manθˈanas"),
-        ("pt", "Sr.ª Silva", "ˌɛsʲˈɛrɹ ˌɔɾədinˈalfeminˈi\u{303}nʊ sˈilvɐ"),
+        (
+            "pt",
+            "Sr.ª Silva",
+            "ˌɛsʲˈɛrɹ ˌɔɾədinˈalfeminˈi\u{303}nʊ sˈilvɐ",
+        ),
     ]);
 }
 

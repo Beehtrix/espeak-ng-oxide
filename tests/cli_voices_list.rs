@@ -16,7 +16,8 @@ fn voices(arg: &str) -> String {
 }
 
 fn table(rows: &[&str]) -> String {
-    rows.iter().fold(HEADER.to_string(), |acc, r| format!("{acc}{r}\n"))
+    rows.iter()
+        .fold(HEADER.to_string(), |acc, r| format!("{acc}{r}\n"))
 }
 
 #[test]
