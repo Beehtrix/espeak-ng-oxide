@@ -52,8 +52,7 @@ C source function it mirrors. Never edit a test to make it pass; fix the code.
 
 ## Keep docs up to date
 
-Update docs in the same PR as the code: `README.md`, `PUBLISHING.md`, `CHANGELOG.md`, `CLAUDE.md`,
-`AGENTS.md`, the site pages under `docs/` and doc comments. A renamed crate, feature, flag, command or workflow changes everywhere it
+Update docs in the same PR as the code: `README.md`, `PUBLISHING.md`, `CHANGELOG.md`, `AGENTS.md`, the site pages under `docs/` and doc comments. A renamed crate, feature, flag, command or workflow changes everywhere it
 appears. Run `cargo test --doc -p espeak-ng-oxide` and grep for stale names before you push.
 
 ## Crates and versions
