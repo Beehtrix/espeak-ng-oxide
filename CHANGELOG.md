@@ -56,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
 - macOS tests run in the nightly `macOS nightly` workflow instead of on every push and pull request, because hosted macOS runners often never pick up the job (#92).
 
+### Removed
+
+- Twenty one-off `debug_*` examples left from early porting; `debug_symbol` and `debug_suffix` stay.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
