@@ -2,15 +2,19 @@
 // NUM_OMIT_1_HUNDRED and NUM_OMIT_1_THOUSAND bits (tr_languages.c), not the
 // language family. Expected strings are espeak-ng master (f0fb11a8) output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    let t = Translator::new_default(lang).ok()?;
-    t.text_to_ipa(text).ok()
+    let t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
+    Some(t.text_to_ipa(text).unwrap())
 }
 
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    let Some(_) = ipa(lang, "1") else { return };
+    let Some(_) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+        return;
+    };
     for (text, want) in cases {
         assert_eq!(ipa(lang, text).as_deref(), Some(*want), "{lang} {text}");
     }

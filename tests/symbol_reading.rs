@@ -8,16 +8,21 @@
 // (`espeak-ng -q --ipa -v en "x <sym> y"`), except `@` which inherits a
 // pre-existing final-/t/ rendering quirk in the word "at".
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
+fn tr(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
+
 fn en() -> Option<Translator> {
-    Translator::new("en", None).ok()
+    tr("en")
 }
 
 #[test]
 fn technical_symbols_are_spoken_by_name() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let cases = [
@@ -39,7 +44,6 @@ fn technical_symbols_are_spoken_by_name() {
 #[test]
 fn math_and_degree_symbols_are_spoken() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     // Previously these Unicode symbols were dropped entirely.
@@ -138,9 +142,8 @@ fn arithmetic_and_degree_symbols_read_in_other_languages() {
         ("bg", "50%", "protsˈent"),
     ];
     for (lang, text, want) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = tr(lang) else {
+            return;
         };
         let ipa = t.text_to_ipa(text).unwrap();
         assert!(
@@ -171,9 +174,8 @@ fn non_english_currency_symbols_are_spoken() {
         ("en", "$12.99", "dˈɒlə twˈɛlv pɔɪnt nˈaɪn nˈaɪn"),
     ];
     for (lang, text, expected) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = tr(lang) else {
+            return;
         };
         assert_eq!(&t.text_to_ipa(text).unwrap(), expected, "{lang} {text}");
     }
@@ -182,7 +184,6 @@ fn non_english_currency_symbols_are_spoken() {
 #[test]
 fn stylized_letters_normalize_to_ascii() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -199,7 +200,6 @@ fn stylized_letters_normalize_to_ascii() {
 #[test]
 fn no_abbreviation_is_the_word_no() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -217,7 +217,6 @@ fn no_abbreviation_is_the_word_no() {
 #[test]
 fn dimension_x_reads_by() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -246,7 +245,6 @@ fn dimension_x_reads_by() {
 #[test]
 fn abbreviations_follow_the_dictionary() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -273,7 +271,6 @@ fn abbreviations_follow_the_dictionary() {
 #[test]
 fn unit_abbreviations_are_spelled_out() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -311,9 +308,8 @@ fn units_in_other_languages() {
         ("it", "5km", "tʃˈinkwe kˌapːaˈɛmme"),
     ];
     for (lang, abbr, want) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = tr(lang) else {
+            return;
         };
         assert_eq!(t.text_to_ipa(abbr).unwrap(), *want, "{lang} {abbr}");
     }
@@ -322,7 +318,6 @@ fn units_in_other_languages() {
 #[test]
 fn decades_read_as_plurals() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -360,7 +355,6 @@ fn decades_read_as_plurals() {
 #[test]
 fn ordinary_punctuation_is_silent() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     // None of these add a spoken word between "x" and "y".
@@ -376,7 +370,6 @@ fn ordinary_punctuation_is_silent() {
 #[test]
 fn punct_announces_punctuation_by_name() {
     let Some(mut t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     // Baseline: ordinary punctuation is silent (two spoken words).
@@ -424,7 +417,6 @@ fn punct_reaches_the_code_stream() {
 #[test]
 fn spoken_symbols_reach_the_code_stream() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     // Regression: `translate_to_codes` (the `-x` / synthesis path) dropped
@@ -463,7 +455,6 @@ fn spoken_symbols_reach_the_code_stream() {
 #[test]
 fn ampersand_reads_and_not_ampersand() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     // Confirmed identical to the oracle.
@@ -473,7 +464,6 @@ fn ampersand_reads_and_not_ampersand() {
 #[test]
 fn percent_after_number() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = t.text_to_ipa("50 % off").unwrap();
@@ -486,9 +476,8 @@ fn numero_sign_reads_number_word() {
     // defines one.  In these languages the sign is spoken, so "№5" differs from
     // a bare "5".  (Values follow the C oracle.)
     for lang in ["en", "de", "it", "pt", "nl", "ru", "bg", "cs"] {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = tr(lang) else {
+            return;
         };
         let n = t.text_to_ipa("№5").unwrap();
         let bare = t.text_to_ipa("5").unwrap();
@@ -508,9 +497,8 @@ fn numero_sign_reads_number_word() {
     // English finds no listed word for it, so the sign is silent (C master:
     // `-v fr №5` is `sˈɛ̃k`, `-v es` `θˈinko`, `-v uk` `pjˈat`, `-v pl` `pʲˈɛɲtɕ`).
     for lang in ["fr", "es", "uk", "pl"] {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = tr(lang) else {
+            return;
         };
         let got = t.text_to_ipa("№5").unwrap();
         assert_eq!(got, t.text_to_ipa("5").unwrap(), "{lang} №5: {got}");
@@ -540,9 +528,8 @@ fn multiply_and_divide_read_across_languages() {
         ("ru", "10÷2", "dʲˈesʲɪtʲ dvˈɑ"),
     ];
     for (lang, text, want) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = tr(lang) else {
+            return;
         };
         assert_eq!(&t.text_to_ipa(text).unwrap(), want, "{lang} {text:?}");
     }
@@ -563,9 +550,8 @@ fn plus_minus_sign_reads_across_languages() {
         ("uk", "(en)plˈʌs ɔː mˈaɪnəs(uk) pjˈat"),
     ];
     for (lang, want) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = tr(lang) else {
+            return;
         };
         assert_eq!(&t.text_to_ipa("±5").unwrap(), want, "{lang} ±5");
     }
@@ -575,7 +561,7 @@ fn plus_minus_sign_reads_across_languages() {
 fn hebrew_and_ukrainian_operators() {
     // Hebrew: + − × ÷ ° were dropped; now read (via niqqud-pointed words that
     // espeak-Hebrew can pronounce).  Ukrainian: ° was dropped.
-    if let Ok(he) = Translator::new("he", None) {
+    if let Some(he) = tr("he") {
         assert_eq!(
             he.text_to_ipa("2+3").unwrap(),
             "ʃtˈajim (en)plˈʌs(he) ʃalˈoʃ"
@@ -593,7 +579,7 @@ fn hebrew_and_ukrainian_operators() {
         assert_eq!(he.text_to_ipa("−").unwrap(), "sˈimnə mˈinvs");
         assert_eq!(he.text_to_ipa("20°").unwrap(), "esrˈim");
     }
-    if let Ok(uk) = Translator::new("uk", None) {
+    if let Some(uk) = tr("uk") {
         assert_eq!(uk.text_to_ipa("20°").unwrap(), "dvˈatsjat");
         assert_eq!(uk.text_to_ipa("2×3").unwrap(), "dβˈa trˈɪ");
     }
@@ -612,9 +598,8 @@ fn degree_sign_reads_across_languages() {
         ("nb", "-40°", "mˈiːnʉːs fˈøːrtiː"),
     ];
     for (lang, text, want) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = tr(lang) else {
+            return;
         };
         assert_eq!(&t.text_to_ipa(text).unwrap(), want, "{lang} {text:?}");
     }

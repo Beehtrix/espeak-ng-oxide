@@ -13,12 +13,12 @@
 //
 // Values from a locally built upstream `espeak-ng` (`ba90c8e`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    let t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 /// `I` is the dotless `ı`, `İ` is `i` — in Turkish and Azerbaijani only.
@@ -51,13 +51,7 @@ fn dotless_i_casing() {
 /// the vowel after it, so it does not become `ɛ`.
 #[test]
 fn the_length_mark_is_not_a_neighbour() {
-    let t = match tr("tr") {
-        Some(t) => t,
-        None => {
-            eprintln!("[SKIP] no tr data");
-            return;
-        }
-    };
+    let Some(t) = tr("tr") else { return };
     assert_eq!(t.text_to_ipa("teşekkür").unwrap(), "teʃekːˈør");
     // `o` before `k` + a vowel stays `o`; the blanket "upgrade under stress"
     // the port used to apply made it `ɔ`.
@@ -67,10 +61,7 @@ fn the_length_mark_is_not_a_neighbour() {
 /// A letter name comes from `tr_list` as phonemes, so it is not re-reduced.
 #[test]
 fn a_letter_name_keeps_its_vowel() {
-    let t = match tr("tr") {
-        Some(t) => t,
-        None => return,
-    };
+    let Some(t) = tr("tr") else { return };
     assert_eq!(t.text_to_ipa("b").unwrap(), "bˈe");
     assert_eq!(t.text_to_ipa("a b c").unwrap(), "ˈa bˈe dʒˈɛ");
 }

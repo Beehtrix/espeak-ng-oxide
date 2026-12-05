@@ -12,12 +12,12 @@
 //
 // Values from a locally built upstream `espeak-ng` (`ba90c8e`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    let t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 /// `pl_list` gives `@` and `§` as *phonemes*, so Polish `a` keeps its quality:
@@ -25,10 +25,7 @@ fn tr(lang: &str) -> Option<Translator> {
 /// by the rules (`ChangeIfDiminished(a#)` on the final syllable).
 #[test]
 fn phonemes_from_the_list_are_not_reduced() {
-    let Some(pl) = tr("pl") else {
-        eprintln!("[SKIP] no pl data");
-        return;
-    };
+    let Some(pl) = tr("pl") else { return };
     assert_eq!(pl.text_to_ipa("@").unwrap(), "mˈawpa");
     assert_eq!(pl.text_to_ipa("§").unwrap(), "parˈaɡraf");
     // The typed word goes through the rules and *is* reduced — `m'awpa#`.
@@ -63,10 +60,7 @@ fn replacement_text_is_translated_by_the_rules() {
 /// final even though the next word starts with one.
 #[test]
 fn final_vowel_stops_at_the_word_boundary() {
-    let Some(t) = tr("tr") else {
-        eprintln!("[SKIP] no tr data");
-        return;
-    };
+    let Some(t) = tr("tr") else { return };
     assert_eq!(t.text_to_ipa("eksi").unwrap(), "ɛksˈɪ");
     assert_eq!(t.text_to_ipa("eksi işareti").unwrap(), "ɛksˈɪ iʃaɾetˈɪ");
     assert_eq!(t.text_to_ipa("kedi").unwrap(), "kedˈɪ");

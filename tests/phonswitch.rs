@@ -7,22 +7,20 @@
 // language's translator and marks it `(target)…(orig)` in `--ipa` output.
 //
 // All expected values below are byte-identical to the C oracle
-// (`espeak-ng -q --ipa -v af <word>`).  Tests skip when af data is absent.
+// (`espeak-ng -q --ipa -v af <word>`).  Tests skip when `espeak-ng-data` is
+// absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
-fn af() -> Option<Translator> {
-    let t = Translator::new("af", None).ok()?;
-    // Only run if the af dictionary is actually present.
-    t.text_to_ipa("hallo").ok().map(|_| t)
+fn tr(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]
 fn switch_to_english_default() {
-    let Some(t) = af() else {
-        eprintln!("[SKIP] no af data");
-        return;
-    };
+    let Some(t) = tr("af") else { return };
     // `_^_EN` compiles to a bare phonSWITCH (EN == default voice).
     assert_eq!(t.text_to_ipa("boston").unwrap(), "(en)bˈɒstən(af)");
     assert_eq!(t.text_to_ipa("washington").unwrap(), "(en)wˈɒʃɪŋtən(af)");
@@ -31,20 +29,14 @@ fn switch_to_english_default() {
 
 #[test]
 fn switch_to_named_language() {
-    let Some(t) = af() else {
-        eprintln!("[SKIP] no af data");
-        return;
-    };
+    let Some(t) = tr("af") else { return };
     assert_eq!(t.text_to_ipa("zürich").unwrap(), "(de)tsˈyːrɪç(af)");
     assert_eq!(t.text_to_ipa("rhône").unwrap(), "(fr)ʁˈoːn(af)");
 }
 
 #[test]
 fn switch_inside_a_sentence() {
-    let Some(t) = af() else {
-        eprintln!("[SKIP] no af data");
-        return;
-    };
+    let Some(t) = tr("af") else { return };
     assert_eq!(
         t.text_to_ipa("ek woon in boston naby melbourne").unwrap(),
         "æk vˈʊən ən (en)bˈɒstən(af) nˈɑːbɛɪ (en)mˈɛlbən(af)",
@@ -53,10 +45,7 @@ fn switch_inside_a_sentence() {
 
 #[test]
 fn non_switch_words_unaffected() {
-    let Some(t) = af() else {
-        eprintln!("[SKIP] no af data");
-        return;
-    };
+    let Some(t) = tr("af") else { return };
     // An ordinary af word must not gain any (lang) markers.
     let ipa = t.text_to_ipa("hallo").unwrap();
     assert!(!ipa.contains('('), "unexpected switch marker in {ipa:?}");
@@ -74,10 +63,7 @@ fn non_switch_words_unaffected() {
 
 #[test]
 fn rule_level_switch_retranslates_the_whole_word() {
-    let Some(de) = Translator::new("de", None).ok() else {
-        eprintln!("[SKIP] no de data");
-        return;
-    };
+    let Some(de) = tr("de") else { return };
     assert_eq!(de.text_to_ipa("Copyright").unwrap(), "(en)kˈɒpɪɹˌaɪt(de)");
     assert_eq!(de.text_to_ipa("high").unwrap(), "(en)hˈaɪ(de)");
     // An ordinary German word is untouched.
@@ -86,12 +72,12 @@ fn rule_level_switch_retranslates_the_whole_word() {
 
 #[test]
 fn rule_level_switch_in_other_languages() {
-    if let Ok(af) = Translator::new("af", None) {
+    if let Some(af) = tr("af") {
         assert_eq!(af.text_to_ipa("light").unwrap(), "(en)lˈaɪt(af)");
     }
     // A symbol whose entry is nothing *but* a switch (`fr ©`) re-translates the
     // character itself in the target language.
-    if let Ok(fr) = Translator::new("fr", None) {
+    if let Some(fr) = tr("fr") {
         assert_eq!(fr.text_to_ipa("©").unwrap(), "(en)kˈɒpɪɹˌaɪt(fr)");
     }
 }

@@ -5,10 +5,12 @@
 // English-style long u and approximant r) while the port prints "bɔ̃ʒˈuʁ".
 // This pins the documented outputs to the real ones.
 
+mod repo_data;
+
 use espeak_ng::translate::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]
@@ -22,7 +24,7 @@ fn documented_ipa_examples_are_accurate() {
         ("fr", "bonjour", "bɔ̃ʒˈuʁ"),
     ];
     for (lang, text, expected) in cases {
-        let Some(t) = tr(lang) else { continue };
+        let Some(t) = tr(lang) else { return };
         assert_eq!(t.text_to_ipa(text).unwrap(), expected, "{lang} {text:?}");
     }
 }

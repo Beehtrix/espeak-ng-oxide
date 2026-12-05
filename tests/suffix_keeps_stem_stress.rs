@@ -3,25 +3,16 @@
 //
 // Values from C espeak-ng master (f0fb11a8).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
-fn tr(lang: &str) -> Option<Translator> {
-    let t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
-}
-
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    let Some(t) = tr(lang) else {
-        eprintln!("[SKIP] no {lang} data");
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
         return;
     };
     for (word, ipa) in cases {
-        assert_eq!(
-            t.text_to_ipa(word).ok().as_deref(),
-            Some(*ipa),
-            "{lang} {word}"
-        );
+        assert_eq!(t.text_to_ipa(word).unwrap(), *ipa, "{lang} {word}");
     }
 }
 

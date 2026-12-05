@@ -6,6 +6,8 @@
 // match when `-en` is cut, and the prefix found on `umgeh` (`um-`) is the one
 // removed.  Expected output is from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
@@ -21,9 +23,8 @@ fn prefix_confirmation_matches_c() {
     ];
     let mut failures = Vec::new();
     for (lang, text, expected) in cases {
-        let Ok(t) = Translator::new(lang, None) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         let got = t.text_to_ipa(text).unwrap();
         if got != expected {

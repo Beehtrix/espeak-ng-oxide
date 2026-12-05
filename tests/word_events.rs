@@ -3,19 +3,14 @@
 // Word/sentence boundary events (`EspeakNg::synth_with_events`): each spoken
 // word gets a `Word` event carrying its start time in the audio and a
 // best-effort source `text_position`, bracketed by `Sentence` and
-// `End`/`MsgTerminated`.  Skips when the local espeak-ng data is absent.
+// `End`/`MsgTerminated`.  Skips when `espeak-ng-data` is absent.
 
-use std::path::Path;
+mod repo_data;
 
 use espeak_ng::{EspeakNg, EventKind};
 
 fn engine(voice: &str) -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        eprintln!("[SKIP] no local espeak-ng-data");
-        return None;
-    }
-    EspeakNg::builder().voice(voice).data_dir(dir).build().ok()
+    repo_data::load(|dir| EspeakNg::builder().voice(voice).data_dir(dir).build())
 }
 
 #[test]

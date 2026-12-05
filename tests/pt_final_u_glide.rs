@@ -2,14 +2,15 @@
 // vowel (`IF isWordEnd AND isAfterStress AND nextPh(isVowel)`).
 //
 // Values from a locally built upstream `espeak-ng` (`f0fb11a8`).
-// Skips when the pt voice data is absent.
+// Skips when `espeak-ng-data` is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 #[test]
 fn final_u_glides_before_a_vowel_word() {
-    let Ok(t) = Translator::new("pt", None) else {
-        eprintln!("[SKIP] no pt data");
+    let Some(t) = repo_data::load(|dir| Translator::new("pt", Some(dir))) else {
         return;
     };
     for (text, want) in [

@@ -7,12 +7,17 @@
 // which are `.replace` entries in en_dict.  Japanese kana normalisation runs
 // through the same path (see tests/japanese_katakana.rs).
 
+mod repo_data;
+
 use espeak_ng::Translator;
+
+fn tr(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
 
 #[test]
 fn english_ligatures_are_normalized() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = tr("en") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -29,8 +34,7 @@ fn languages_without_replace_are_untouched() {
     // A language with no `.replace` section must be byte-identical to before
     // (apply_replacements returns None → no allocation, no change).  German has
     // none; a plain word stays exactly as the rules produce it.
-    let Some(t) = Translator::new("de", None).ok() else {
-        eprintln!("[SKIP] no de data");
+    let Some(t) = tr("de") else {
         return;
     };
     let out = t.text_to_ipa("drei").unwrap();

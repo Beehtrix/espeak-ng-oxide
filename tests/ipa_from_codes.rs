@@ -13,10 +13,12 @@
 // Every expectation here was taken from upstream espeak-ng (master) on the same
 // input.
 
+mod repo_data;
+
 use espeak_ng::translate::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 /// The allophones that only a cross-word view can produce.

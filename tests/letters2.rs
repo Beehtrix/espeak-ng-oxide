@@ -1,19 +1,17 @@
 // Spelled letters and initialisms. Expected output is from C espeak-ng master
 // (`--ipa` and `-x`), run for the voice named in each row.
 
-use std::path::Path;
+mod repo_data;
+
 use std::process::Command;
 
 fn run(flag: &str, lang: &str, text: &str) -> Option<String> {
-    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
-    if !Path::new(data).join("phontab").exists() {
-        return None;
-    }
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(["-q", flag, "-v", lang, "--", text])
-        .env("ESPEAK_DATA_PATH", data)
-        .output()
-        .ok()?;
+    let out = repo_data::load(|dir| {
+        Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+            .args(["-q", flag, "-v", lang, "--", text])
+            .env("ESPEAK_DATA_PATH", dir)
+            .output()
+    })?;
     Some(
         String::from_utf8_lossy(&out.stdout)
             .trim()
@@ -26,7 +24,6 @@ fn check(rows: &[(&str, &str, &str, &str)]) {
     let mut failures = Vec::new();
     for &(lang, text, ipa, mn) in rows {
         let (Some(i), Some(m)) = (run("--ipa", lang, text), run("-x", lang, text)) else {
-            eprintln!("[SKIP] no data");
             return;
         };
         if i != ipa {

@@ -4,6 +4,8 @@
 // the first letter and an accented one follows: the word is then read as
 // separate one-letter words.  Expected output is from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
@@ -26,9 +28,8 @@ fn an_unknown_letter_spells_its_word_letter_by_letter() {
     ];
     let mut failures = Vec::new();
     for (lang, text, expected) in cases {
-        let Ok(t) = Translator::new(lang, None) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         let got = t.text_to_ipa(text).unwrap();
         if got != expected {
@@ -48,9 +49,8 @@ fn a_leading_unknown_letter_before_a_non_ascii_letter_is_skipped() {
         ("it", "ʃé", "ˈe"),
     ];
     for (lang, text, expected) in cases {
-        let Ok(t) = Translator::new(lang, None) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         assert_eq!(t.text_to_ipa(text).unwrap(), expected, "{lang} {text:?}");
     }

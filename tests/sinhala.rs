@@ -8,12 +8,13 @@
 // si_rules expect.  Previously all Sinhala produced empty output; a first cut
 // with only the offset read the vowel signs aloud as their names.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn sinhala_words_read_with_vowel_signs_and_virama() {
-    let Some(t) = Translator::new("si", None).ok() else {
-        eprintln!("[SKIP] no si data");
+    let Some(t) = repo_data::load(|dir| Translator::new("si", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

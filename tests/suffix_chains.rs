@@ -8,20 +8,19 @@
 // Expectations are byte-identical to a locally built upstream `espeak-ng` of
 // master (`ba90c8e`), taken with `-q --ipa -v <lang>`.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 macro_rules! skip_unless {
     ($lang:expr) => {
         match tr($lang) {
             Some(t) => t,
-            None => {
-                eprintln!("[SKIP] no {} data", $lang);
-                return;
-            }
+            None => return,
         }
     };
 }

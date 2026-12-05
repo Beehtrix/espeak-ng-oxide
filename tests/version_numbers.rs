@@ -6,16 +6,12 @@
 // "1.2.3" gained a spurious "zero" ("one point two ZERO point three").  A real
 // standalone leading decimal (".5") still reads "zero point five".
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr() -> Option<Translator> {
-    match Translator::new_default("en") {
-        Ok(t) => Some(t),
-        Err(_) => {
-            eprintln!("[SKIP] no en dict");
-            None
-        }
-    }
+    repo_data::load(|dir| Translator::new("en", Some(dir)))
 }
 
 #[test]

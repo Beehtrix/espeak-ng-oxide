@@ -6,11 +6,16 @@
 // wins over the composed reading (Marathi `100`).  Expected values come from
 // the C espeak-ng master binary (f0fb11a8).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
+fn tr(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
+
 fn check(lang: &str, rows: &[(&str, &str)]) {
-    let Ok(t) = Translator::new_default(lang) else {
-        eprintln!("[SKIP] no {lang} dict");
+    let Some(t) = tr(lang) else {
         return;
     };
     for (text, ipa) in rows {
@@ -61,14 +66,14 @@ fn telugu_exact_hundred_before_scale() {
 
 #[test]
 fn comma_group_reads_as_plain_number_in_lakh_languages() {
-    let Ok(t) = Translator::new_default("ta") else {
+    let Some(t) = tr("ta") else {
         return;
     };
     assert_eq!(
         t.text_to_ipa("1,234").unwrap(),
         t.text_to_ipa("1234").unwrap()
     );
-    let Ok(h) = Translator::new_default("hi") else {
+    let Some(h) = tr("hi") else {
         return;
     };
     assert_eq!(

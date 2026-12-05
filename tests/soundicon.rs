@@ -1,7 +1,9 @@
 // tests/soundicon.rs
 //
 // End-to-end tests for sound-icon support: punctuation icons and SSML <audio>.
-// These need the real espeak-ng data files; they skip gracefully if absent.
+// Skips when `espeak-ng-data` is absent.
+
+mod repo_data;
 
 use espeak_ng::EspeakNg;
 
@@ -48,20 +50,7 @@ fn write_icon(name: &str) -> std::path::PathBuf {
 }
 
 fn engine() -> Option<EspeakNg> {
-    // Prefer the repo-local data dir, then the default (ESPEAK_DATA_PATH / system).
-    let local = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
-    if local.join("phontab").exists() {
-        if let Ok(eng) = EspeakNg::with_data_dir("en", &local) {
-            return Some(eng);
-        }
-    }
-    match EspeakNg::new("en") {
-        Ok(eng) => Some(eng),
-        Err(_) => {
-            println!("[SKIP] espeak-ng data not available");
-            None
-        }
-    }
+    repo_data::load(|dir| EspeakNg::with_data_dir("en", dir))
 }
 
 #[test]

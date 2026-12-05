@@ -5,23 +5,23 @@
 // to master and the accompanying engine fixes landed.  Every expectation here
 // was checked against a locally built upstream binary of the same revision.
 //
-// Skips (rather than fails) when the language's data isn't present.
+// Skips when `espeak-ng-data` is absent.  The tests that read `ESPEAK_DATA_PATH`
+// also skip when it is unset.
+
+mod repo_data;
 
 use espeak_ng::translate::ClauseTerminator;
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 macro_rules! skip_unless {
     ($lang:expr) => {
         match tr($lang) {
             Some(t) => t,
-            None => {
-                eprintln!("[SKIP] no {} data", $lang);
-                return;
-            }
+            None => return,
         }
     };
 }
@@ -327,7 +327,6 @@ fn unstressed_allophones_reach_the_phoneme_codes() {
     // rendering IPA, so `-x` and the synthesizer used the citation vowel:
     // Russian "молоко" was `molok'o` instead of `mVlVk'o`.
     let Some(t) = tr("ru") else {
-        eprintln!("[SKIP] no ru data");
         return;
     };
     let ipa = t.text_to_ipa("молоко").unwrap();
@@ -534,14 +533,9 @@ fn german_r_takes_its_pause_after_a_stop() {
         eprintln!("[SKIP] ESPEAK_DATA_PATH not set");
         return;
     };
-    let mut phdata = match espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)) {
-        Ok(p) => p,
-        Err(_) => return,
-    };
-    if phdata.select_table_by_name("de").is_err() {
-        eprintln!("[SKIP] no de phoneme table");
-        return;
-    }
+    let mut phdata =
+        espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)).unwrap();
+    phdata.select_table_by_name("de").unwrap();
     let r = phdata.lookup_phoneme("r");
     let t = phdata.lookup_phoneme("t");
     let a = phdata.lookup_phoneme("a");
@@ -626,14 +620,9 @@ fn a_conditional_length_overrides_the_declared_one() {
         eprintln!("[SKIP] ESPEAK_DATA_PATH not set");
         return;
     };
-    let mut phdata = match espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)) {
-        Ok(p) => p,
-        Err(_) => return,
-    };
-    if phdata.select_table_by_name("de").is_err() {
-        eprintln!("[SKIP] no de phoneme table");
-        return;
-    }
+    let mut phdata =
+        espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)).unwrap();
+    phdata.select_table_by_name("de").unwrap();
     let a = phdata.lookup_phoneme("a");
     let r = phdata.lookup_phoneme("r");
     let t = phdata.lookup_phoneme("t");
@@ -671,13 +660,9 @@ fn phoneme_variant_indicators_are_not_printed() {
         eprintln!("[SKIP] ESPEAK_DATA_PATH not set");
         return;
     };
-    let mut phdata = match espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)) {
-        Ok(p) => p,
-        Err(_) => return,
-    };
-    if phdata.select_table_by_name("es").is_err() {
-        return;
-    }
+    let mut phdata =
+        espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)).unwrap();
+    phdata.select_table_by_name("es").unwrap();
     let a_var = phdata.lookup_phoneme("a/");
     if a_var != 0 {
         let ph = phdata.get(a_var).unwrap();

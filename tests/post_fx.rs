@@ -2,19 +2,14 @@
 //
 // Post-synthesis libsonic tempo/pitch scaling on the engine
 // (`EspeakNg::with_post_tempo` / `with_post_pitch`).  The default (factors 1.0)
-// must be byte-identical to no post-processing.  Skips without local data.
+// must be byte-identical to no post-processing.  Skips when `espeak-ng-data` is absent.
 
-use std::path::Path;
+mod repo_data;
 
 use espeak_ng::EspeakNg;
 
 fn engine() -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        eprintln!("[SKIP] no local espeak-ng-data");
-        return None;
-    }
-    EspeakNg::builder().voice("en").data_dir(dir).build().ok()
+    repo_data::load(|dir| EspeakNg::builder().voice("en").data_dir(dir).build())
 }
 
 #[test]

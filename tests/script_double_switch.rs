@@ -3,11 +3,16 @@
 // letter by letter and, with no letter names, speaks nothing. Expected values
 // come from the C espeak-ng master binary (`--ipa` and `-x`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
+fn tr(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
+
 fn silent(lang: &str, text: &str) {
-    let Some(t) = Translator::new(lang, None).ok() else {
-        eprintln!("[SKIP] no {lang} data");
+    let Some(t) = tr(lang) else {
         return;
     };
     assert_eq!(t.text_to_ipa(text).unwrap().trim(), "", "{lang} {text}");
@@ -15,8 +20,7 @@ fn silent(lang: &str, text: &str) {
 
 #[test]
 fn spelled_letters_stay_in_the_original_voice() {
-    let Some(t) = Translator::new("kk", None).ok() else {
-        eprintln!("[SKIP] no kk data");
+    let Some(t) = tr("kk") else {
         return;
     };
     assert_eq!(t.text_to_ipa("ᎣᏏᏲ").unwrap().trim(), "lˈetəbˈɪrˈuʃˈefˈeːj");

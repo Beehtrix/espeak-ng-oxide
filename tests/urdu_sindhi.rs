@@ -5,11 +5,12 @@
 // `letter_bits_offset = 0x600` that groups3 needs, so every word produced empty
 // output.  Adding the offset restores them.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn reads(lang: &str, cases: &[(&str, &str)]) {
-    let Some(t) = Translator::new(lang, None).ok() else {
-        eprintln!("[SKIP] no {lang} data");
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
         return;
     };
     for (word, frag) in cases {

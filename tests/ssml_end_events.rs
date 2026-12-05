@@ -5,16 +5,12 @@
 // `count_characters` with the sentence count, a SAMPLERATE at the start and after each voice
 // change, and a PLAY one past the end of its clause.
 
-use std::path::Path;
+mod repo_data;
 
 use espeak_ng::{EspeakNg, EventKind};
 
 fn engine(accept_audio: bool) -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let mut e = EspeakNg::builder().voice("en").data_dir(dir).build().ok()?;
+    let mut e = repo_data::load(|dir| EspeakNg::builder().voice("en").data_dir(dir).build())?;
     e.set_markup(true);
     if accept_audio {
         e.set_uri_callback(Some(Box::new(|_, _| 0)));
@@ -24,7 +20,9 @@ fn engine(accept_audio: bool) -> Option<EspeakNg> {
 
 /// `type pos len ms sample value` of the END, SAMPLERATE and PLAY events.
 fn lines(text: &str, accept_audio: bool) -> Option<Vec<String>> {
-    let (_, _, events) = engine(accept_audio)?.synth_with_events(text).ok()?;
+    let (_, _, events) = engine(accept_audio)?
+        .synth_with_events(text)
+        .expect("synth");
     Some(
         events
             .iter()

@@ -3,17 +3,20 @@
 // One case per fixed GitHub issue; the expected strings are C espeak-ng's, run
 // on the bundled data.
 
+mod repo_data;
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 
 use espeak_ng::dictionary::file::Dictionary;
 use espeak_ng::Translator;
 
+fn tr(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
+
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    let Ok(t) = Translator::new(lang, None) else {
-        eprintln!("[SKIP] no {lang} data");
-        return;
-    };
+    let Some(t) = tr(lang) else { return };
     for (text, want) in cases {
         assert_eq!(&t.text_to_ipa(text).unwrap(), want, "{lang} {text:?}");
     }
@@ -118,9 +121,7 @@ fn issue_44_french_scale_words_keep_their_stress() {
 
 #[test]
 fn issues_31_32_long_input_is_linear() {
-    let Ok(t) = Translator::new("en", None) else {
-        return;
-    };
+    let Some(t) = tr("en") else { return };
     // Quadratic time made these run for minutes.
     let start = std::time::Instant::now();
     t.text_to_ipa(&"a".repeat(300_000)).unwrap();
@@ -210,9 +211,7 @@ fn issue_27_clause_breaks_before_quotes() {
 
 #[test]
 fn unclosed_ssml_tag_at_the_end_does_not_panic() {
-    let Ok(t) = Translator::new("en", None) else {
-        return;
-    };
+    let Some(t) = tr("en") else { return };
     for text in ["<", "hello <", "<speak>hi<", "<speak", "</"] {
         t.text_to_ipa_ssml(text).unwrap();
     }
@@ -251,9 +250,7 @@ fn issue_29_malformed_dictionary_flags_do_not_panic() {
 
 #[test]
 fn issue_29_phoneme_table_including_itself_does_not_recurse() {
-    let Ok(mut phdata) =
-        espeak_ng::phoneme::load::PhonemeData::load(std::path::Path::new("espeak-ng-data"))
-    else {
+    let Some(mut phdata) = repo_data::load(espeak_ng::phoneme::load::PhonemeData::load) else {
         return;
     };
     let n = phdata.tables.len() as u8;

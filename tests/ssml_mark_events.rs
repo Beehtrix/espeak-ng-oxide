@@ -5,27 +5,19 @@
 // the clause's byte-index quirk when no word follows.  Other event types are covered by the
 // ratchet in `c_events.rs`.
 
-use std::path::Path;
+mod repo_data;
 
 use espeak_ng::{EspeakNg, EventKind};
 
 fn engine(voice: &str) -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let mut e = EspeakNg::builder()
-        .voice(voice)
-        .data_dir(dir)
-        .build()
-        .ok()?;
+    let mut e = repo_data::load(|dir| EspeakNg::builder().voice(voice).data_dir(dir).build())?;
     e.set_markup(true);
     Some(e)
 }
 
 /// `pos len ms sample name` of each mark event.
 fn marks(text: &str) -> Option<Vec<String>> {
-    let (_, _, events) = engine("en")?.synth_with_events(text).ok()?;
+    let (_, _, events) = engine("en")?.synth_with_events(text).expect("synth");
     Some(
         events
             .iter()

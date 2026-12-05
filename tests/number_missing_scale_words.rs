@@ -4,18 +4,20 @@
 // before "thousand" takes its `_<n>a` form even after hundreds.
 // Expected strings are espeak-ng master (f0fb11a8) output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    let t = Translator::new_default(lang).ok()?;
-    t.text_to_ipa(text).ok()
+    let t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
+    Some(t.text_to_ipa(text).unwrap())
 }
 
 #[test]
 fn missing_scale_words_fall_back_to_a_lower_scale() {
-    if ipa("en", "1").is_none() {
+    let Some(_) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
-    }
+    };
     let cases = [
         ("ar", "1000000000000", "ʔˈalf mˈiljaːr"),
         (
@@ -40,9 +42,9 @@ fn missing_scale_words_fall_back_to_a_lower_scale() {
 
 #[test]
 fn unit_after_hundreds_takes_the_combining_form_before_thousand() {
-    if ipa("en", "1").is_none() {
+    let Some(_) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
-    }
+    };
     let cases = [
         ("de", "101000", "ˈaɪnhˈʊndɜt ˈaɪn tˈaʊzənt"),
         ("de", "901000", "nˈɔønhˈʊndɜt ˈaɪn tˈaʊzənt"),

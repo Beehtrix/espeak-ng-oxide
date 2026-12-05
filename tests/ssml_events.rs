@@ -4,6 +4,8 @@
 // (f0fb11a8) prints (`tests/fixtures/c_events/`).  Only types 1 and 2 are compared here: MARK,
 // END, PLAY, SAMPLERATE and PHONEME events are covered by the full ratchet in `c_events.rs`.
 
+mod repo_data;
+
 use std::path::Path;
 
 use espeak_ng::{EspeakNg, EventKind};
@@ -11,22 +13,14 @@ use espeak_ng::{EspeakNg, EventKind};
 const SSML_FLAG: u32 = 0x10;
 
 fn engine(voice: &str) -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let mut e = EspeakNg::builder()
-        .voice(voice)
-        .data_dir(dir)
-        .build()
-        .ok()?;
+    let mut e = repo_data::load(|dir| EspeakNg::builder().voice(voice).data_dir(dir).build())?;
     e.set_markup(true);
     Some(e)
 }
 
 /// `type pos len sample value` of each word and sentence event.
 fn word_and_sentence(voice: &str, text: &str) -> Option<Vec<String>> {
-    let (_, _, events) = engine(voice)?.synth_with_events(text).ok()?;
+    let (_, _, events) = engine(voice)?.synth_with_events(text).expect("synth");
     Some(
         events
             .iter()
@@ -293,9 +287,9 @@ fn fixture_cases_with_c_audio_match_c_words_and_sentences() {
         }
         let Some(e) = engine(&voice) else { return };
         let text = unescape(&text);
-        let Ok((pcm, _, _)) = e.synth_with_events(&text) else {
-            continue;
-        };
+        let (pcm, _, _) = e
+            .synth_with_events(&text)
+            .unwrap_or_else(|error| panic!("{id}: {error}"));
         let (want, total) = recorded(&id);
         if total != format!("samples={}", pcm.len()) {
             continue;

@@ -7,17 +7,12 @@
 // and `MsgTerminated` closes the list with zeroed values, as C's retrieval
 // mode delivers it (`event.c`, `espeakEVENT_MSG_TERMINATED`).
 
-use std::path::Path;
+mod repo_data;
 
 use espeak_ng::{EspeakNg, EventKind};
 
 fn engine() -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        eprintln!("[SKIP] no local espeak-ng-data");
-        return None;
-    }
-    EspeakNg::builder().voice("en").data_dir(dir).build().ok()
+    repo_data::load(|dir| EspeakNg::builder().voice("en").data_dir(dir).build())
 }
 
 #[test]

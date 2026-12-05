@@ -20,6 +20,8 @@
 // byte length of the output including its newline, FNV-1a 64 of that output): the
 // `-q --ipa` output of the C build.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 type Row = (
@@ -130,7 +132,8 @@ fn fnv1a(text: &str) -> u64 {
 }
 
 fn cli_output(lang: &str, text: &str) -> Option<String> {
-    let ipa = Translator::new(lang, None).ok()?.text_to_ipa(text).unwrap();
+    let t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
+    let ipa = t.text_to_ipa(text).unwrap();
     Some(format!("{ipa}\n"))
 }
 
@@ -154,8 +157,7 @@ fn check(rows: &[Row]) {
     for (lang, before, filler, count, after, len, hash) in rows {
         let text = format!("{before}{}{after}", filler.repeat(*count));
         let Some(got) = cli_output(lang, &text) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+            return;
         };
         let what = format!("{lang} {before:?} {filler:?}*{count} {after:?}");
         assert_eq!(got.len(), *len, "{what}: output length");

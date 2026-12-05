@@ -4,13 +4,14 @@
 // `sˈɨɹ` (not `sˈeɹ`), `sou` `sˈuw`, `estava` `ʃtˈɐvɐ`.
 //
 // Values from a locally built upstream `espeak-ng` (`f0fb11a8`).
-// Skips when the pt voice data is absent.
+// Skips when `espeak-ng-data` is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    let Ok(t) = Translator::new(lang, None) else {
-        eprintln!("[SKIP] no {lang} data");
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
         return;
     };
     for (text, want) in cases {

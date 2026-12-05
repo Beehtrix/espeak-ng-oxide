@@ -8,10 +8,12 @@
 // phonemes must reproduce `text_to_ipa` exactly, for every language and for
 // text the tokenizer rewrites (numbers, abbreviations, switches).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    let mut t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
+    let mut t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
     t.set_phoneme_input(true);
     Some(t)
 }
@@ -43,13 +45,8 @@ fn words_reproduce_the_flat_rendering() {
         ("he", "כל בני אדם נולדו בני חורין"),
         ("vi", "Tất cả mọi người sinh ra đều được tự do"),
     ];
-    let mut checked = 0;
     for (lang, text) in cases {
-        let Some(t) = tr(lang) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
-        };
-        checked += 1;
+        let Some(t) = tr(lang) else { return };
         let flat: Vec<String> = t
             .text_to_ipa(text)
             .unwrap()
@@ -81,17 +78,13 @@ fn words_reproduce_the_flat_rendering() {
             }
         }
     }
-    assert!(checked > 0, "no language data at all");
 }
 
 /// The cases upstream's PR calls out: a number expands to several spoken words
 /// under one source token, and the spans stay exact.
 #[test]
 fn one_token_can_map_to_several_spoken_words() {
-    let Some(t) = tr("en-us") else {
-        eprintln!("[SKIP] no en data");
-        return;
-    };
+    let Some(t) = tr("en-us") else { return };
     let text = "Version 2.5 uses .NET.";
     let words = t.text_to_ipa_words(text).unwrap();
     let pairs: Vec<(&str, &str)> = words
@@ -127,12 +120,8 @@ fn nothing_to_say_is_no_pairs() {
 #[test]
 fn the_engine_exposes_it_too() {
     use espeak_ng::EspeakNg;
-    let Ok(e) = EspeakNg::builder()
-        .voice("en-us")
-        .data_dir(std::path::Path::new("espeak-ng-data"))
-        .build()
+    let Some(e) = repo_data::load(|dir| EspeakNg::builder().voice("en-us").data_dir(dir).build())
     else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let words = e.text_to_phoneme_words("hello world").unwrap();

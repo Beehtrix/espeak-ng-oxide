@@ -4,12 +4,13 @@
 // ("enogtyve" = one-and-twenty, "enaindvajset" = one-and-twenty).  They used to
 // share a tens-first arm and read the wrong order ("tyve en" = twenty-one).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn danish_is_units_first() {
-    let Some(t) = Translator::new("da", None).ok() else {
-        eprintln!("[SKIP] no da data");
+    let Some(t) = repo_data::load(|dir| Translator::new("da", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -39,8 +40,7 @@ fn danish_is_units_first() {
 
 #[test]
 fn slovenian_is_units_first() {
-    let Some(t) = Translator::new("sl", None).ok() else {
-        eprintln!("[SKIP] no sl data");
+    let Some(t) = repo_data::load(|dir| Translator::new("sl", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -57,9 +57,8 @@ fn slovenian_is_units_first() {
 fn tens_first_languages_unchanged() {
     // Finnish/Estonian/Norwegian stay tens-first.
     for (lang, sub) in [("fi", "kˌaksikymm"), ("nb", "ʂˈʉːaˈeːn")] {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         assert!(
             t.text_to_ipa("21").unwrap().starts_with(sub),

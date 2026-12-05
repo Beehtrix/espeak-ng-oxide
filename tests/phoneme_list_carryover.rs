@@ -6,7 +6,7 @@
 // from the reference C library (f0fb11a8) through the probe scenario
 // `multi <voice> 0 <text>...` in capi/tests/c/probe.c; `@name` switches voice.
 
-use std::path::Path;
+mod repo_data;
 
 use espeak_ng::{EspeakNg, EventKind, Parameter};
 
@@ -18,15 +18,7 @@ fn fnv(pcm: &[i16]) -> u64 {
 }
 
 fn engine(voice: &str) -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let mut e = EspeakNg::builder()
-        .voice(voice)
-        .data_dir(dir)
-        .build()
-        .ok()?;
+    let mut e = repo_data::load(|dir| EspeakNg::builder().voice(voice).data_dir(dir).build())?;
     e.set_no_final_pause(true);
     Some(e)
 }

@@ -3,14 +3,15 @@
 // upstream never expands the scale to Celsius or Fahrenheit.
 //
 // Values from a locally built upstream `espeak-ng` (`f0fb11a8`).
-// Skips when the pt voice data is absent.
+// Skips when `espeak-ng-data` is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 #[test]
 fn currency_sign_after_r_and_plain_degree_scales() {
-    let Ok(t) = Translator::new("pt", None) else {
-        eprintln!("[SKIP] no pt data");
+    let Some(t) = repo_data::load(|dir| Translator::new("pt", Some(dir))) else {
         return;
     };
     for (text, want) in [

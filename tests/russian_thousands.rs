@@ -6,7 +6,13 @@
 // always use the gen-pl form ("тысяч", "два тысяч").  Values confirmed against
 // the espeak-ng 1.52.0 C binary (stress/length marks ignored for comparison).
 
+mod repo_data;
+
 use espeak_ng::Translator;
+
+fn tr(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
 
 fn seg(t: &Translator, text: &str) -> String {
     // Strip stress/length; Russian's a/ɑ, e/ɛ, ʲ vowel rendering differs from the
@@ -20,10 +26,7 @@ fn seg(t: &Translator, text: &str) -> String {
 
 #[test]
 fn thousand_declines_by_count_and_gender() {
-    let Ok(t) = Translator::new_default("ru") else {
-        eprintln!("[SKIP] no ru dict");
-        return;
-    };
+    let Some(t) = tr("ru") else { return };
     // count 1 → feminine "одна" + nom-sg "тысяча".
     assert!(
         seg(&t, "1000").starts_with("ʌdnɑ") && seg(&t, "1000").ends_with("ʌ"),
@@ -52,9 +55,7 @@ fn thousand_declines_by_count_and_gender() {
 
 #[test]
 fn compound_count_keeps_gender() {
-    let Ok(t) = Translator::new_default("ru") else {
-        return;
-    };
+    let Some(t) = tr("ru") else { return };
     // "двадцать одна тысяча" — the trailing "one" is feminine even in a compound.
     assert!(
         seg(&t, "21000").contains("ʌdnɑ"),
@@ -71,9 +72,7 @@ fn compound_count_keeps_gender() {
 
 #[test]
 fn million_is_masculine() {
-    let Ok(t) = Translator::new_default("ru") else {
-        return;
-    };
+    let Some(t) = tr("ru") else { return };
     // count 1 → masculine "один" + nom-sg "миллион" (not the gen-pl "миллионов").
     let m = seg(&t, "1000000");
     assert!(
@@ -93,7 +92,7 @@ fn million_is_masculine() {
 // tysięcy"); the "one" word is spoken via the dedicated `_1M1` ("tisíc").
 #[test]
 fn czech_polish_scale_word_declension() {
-    if let Ok(t) = Translator::new_default("cs") {
+    if let Some(t) = tr("cs") {
         let s = |x: &str| seg(&t, x);
         assert_eq!(s("2000"), "dva cisitse"); // dva tisíce (2–4 form)
         assert!(
@@ -108,7 +107,7 @@ fn czech_polish_scale_word_declension() {
             s("5000000")
         );
     }
-    if let Ok(t) = Translator::new_default("pl") {
+    if let Some(t) = tr("pl") {
         let s = |x: &str| seg(&t, x);
         assert_eq!(s("2000"), "dva tɨɕɔntsɛ"); // dwa tysiące (2–4 form)
         assert_eq!(s("2000000"), "dva mʲiljɔnɨ"); // dwa miliony
@@ -126,10 +125,7 @@ fn czech_polish_scale_word_declension() {
 // plural "tūkstančių" for a teen count or count ≡ 0 mod 10 (10, 20, 100).
 #[test]
 fn lithuanian_scale_word_declension() {
-    let Ok(t) = Translator::new_default("lt") else {
-        eprintln!("[SKIP] no lt dict");
-        return;
-    };
+    let Some(t) = tr("lt") else { return };
     let ends = |x: &str| seg(&t, x).replace('ɪ', "i"); // lt renders unstressed ɪ≈i
     assert!(
         ends("1000").ends_with("tantʲis"),
@@ -169,10 +165,7 @@ fn lithuanian_scale_word_declension() {
 // "dve tisíc" (2000) yet "dvadsať dva tisíc" (22000) and "dva milióny".
 #[test]
 fn slovak_bare_two_is_feminine() {
-    let Ok(t) = Translator::new_default("sk") else {
-        eprintln!("[SKIP] no sk dict");
-        return;
-    };
+    let Some(t) = tr("sk") else { return };
     let s = |x: &str| seg(&t, x);
     assert!(
         s("2000").starts_with("dve"),
@@ -198,10 +191,7 @@ fn slovak_bare_two_is_feminine() {
 // count.  (bs/sr share VAR5 but the port has the wrong scale word for them.)
 #[test]
 fn croatian_scale_word_declension() {
-    let Ok(t) = Translator::new_default("hr") else {
-        eprintln!("[SKIP] no hr dict");
-        return;
-    };
+    let Some(t) = tr("hr") else { return };
     let s = |x: &str| seg(&t, x);
     assert!(
         s("1000").ends_with("tɕʊ"),

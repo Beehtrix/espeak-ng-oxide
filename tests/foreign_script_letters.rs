@@ -5,13 +5,15 @@
 // the rules cannot read is spelled letter by letter.  Expected output is from
 // C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(cases: &[(&str, &str, &str)]) {
     let mut failures = Vec::new();
     for &(lang, text, expected) in cases {
-        let Ok(t) = Translator::new(lang, None) else {
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         let got = t.text_to_ipa(text).unwrap();
         if got != expected {

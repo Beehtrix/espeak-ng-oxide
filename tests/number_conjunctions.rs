@@ -7,16 +7,12 @@
 //   * Albanian  "e"   between tens→unit and hundreds→remainder
 //   * Welsh / Armenian: "100" is "cant" / "harjur", not "un cant" / "mek harjur"
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    match Translator::new_default(lang) {
-        Ok(t) => Some(t),
-        Err(_) => {
-            eprintln!("[SKIP] no {lang} dict");
-            None
-        }
-    }
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]

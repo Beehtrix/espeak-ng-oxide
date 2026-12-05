@@ -5,11 +5,12 @@
 // thousand declension).  Expected values come from the C espeak-ng master
 // binary (f0fb11a8).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(lang: &str, rows: &[(&str, &str)]) {
-    let Ok(t) = Translator::new_default(lang) else {
-        eprintln!("[SKIP] no {lang} dict");
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
         return;
     };
     for (text, ipa) in rows {
