@@ -322,8 +322,8 @@ fn peaks_to_harmspect(
     // down above 600 Hz; leaving it out left the port ~5 dB hot around F2.
     let mut effective_hmax = 0;
     for (h, slot) in htab.iter_mut().enumerate().take(hmax + 1).skip(1) {
-        let x = *slot >> 15;
-        *slot = (x * x) >> 8;
+        let x = i64::from(*slot >> 15);
+        *slot = ((x * x) >> 8) as i32;
         let ix = ((pitch_hz16 * h as i64) >> 19) as usize;
         if ix < N_TONE_ADJUST {
             // C computes `(htab[h] * tone_adjust[ix]) >> 13`.  Applying that

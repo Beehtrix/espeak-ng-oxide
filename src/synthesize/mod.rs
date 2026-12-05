@@ -2113,8 +2113,8 @@ fn synthesize_phoneme_info(
     // `which=1` pass) that must be rendered ahead of the body (`pd_FMT`,
     // `which=2`).  We extract `vwlstart_addr` but previously ignored it, so
     // vowels had flat formants (no onset transition — the main reason speech
-    // was unintelligible; verified with scripts/dump_c_frames.sh).  The exit is
-    // bent toward the next phoneme's VOWELOUT locus.
+    // was unintelligible).  The exit is bent toward the next phoneme's
+    // VOWELOUT locus.
     // Number of onset (which=1) frames prepended below; they keep their own
     // (ms-based) duration and are excluded from the body length normalisation.
     let mut onset_count = 0usize;
@@ -2385,39 +2385,6 @@ fn synthesize_phoneme_info(
     // Normalize to primary-stress reference (wdata_amplitude_primary = 22*55/16 = 75.625)
     let amp_primary = 22.0 * 55.0 / 16.0;
     let amp_factor = wdata_amplitude / amp_primary; // 1.0 for primary stress
-
-    // Frame-dump for sample-exact verification against the C reference
-    // (GAPS §36). Set ESPEAK_RS_DUMP_FRAMES=<file>; compare with the C dump
-    // from scripts/dump_c_frames.sh via scripts/compare_frames.py.
-    if let Ok(path) = std::env::var("ESPEAK_RS_DUMP_FRAMES") {
-        use std::io::Write;
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-        {
-            let mnem = phdata
-                .get(info.code)
-                .map(|p| p.mnemonic_str())
-                .unwrap_or_default();
-            let _ = writeln!(f, "PH {} nf={}", mnem, seq.frames.len());
-            for fr in &seq.frames {
-                let _ = writeln!(
-                    f,
-                    "  len={} rms={} ffreq={},{},{},{},{},{},{}",
-                    fr.length,
-                    fr.rms,
-                    fr.ffreq[0],
-                    fr.ffreq[1],
-                    fr.ffreq[2],
-                    fr.ffreq[3],
-                    fr.ffreq[4],
-                    fr.ffreq[5],
-                    fr.ffreq[6],
-                );
-            }
-        }
-    }
 
     // Return the finalised frames; the caller batches consecutive formant
     // phonemes into a run and renders them together (cross-phoneme continuity).

@@ -769,7 +769,7 @@ Derived from `synthesize.c` / `synthdata.c`. Each stage is a self-contained chan
 
 **Methodology note (important).** Stages 1–2 + the `FormantTransition2` port (Stage 4) and vowel wiring (Stage 5, vowels only) are landed and safe (391 tests green), but the audio is **still unintelligible** and a first `last_frame`-continuity attempt (naive prepend) made it *worse* and was reverted. The lesson: this DSP is too intricate to port by reading C and checking only the **coarse** ASR/acoustic harnesses — each change is roughly as likely to hurt as help, so guess-and-check does not converge. Finishing this reliably needs **sample-exact verification**: instrument the C `synthesize.c` (`DoSpect2`/`FormantTransition2`) to dump the generated frame sequence for a test word, and match the Rust frames to it one-for-one. The `last_frame` param is left threaded (unused) as the extension point.
 
-**✅ Frame-dump verification tool built (task #9a).**
+**✅ Frame-dump verification tool built (task #9a).** Removed later: the scripts and variable named in this section no longer exist. `tests/parity/` compares against C now.
 - `scripts/dump_c_frames.sh <src> "<text>"` — patches the C `DoSpect2` to append per-phoneme `which`, `nf`, and per-frame `len/rms/ffreq[0..6]` to `$ESPEAK_DUMP_FRAMES` (idempotent, rebuilds in place; env-gated so the oracle is unchanged when unset).
 - `ESPEAK_RS_DUMP_FRAMES=<file>` — the Rust synth writes the same format (`synthesize/mod.rs`, env-gated).
 - `scripts/compare_frames.py c.txt rust.txt` — side-by-side per-phoneme diff.

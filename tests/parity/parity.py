@@ -16,7 +16,9 @@ import threading
 import time
 from collections import Counter, namedtuple
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -44,6 +46,15 @@ class SetupError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class Settings:
+    espeak_repo: Optional[str]
+
+    @classmethod
+    def from_env(cls):
+        return cls(espeak_repo=os.environ.get("ESPEAK_C_REPO"))
+
+
 def sh(command, **options):
     done = subprocess.run([str(part) for part in command], capture_output=True, **options)
     if done.returncode:
@@ -55,7 +66,7 @@ def sh(command, **options):
 # --- C reference ----------------------------------------------------------
 
 def blob_id(data):
-    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
 
 
 def verify_c_source(repo, source):
@@ -192,8 +203,9 @@ def run_wav(engine, command, text):
         if status == "TIMEOUT":
             return status
         audio = wav.read_bytes() if wav.exists() else None
-    summary = "NOFILE" if audio is None else f"{len(audio)}:{hashlib.md5(audio).hexdigest()}"
-    return summary + status
+    if audio is None:
+        return "NOFILE" + status
+    return f"{len(audio)}:{hashlib.md5(audio, usedforsecurity=False).hexdigest()}{status}"
 
 
 def run_row(engine, row, mode):
@@ -617,7 +629,7 @@ def parse_arguments():
     shared.add_argument("--new", help="git ref or source directory")
     shared.add_argument("--repo", type=Path, default=HERE.parents[1], help="repository that resolves refs")
     shared.add_argument("--cache", type=Path, default=Path.home() / ".cache/espeak-parity")
-    shared.add_argument("--espeak-repo", default=os.environ.get("ESPEAK_C_REPO"), help="clone of C espeak-ng")
+    shared.add_argument("--espeak-repo", default=Settings.from_env().espeak_repo, help="clone of C espeak-ng")
     shared.add_argument("--c-build", type=Path, help="existing CMake build directory of C, imported once")
     shared.add_argument("--c-src", type=Path, help="source tree of --c-build")
     parser = argparse.ArgumentParser(description=__doc__)

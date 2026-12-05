@@ -1136,12 +1136,6 @@ pub fn set_word_stress(
         }
     }
 
-    if std::env::var_os("ESPEAK_RS_DEBUG_STRESS").is_some() {
-        eprintln!("[stress] flags={:#x} rule={} vowel_count={} stressed_syllable={} max_stress={} vs={:?} stress={}",
-            stressflags,
-            opts.stress_rule, vowel_count, stressed_syllable, max_stress,
-            &vowel_stress[..(vowel_count as usize + 1).min(6)], stress);
-    }
     // ── Trochaic fill ──────────────────────────────────────────────────────
     let mut done = false;
     let mut first_primary = 0i32;

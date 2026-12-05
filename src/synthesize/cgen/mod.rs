@@ -660,7 +660,6 @@ impl<'a> Renderer<'a> {
         );
         let mut c = self.lengthed_list(clause, start_sentence, post_pause);
         let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
-        self.dump(&c.list);
         let mut g =
             generate::Generator::new(phdata, &self.voice, &self.tr, self.speed, self.wpm_s2)
                 .with_icons(&self.icon_clips)
@@ -674,7 +673,6 @@ impl<'a> Renderer<'a> {
         self.speed = g.speed;
         self.wpm_s2 = g.embedded_s2_value();
         self.wave_flag = g.wave_flag();
-        self.dump_queue(&g.queue, &g.frames);
         let base = self.emitted;
         let events = &mut self.events;
         let mut on_marker = |marker: &Marker, pos: usize| {
@@ -715,74 +713,6 @@ impl<'a> Renderer<'a> {
         let pcm = std::mem::take(&mut self.wavegen.out);
         self.emitted += pcm.len();
         pcm
-    }
-
-    fn dump_queue(&self, queue: &[Wcmd], frames: &[crate::synthesize::phondata::SpectFrame]) {
-        if std::env::var_os("ESPEAK_RS_SPDUMP").is_none() {
-            return;
-        }
-        for c in queue {
-            match c {
-                Wcmd::Spect {
-                    spect2,
-                    len,
-                    modn,
-                    fr1,
-                    fr2,
-                } => {
-                    let (a, b) = (&frames[*fr1], &frames[*fr2]);
-                    eprintln!(
-                        "Q {} len={} mod={} f={},{},{} h={},{},{} -> f={},{},{} h={},{},{}",
-                        if *spect2 { 4 } else { 3 },
-                        len,
-                        modn,
-                        a.ffreq[1],
-                        a.ffreq[2],
-                        a.ffreq[3],
-                        a.fheight[1],
-                        a.fheight[2],
-                        a.fheight[3],
-                        b.ffreq[1],
-                        b.ffreq[2],
-                        b.ffreq[3],
-                        b.fheight[1],
-                        b.fheight[2],
-                        b.fheight[3]
-                    );
-                }
-                Wcmd::Pitch { len, p1, p2, .. } => eprintln!("Q PITCH len={len} p1={p1} p2={p2}"),
-                Wcmd::Amplitude { len, amp, env } => {
-                    eprintln!("Q AMP len={len} amp={amp} env={}", env.is_some() as u8)
-                }
-                Wcmd::Wave {
-                    len, scale, amp, ..
-                } => eprintln!("Q WAVE len={len} scale={scale} amp={amp}"),
-                Wcmd::Wave2 {
-                    len,
-                    scale,
-                    amp,
-                    max,
-                    ..
-                } => eprintln!("Q WAVE2 len={} scale={scale} amp={amp}", len | (max << 16)),
-                Wcmd::Pause(len) => eprintln!("Q PAUSE len={len}"),
-                Wcmd::FmtAmplitude(a) => eprintln!("Q FMTAMP {a}"),
-                Wcmd::Embedded { cmd, value } => eprintln!("Q cmd=12 {cmd} {value}"),
-                Wcmd::Marker(_) => {}
-            }
-        }
-    }
-
-    fn dump(&self, list: &[Ph]) {
-        if std::env::var_os("ESPEAK_RS_SPDUMP").is_none() {
-            return;
-        }
-        for (i, p) in list.iter().enumerate() {
-            eprintln!(
-                "PH {} {} code={} type={} stress={} len={} env={} p1={} p2={} amp={} pre={} nw={} sf={:x} tone={}",
-                i, p.ph.mnemonic_str(), p.code(), p.typ, p.stresslevel, p.length, p.env, p.pitch1, p.pitch2, p.amp, p.prepause, p.newword, p.synthflags,
-                p.tone.as_ref().map_or("0".to_string(), |t| format!("{}:{}:{}-{}", t.code, t.mnemonic_str(), t.start_type, t.end_type))
-            );
-        }
     }
 }
 

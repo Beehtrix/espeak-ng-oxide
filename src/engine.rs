@@ -36,6 +36,7 @@
 //! # Ok::<(), espeak_ng::Error>(())
 //! ```
 
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
 thread_local! {
@@ -48,6 +49,7 @@ use crate::phoneme::PhonemeData;
 use crate::synthesize::{PcmBuffer, Synthesizer, VoiceParams};
 use crate::translate::start::{Reading, StartAt};
 use crate::translate::{default_data_dir, normalize_voice_tag, Translator};
+use crate::voices::VoiceEntry;
 
 /// Controls formatting of IPA returned by [`EspeakNg::text_to_phonemes_with_options`].
 ///
@@ -705,8 +707,7 @@ impl EspeakNg {
     /// # Ok::<(), espeak_ng::Error>(())
     /// ```
     pub fn text_to_phonemes(&self, text: &str) -> Result<String> {
-        let translator = self.make_translator()?;
-        translator.text_to_ipa(text)
+        self.phoneme_translator()?.text_to_ipa(text)
     }
 
     /// Translate text to IPA, one entry per source word.
@@ -714,7 +715,7 @@ impl EspeakNg {
     /// Rust form of upstream's proposed `espeak_TextToWordPhonemePairs`
     /// (PR #2533).  See [`crate::translate::Translator::text_to_ipa_words`].
     pub fn text_to_phoneme_words(&self, text: &str) -> Result<Vec<crate::translate::WordPhonemes>> {
-        self.make_translator()?.text_to_ipa_words(text)
+        self.phoneme_translator()?.text_to_ipa_words(text)
     }
 
     /// Translate text to IPA and report how the last clause ended.
@@ -725,8 +726,7 @@ impl EspeakNg {
         &self,
         text: &str,
     ) -> Result<(String, crate::translate::ClauseTerminator)> {
-        let translator = self.make_translator()?;
-        translator.text_to_ipa_with_terminator(text)
+        self.phoneme_translator()?.text_to_ipa_with_terminator(text)
     }
 
     /// Translate text to IPA with configurable output formatting.
@@ -738,8 +738,7 @@ impl EspeakNg {
         text: &str,
         options: TextToPhonemesOptions,
     ) -> Result<String> {
-        let translator = self.make_translator()?;
-        translator.text_to_ipa_with_options(
+        self.phoneme_translator()?.text_to_ipa_with_options(
             text,
             options.preserve_punctuation,
             options.flatten_clauses,
@@ -911,7 +910,8 @@ impl EspeakNg {
         S: AsRef<str>,
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let phdata = self.load_selected_phdata()?;
         let settings = self.ssml_settings();
         let table = std::cell::RefCell::new(self.soundicons.clone());
@@ -920,6 +920,7 @@ impl EspeakNg {
         let uri_hook = self.uri_hook();
         let mut clauses = Vec::new();
         let mut names: Vec<String> = Vec::new();
+        let catalog = OnceCell::new();
         let mut voices: std::collections::HashMap<String, VoiceParams> =
             std::collections::HashMap::new();
         for text in texts {
@@ -933,7 +934,10 @@ impl EspeakNg {
                 doc.clauses
                     .iter()
                     .filter_map(|c| c.voice_after.as_deref())
-                    .filter_map(|id| self.voice_params_for_id(id).map(|p| (id.to_string(), p))),
+                    .filter_map(|id| {
+                        self.voice_params_for_id(id, &installed, &catalog)
+                            .map(|p| (id.to_string(), p))
+                    }),
             );
             let mut codes = doc.clause_codes();
             renumber_marks(
@@ -948,8 +952,7 @@ impl EspeakNg {
             .collect();
         let head = self.pending_rate_event(rate);
         let synth =
-            Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
-                .with_globals(&self.call_globals());
+            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
         let (mut chunks, raw) =
             synth.synthesize_clauses_chunked(&clauses, &phdata, &voices, &icons)?;
         let events = final_events(
@@ -1126,7 +1129,8 @@ impl EspeakNg {
         if self.markup || !self.soundicons.is_empty() {
             return Ok(());
         }
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
@@ -1135,10 +1139,9 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
         let clauses = translator.translate_plain_clauses(text)?;
-        let synth =
-            Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
-                .with_globals(&self.call_globals())
-                .with_stop(clause, samples);
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
+            .with_globals(&self.call_globals())
+            .with_stop(clause, samples);
         synth.synthesize_clauses_streaming_with_events(&clauses, &phdata, &mut |_, _| false)?;
         Ok(())
     }
@@ -1148,11 +1151,11 @@ impl EspeakNg {
         &self,
         unspoken: usize,
         stop: Option<(usize, Option<usize>)>,
+        installed: &[VoiceEntry],
     ) -> Synthesizer {
-        let synth =
-            Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
-                .with_globals(&self.call_globals())
-                .with_unspoken(unspoken);
+        let synth = Synthesizer::new(self.make_voice_params(installed))
+            .with_globals(&self.call_globals())
+            .with_unspoken(unspoken);
         match stop {
             Some((clause, samples)) => synth.with_stop(clause, samples),
             None => synth,
@@ -1166,7 +1169,8 @@ impl EspeakNg {
         trace: Option<PhonemeTrace>,
         stop: Option<(usize, Option<usize>)>,
     ) -> Result<MarkupParts> {
-        let mut translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let mut translator = self.make_translator(&installed)?;
         if let Some(t) = trace.as_ref().filter(|t| t.ipa) {
             translator.options.ipa_separator = t.separator;
             translator.options.ipa_tie = t.tie;
@@ -1182,12 +1186,16 @@ impl EspeakNg {
             .map(|ix| table.borrow().samples(ix).to_vec())
             .collect();
         let skipped = doc.skipped_clauses();
-        let synth = self.call_synthesizer(skipped, stop);
+        let synth = self.call_synthesizer(skipped, stop, &installed);
+        let catalog = OnceCell::new();
         let voices: std::collections::HashMap<String, VoiceParams> = doc
             .clauses
             .iter()
             .filter_map(|c| c.voice_after.as_deref())
-            .filter_map(|id| self.voice_params_for_id(id).map(|p| (id.to_string(), p)))
+            .filter_map(|id| {
+                self.voice_params_for_id(id, &installed, &catalog)
+                    .map(|p| (id.to_string(), p))
+            })
             .collect();
         let (pcm, raw) =
             synth.synthesize_clauses_chunked(&doc.clause_codes(), &phdata, &voices, &icons)?;
@@ -1216,7 +1224,8 @@ impl EspeakNg {
 
     /// Synthesize a plain (icon-free) text run through the normal pipeline.
     fn synth_text(&self, text: &str) -> Result<PcmBuffer> {
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         // A regional locale may have no phoneme table of its own
         // (`en-gb-scotland`, `pt-br`); `select_phoneme_table` honours the
@@ -1231,7 +1240,7 @@ impl EspeakNg {
 
         let codes = translator.translate_to_codes(text)?;
         // Inline embedded commands (`\x01…P/S/A`) adjust the utterance levels.
-        let voice = self.make_voice_params_levels(self.rate, self.pitch, self.volume);
+        let voice = self.make_voice_params(&installed);
         let synth = Synthesizer::new(voice).with_globals(&self.call_globals());
         synth.synthesize_codes(&codes, &phdata)
     }
@@ -1371,7 +1380,8 @@ impl EspeakNg {
             return Ok(rate);
         }
 
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
@@ -1382,8 +1392,7 @@ impl EspeakNg {
         let clauses = translator.translate_plain_clauses(text)?;
         let head = self.pending_rate_event(rate);
         let synth =
-            Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
-                .with_globals(&self.call_globals());
+            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
 
         let mut stopped = false;
         let (tail, raw) = {
@@ -1441,7 +1450,8 @@ impl EspeakNg {
             return Ok(rate);
         }
 
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
@@ -1452,8 +1462,7 @@ impl EspeakNg {
 
         let codes = translator.translate_to_codes(text)?;
         let synth =
-            Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
-                .with_globals(&self.call_globals());
+            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
         synth.synthesize_codes_streaming(&codes, &phdata, &mut callback)?;
         Ok(rate)
     }
@@ -1496,7 +1505,8 @@ impl EspeakNg {
             return self.stream_texts_one_by_one(texts, rate, callback);
         }
 
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
@@ -1511,8 +1521,7 @@ impl EspeakNg {
         }
         let head = self.pending_rate_event(rate);
         let synth =
-            Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
-                .with_globals(&self.call_globals());
+            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
         let mut stopped = false;
         let (tail, raw) = {
             let mut sink = |chunk: &[i16], _final: bool| -> bool {
@@ -1575,7 +1584,8 @@ impl EspeakNg {
         &self,
         text: &str,
     ) -> Result<(PcmBuffer, Vec<crate::synthesize::cgen::RawEvent>)> {
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
@@ -1585,7 +1595,7 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
         let clauses = translator.translate_plain_clauses(text)?;
-        let voice = self.make_voice_params_levels(self.rate, self.pitch, self.volume);
+        let voice = self.make_voice_params(&installed);
         let synth = Synthesizer::new(voice).with_globals(&self.call_globals());
         synth.synthesize_clauses_with_events(
             &clauses,
@@ -1616,7 +1626,19 @@ impl EspeakNg {
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
-    fn make_translator(&self) -> Result<Translator> {
+    fn installed_voices(&self) -> Vec<VoiceEntry> {
+        crate::voices::list_voices(&self.data_dir)
+    }
+
+    fn phoneme_translator(&self) -> Result<Translator> {
+        let installed = match self.voice_file {
+            Some(_) => Vec::new(),
+            None => self.installed_voices(),
+        };
+        self.make_translator(&installed)
+    }
+
+    fn make_translator(&self, installed: &[VoiceEntry]) -> Result<Translator> {
         let mut t = Translator::new(self.voice_spec.effective_lang(), Some(&self.data_dir))?;
         t.set_phoneme_input(self.phoneme_input);
         // Carry the runtime text options through to the audio path so `-g`,
@@ -1624,7 +1646,7 @@ impl EspeakNg {
         t.options.word_gap = self.word_gap;
         t.options.capitals = self.capitals;
         t.options.punct = self.punct.clone();
-        if let Some(bits) = self.base_voice_entry().and_then(|v| v.apostrophe) {
+        if let Some(bits) = self.base_voice_entry(installed).and_then(|v| v.apostrophe) {
             t.options.number_grammar.apostrophe = bits as u8;
         }
         Ok(t)
@@ -1667,27 +1689,20 @@ impl EspeakNg {
 
     /// The voice definition behind the selected language: the file given to
     /// [`set_voice_file`](Self::set_voice_file), else the installed voice.
-    fn base_voice_entry(&self) -> Option<crate::voices::VoiceEntry> {
+    fn base_voice_entry(&self, installed: &[VoiceEntry]) -> Option<VoiceEntry> {
         self.voice_file.clone().or_else(|| {
             let lang = self.voice_spec.effective_lang();
-            let voices = crate::voices::list_voices(&self.data_dir);
             let query = crate::voices::VoiceQuery {
                 language: Some(lang.to_string()),
                 ..Default::default()
             };
-            voices
-                .iter()
-                .find(|v| v.language.eq_ignore_ascii_case(lang))
-                .or_else(|| crate::voices::find_voice(&voices, &query))
+            language_voice(installed, lang)
+                .or_else(|| crate::voices::find_voice(installed, &query))
                 .cloned()
         })
     }
 
-    fn voice_file_texts(
-        &self,
-        spec: &VoiceSpec,
-        entry: Option<&crate::voices::VoiceEntry>,
-    ) -> Vec<String> {
+    fn voice_file_texts(&self, spec: &VoiceSpec, entry: Option<&VoiceEntry>) -> Vec<String> {
         let read = |p: std::path::PathBuf| {
             std::fs::read(p)
                 .ok()
@@ -1711,38 +1726,44 @@ impl EspeakNg {
             .unwrap_or_default()
     }
 
-    fn make_voice_params_levels(&self, rate: u32, pitch: u32, volume: u32) -> VoiceParams {
+    fn make_voice_params(&self, installed: &[VoiceEntry]) -> VoiceParams {
         self.voice_params_for(
             &self.voice_spec,
-            self.base_voice_entry(),
+            self.base_voice_entry(installed),
             self.voice_pitch,
-            rate,
-            pitch,
-            volume,
+            installed,
         )
     }
 
     /// The parameters of the voice an SSML `<voice>` selected by `id` (a voice file name,
     /// optionally with a `+variant`), at this engine's rate, pitch and volume.
-    fn voice_params_for_id(&self, id: &str) -> Option<VoiceParams> {
+    fn voice_params_for_id(
+        &self,
+        id: &str,
+        installed: &[VoiceEntry],
+        catalog: &OnceCell<Vec<VoiceEntry>>,
+    ) -> Option<VoiceParams> {
         let (file, variant) = crate::translate::split_voice_variant(id);
-        let entry = crate::voices::list_catalog(&self.data_dir)
-            .into_iter()
-            .find(|v| v.file == file)?;
+        let entry = catalog
+            .get_or_init(|| crate::voices::list_catalog(&self.data_dir))
+            .iter()
+            .find(|v| v.file == file)?
+            .clone();
         let mut spec = VoiceSpec::by_name(&entry.language);
         spec.variant = variant.map(str::to_string);
-        Some(self.voice_params_for(&spec, Some(entry), None, self.rate, self.pitch, self.volume))
+        Some(self.voice_params_for(&spec, Some(entry), None, installed))
     }
 
     fn voice_params_for(
         &self,
         spec: &VoiceSpec,
-        entry: Option<crate::voices::VoiceEntry>,
+        entry: Option<VoiceEntry>,
         file_pitch: Option<(i32, i32)>,
-        rate: u32,
-        pitch: u32,
-        volume: u32,
+        installed: &[VoiceEntry],
     ) -> VoiceParams {
+        let (rate, pitch, volume) = (self.rate, self.pitch, self.volume);
+        let language = language_voice(installed, spec.effective_lang());
+        let data_pitch = file_pitch.or_else(|| language.and_then(|v| v.pitch));
         let variant = spec
             .variant
             .as_deref()
@@ -1791,9 +1812,7 @@ impl EspeakNg {
         const DEFAULT_PITCH2: f64 = DEFAULT_PITCH1 + (DEFAULT_PITCH_RANGE as f64) / 108.0;
 
         // A voice file may declare its own `pitch <base> <range>`.
-        let (voice_pitch1, voice_pitch2) = match file_pitch
-            .or_else(|| crate::voices::voice_pitch(&self.data_dir, spec.effective_lang()))
-        {
+        let (voice_pitch1, voice_pitch2) = match data_pitch {
             Some((p1, p2)) => (p1 as f64, p2 as f64),
             None => (DEFAULT_PITCH1, DEFAULT_PITCH2),
         };
@@ -1819,33 +1838,31 @@ impl EspeakNg {
         let mut tone_adjust = crate::synthesize::wavegen::set_tone_adjust(
             &crate::synthesize::wavegen::DEFAULT_TONE_POINTS,
         );
-        if let Some(var) = &spec.variant {
-            if let Some(vp) = crate::voices::load_variant(&self.data_dir, var) {
-                pitch_hz = variant_scaled_pitch(pitch_hz, &vp);
-                if let Some((p1, _)) = vp.pitch {
-                    let factor = (p1 as f64 - DEFAULT_PITCH1) / DEFAULT_PITCH1;
-                    formant_factor = ((1.0 + factor / 4.0) * 256.0).round() as i32;
+        if let Some(vp) = &variant {
+            pitch_hz = variant_scaled_pitch(pitch_hz, vp);
+            if let Some((p1, _)) = vp.pitch {
+                let factor = (p1 as f64 - DEFAULT_PITCH1) / DEFAULT_PITCH1;
+                formant_factor = ((1.0 + factor / 4.0) * 256.0).round() as i32;
+            }
+            variant_formant_pct(
+                &mut formant_freq_pct,
+                &mut formant_height_pct,
+                &mut formant_width_pct,
+                vp,
+            );
+            if let Some((delay_ms, amp)) = vp.echo {
+                if delay_ms > 0 && amp > 0 {
+                    echo_delay_samples =
+                        (self.sample_rate() as i64 * delay_ms as i64 / 1000).max(0) as usize;
+                    echo_amp = amp;
                 }
-                variant_formant_pct(
-                    &mut formant_freq_pct,
-                    &mut formant_height_pct,
-                    &mut formant_width_pct,
-                    &vp,
-                );
-                if let Some((delay_ms, amp)) = vp.echo {
-                    if delay_ms > 0 && amp > 0 {
-                        echo_delay_samples =
-                            (self.sample_rate() as i64 * delay_ms as i64 / 1000).max(0) as usize;
-                        echo_amp = amp;
-                    }
-                }
-                flutter = vp.flutter.unwrap_or(0).max(0);
-                for (i, &a) in vp.stress_amp.iter().take(8).enumerate() {
-                    stress_amps[i] = a.max(0);
-                }
-                if let Some(points) = vp.tone {
-                    tone_adjust = crate::synthesize::wavegen::set_tone_adjust(&points);
-                }
+            }
+            flutter = vp.flutter.unwrap_or(0).max(0);
+            for (i, &a) in vp.stress_amp.iter().take(8).enumerate() {
+                stress_amps[i] = a.max(0);
+            }
+            if let Some(points) = vp.tone {
+                tone_adjust = crate::synthesize::wavegen::set_tone_adjust(&points);
             }
         }
 
@@ -1869,14 +1886,10 @@ impl EspeakNg {
             klatt,
             // `intonation <n>` from the language's voice file, when it sets one
             // (upstream #1466: read the language configuration from data).
-            // `intonation <n>` from the language's voice file, when it sets one
-            // (upstream #1466: read the language configuration from data).
-            intonation_group: crate::voices::voice_intonation(
-                &self.data_dir,
-                spec.effective_lang(),
-            )
-            .map(usize::from)
-            .unwrap_or(1),
+            intonation_group: language
+                .and_then(|v| v.intonation)
+                .map(usize::from)
+                .unwrap_or(1),
             tone_adjust,
             formant_freq_pct,
             formant_height_pct,
@@ -1887,18 +1900,19 @@ impl EspeakNg {
             stress_amps,
             phoneme_events: self.phoneme_events,
             lang: spec.effective_lang().to_string(),
-            voice_pitch: spec
-                .variant
-                .as_ref()
-                .and_then(|var| crate::voices::load_variant(&self.data_dir, var))
-                .and_then(|vp| vp.pitch)
-                .or(file_pitch)
-                .or_else(|| crate::voices::voice_pitch(&self.data_dir, spec.effective_lang())),
+            voice_pitch: variant.as_ref().and_then(|vp| vp.pitch).or(data_pitch),
             data_dir: Some(self.data_dir.clone()),
             voice_files: self.voice_file_texts(spec, entry.as_ref()),
             ..VoiceParams::default()
         }
     }
+}
+
+/// The first installed voice whose language is `lang`.
+fn language_voice<'a>(installed: &'a [VoiceEntry], lang: &str) -> Option<&'a VoiceEntry> {
+    installed
+        .iter()
+        .find(|v| v.language.eq_ignore_ascii_case(lang))
 }
 
 /// The language's stress lengths (`base`, from `SelectTranslator`) after the
