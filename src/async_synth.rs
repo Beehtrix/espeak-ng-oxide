@@ -280,23 +280,19 @@ fn stream_chunk(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_data;
     use std::sync::atomic::{AtomicUsize, Ordering};
-
-    fn have_data() -> bool {
-        std::path::Path::new("espeak-ng-data/en_dict").exists()
-    }
 
     #[test]
     fn streams_utterances_in_chunks() {
-        if !have_data() {
-            eprintln!("[SKIP] no en data");
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let chunks = Arc::new(AtomicUsize::new(0));
         let finals = Arc::new(AtomicUsize::new(0));
         let total = Arc::new(AtomicUsize::new(0));
         let (c, f, t) = (Arc::clone(&chunks), Arc::clone(&finals), Arc::clone(&total));
-        let synth = AsyncSynth::new("en", None, move |chunk| {
+        let synth = AsyncSynth::new("en", Some(dir.clone()), move |chunk| {
             c.fetch_add(1, Ordering::SeqCst);
             t.fetch_add(chunk.samples.len(), Ordering::SeqCst);
             if chunk.is_final {
@@ -318,7 +314,7 @@ mod tests {
         );
         // Concatenated chunks equal a direct synth of both.
         let direct: usize = {
-            let e = EspeakNg::new("en").unwrap();
+            let e = EspeakNg::with_data_dir("en", &dir).unwrap();
             e.synth("hello world how are you today").unwrap().0.len()
                 + e.synth("goodbye").unwrap().0.len()
         };
@@ -331,12 +327,12 @@ mod tests {
 
     #[test]
     fn set_phoneme_input_applies_to_later_utterances() {
-        if !have_data() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let total = Arc::new(AtomicUsize::new(0));
         let t = Arc::clone(&total);
-        let synth = AsyncSynth::new("en", None, move |chunk| {
+        let synth = AsyncSynth::new("en", Some(dir.clone()), move |chunk| {
             t.fetch_add(chunk.samples.len(), Ordering::SeqCst);
             false
         })
@@ -346,7 +342,7 @@ mod tests {
         synth.speak("[[h@l'oU]]");
         synth.synchronize();
 
-        let mut direct = EspeakNg::new("en").unwrap();
+        let mut direct = EspeakNg::with_data_dir("en", &dir).unwrap();
         direct.set_phoneme_input(true);
         assert_eq!(
             total.load(Ordering::SeqCst),
@@ -356,12 +352,12 @@ mod tests {
 
     #[test]
     fn callback_stop_drops_remaining() {
-        if !have_data() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let count = Arc::new(AtomicUsize::new(0));
         let c = Arc::clone(&count);
-        let synth = AsyncSynth::new("en", None, move |_chunk| {
+        let synth = AsyncSynth::new("en", Some(dir), move |_chunk| {
             c.fetch_add(1, Ordering::SeqCst);
             true // stop after the very first chunk
         })
@@ -372,21 +368,21 @@ mod tests {
         synth.synchronize();
         // Returning `true` on the first chunk drops the rest of the queue.
         assert!(
-            count.load(Ordering::SeqCst) < 10,
+            (1..10).contains(&count.load(Ordering::SeqCst)),
             "callback stop did not drop the queue"
         );
     }
 
     #[test]
     fn set_parameter_applies_to_later_utterances() {
-        if !have_data() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         // Per-utterance sample totals, accumulated across chunks.
         let per_utt = Arc::new(Mutex::new(Vec::<usize>::new()));
         let running = Arc::new(AtomicUsize::new(0));
         let (p, r) = (Arc::clone(&per_utt), Arc::clone(&running));
-        let synth = AsyncSynth::new("en", None, move |chunk| {
+        let synth = AsyncSynth::new("en", Some(dir), move |chunk| {
             r.fetch_add(chunk.samples.len(), Ordering::SeqCst);
             if chunk.is_final {
                 p.lock().unwrap().push(r.swap(0, Ordering::SeqCst));

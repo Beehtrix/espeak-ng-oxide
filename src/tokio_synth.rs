@@ -115,26 +115,21 @@ pub fn synth_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_data;
 
-    fn have_data() -> bool {
-        std::path::Path::new("espeak-ng-data/en_dict").exists()
-    }
-
-    fn engine() -> Arc<EspeakNg> {
-        Arc::new(EspeakNg::with_data_dir("en", std::path::Path::new("espeak-ng-data")).unwrap())
+    fn engine() -> Option<Arc<EspeakNg>> {
+        test_data::engine("en").map(Arc::new)
     }
 
     #[test]
     fn synth_awaits_a_whole_utterance() {
-        if !have_data() {
-            eprintln!("[SKIP] no en data");
+        let Some(e) = engine() else {
             return;
-        }
+        };
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         rt.block_on(async {
-            let e = engine();
             let (pcm, rate) = synth(Arc::clone(&e), "hello world").await.unwrap();
             assert_eq!(rate, e.sample_rate());
             assert_eq!(
@@ -147,16 +142,15 @@ mod tests {
 
     #[test]
     fn a_task_the_runtime_cannot_run_is_an_error() {
-        if !have_data() {
-            eprintln!("[SKIP] no en data");
+        let Some(e) = engine() else {
             return;
-        }
+        };
         let rt = tokio::runtime::Builder::new_current_thread()
             .build()
             .unwrap();
         let handle = rt.handle().clone();
         drop(rt);
-        let result = handle.block_on(synth(engine(), "hello"));
+        let result = handle.block_on(synth(e, "hello"));
         assert!(
             result.is_err(),
             "got {:?} samples",
@@ -168,15 +162,14 @@ mod tests {
     /// as on a fresh engine.
     #[test]
     fn concurrent_calls_render_alike() {
-        if !have_data() {
+        let Some(e) = engine() else {
             return;
-        }
+        };
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(4)
             .build()
             .unwrap();
         rt.block_on(async {
-            let e = engine();
             let fresh = e.synth("hello there, how are you?").unwrap().0;
             e.globals()
                 .restore(&crate::synthesize::cgen::SynthGlobals::default());
@@ -191,15 +184,14 @@ mod tests {
 
     #[test]
     fn stream_chunks_concatenate_to_the_whole_utterance() {
-        if !have_data() {
+        let Some(e) = engine() else {
             return;
-        }
+        };
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .build()
             .unwrap();
         rt.block_on(async {
-            let e = engine();
             const TEXT: &str = "One. Two. Three. Four.";
             let mut rx = synth_stream(Arc::clone(&e), TEXT, 2);
 
@@ -229,15 +221,14 @@ mod tests {
     /// Dropping the receiver stops the renderer rather than letting it run on.
     #[test]
     fn dropping_the_receiver_stops_synthesis() {
-        if !have_data() {
+        let Some(e) = engine() else {
             return;
-        }
+        };
         let rt = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .build()
             .unwrap();
         rt.block_on(async {
-            let e = engine();
             let mut rx = synth_stream(e, "One. Two. Three. Four. Five. Six.", 1);
             let first = rx.recv().await.expect("at least one chunk");
             assert!(!first.samples.is_empty());

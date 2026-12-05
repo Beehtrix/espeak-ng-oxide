@@ -966,6 +966,7 @@ mod tests {
     use super::*;
     use crate::dictionary::file::Dictionary;
     use crate::dictionary::lookup::{lookup, LookupCtx};
+    use crate::test_data;
 
     #[test]
     fn round_trip_list_entries() {
@@ -994,7 +995,9 @@ mod tests {
 
     #[test]
     fn multi_word_replacement_keeps_up_to_the_c_buffer_size() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
+        let Some(dir) = test_data::dir() else {
+            return;
+        };
         let phdata = PhonemeData::load(&dir).expect("phdata");
         let long = "ab ".repeat(60);
 
@@ -1006,7 +1009,9 @@ mod tests {
 
     #[test]
     fn single_word_replacement_is_cut_like_a_longer_one() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
+        let Some(dir) = test_data::dir() else {
+            return;
+        };
         let phdata = PhonemeData::load(&dir).expect("phdata");
         let long = "a".repeat(200);
 
@@ -1018,7 +1023,9 @@ mod tests {
 
     #[test]
     fn a_replacement_is_cut_at_a_byte_as_c_does() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
+        let Some(dir) = test_data::dir() else {
+            return;
+        };
         let phdata = PhonemeData::load(&dir).expect("phdata");
         let long = "cat ".repeat(38) + "abé";
 
@@ -1031,11 +1038,9 @@ mod tests {
     #[test]
     fn list_dsl_parse_compile_read() {
         // Needs the en phoneme table to resolve mnemonics → codes.
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
-            eprintln!("[SKIP] no local phoneme data");
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
 
@@ -1061,11 +1066,9 @@ world   w'3:ld
 
     #[test]
     fn rules_dsl_parse_and_compile() {
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
-            eprintln!("[SKIP] no local phoneme data");
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
 
@@ -1105,11 +1108,9 @@ world   w'3:ld
 
     #[test]
     fn compile_dictionary_from_source_files() {
-        let data = std::path::PathBuf::from("espeak-ng-data");
-        if !data.join("phontab").exists() {
-            eprintln!("[SKIP] no local phoneme data");
+        let Some(data) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&data).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
 
@@ -1140,11 +1141,9 @@ world   w'3:ld
         use crate::dictionary::stress::StressOpts;
         use crate::translate::{word_to_phonemes, LangOptions};
 
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
-            eprintln!("[SKIP] no local phoneme data");
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
 
@@ -1177,10 +1176,9 @@ world   w'3:ld
 
     #[test]
     fn rules_dsl_parses_context_syntax() {
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
 
@@ -1200,10 +1198,9 @@ world   w'3:ld
         use crate::dictionary::stress::StressOpts;
         use crate::translate::{word_to_phonemes, LangOptions};
 
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         let s_code = phdata.lookup_phoneme("s");
@@ -1243,10 +1240,9 @@ world   w'3:ld
 
     #[test]
     fn list_entry_dollar_flags_are_not_phonemes() {
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         // Flags-only entry (`$u+ $pause`) → no phonemes, so the word falls
@@ -1269,10 +1265,9 @@ world   w'3:ld
     fn list_entry_condition_prefix_gates_lookup() {
         use crate::dictionary::lookup::{lookup, LookupCtx};
 
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
 
@@ -1306,10 +1301,9 @@ world   w'3:ld
         use crate::dictionary::stress::StressOpts;
         use crate::translate::{word_to_phonemes, LangOptions};
 
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         let s_code = phdata.lookup_phoneme("s");
@@ -1341,11 +1335,9 @@ world   w'3:ld
         use crate::dictionary::stress::StressOpts;
         use crate::translate::{word_to_phonemes, LangOptions};
 
-        let data = std::path::PathBuf::from("espeak-ng-data");
-        if !data.join("phontab").exists() {
-            eprintln!("[SKIP] no local phoneme data");
+        let Some(data) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&data).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         let s_code = phdata.lookup_phoneme("s");
@@ -1402,10 +1394,9 @@ world   w'3:ld
         use crate::dictionary::stress::StressOpts;
         use crate::translate::{word_to_phonemes, LangOptions};
 
-        let data = std::path::PathBuf::from("espeak-ng-data");
-        if !data.join("phontab").exists() {
+        let Some(data) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&data).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         let s_code = phdata.lookup_phoneme("s");
@@ -1463,10 +1454,9 @@ world   w'3:ld
         use crate::dictionary::stress::StressOpts;
         use crate::translate::{word_to_phonemes, LangOptions};
 
-        let data = std::path::PathBuf::from("espeak-ng-data");
-        if !data.join("phontab").exists() {
+        let Some(data) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&data).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         let s_code = phdata.lookup_phoneme("s");
@@ -1519,10 +1509,9 @@ world   w'3:ld
         use crate::dictionary::stress::StressOpts;
         use crate::translate::{word_to_phonemes, LangOptions};
 
-        let data = std::path::PathBuf::from("espeak-ng-data");
-        if !data.join("phontab").exists() {
+        let Some(data) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&data).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         let s_code = phdata.lookup_phoneme("s");
@@ -1628,10 +1617,9 @@ world   w'3:ld
     /// clause end).
     #[test]
     fn list_entry_dollar_flags_are_compiled() {
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         let entries = parse_list_dsl("a\teI\t$atend\nto\ttu:\t$u $allcaps\n", &phdata);
@@ -1650,10 +1638,9 @@ world   w'3:ld
     /// phonemes.
     #[test]
     fn unknown_dollar_flags_are_ignored() {
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         // An unknown `$flag` is dropped; `$textmode` is a directive, so it
@@ -1691,10 +1678,9 @@ world   w'3:ld
     /// into "c is pronounced /q/", which mispronounced "cat".
     #[test]
     fn rule_without_phonemes_is_silent() {
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         let groups = parse_rules_dsl(".group c\n        c          k\n        c (q\n", &phdata);
@@ -1713,10 +1699,9 @@ world   w'3:ld
     /// whose group is undefined never matches.
     #[test]
     fn letter_groups_compile_and_are_referenced() {
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
 
@@ -1756,10 +1741,9 @@ world   w'3:ld
     /// bogus group.
     #[test]
     fn malformed_letter_group_is_ignored() {
-        let dir = std::path::PathBuf::from("espeak-ng-data");
-        if !dir.join("phontab").exists() {
+        let Some(dir) = test_data::dir() else {
             return;
-        }
+        };
         let mut phdata = PhonemeData::load(&dir).expect("phdata");
         phdata.select_table_by_name("en").expect("en table");
         for src in [".Lxx a b\n", ".L99\n", ".L\n"] {

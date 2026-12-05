@@ -12,6 +12,7 @@ use crate::api::{
     espeak_Initialize, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName,
     espeak_Synth, espeak_Terminate,
 };
+use crate::repo_data;
 use crate::state::fault;
 use crate::types::{EspeakEvent, AUDIO_OUTPUT_SYNCHRONOUS, CHARS_UTF8, EE_INTERNAL_ERROR, EE_OK};
 
@@ -34,9 +35,9 @@ unsafe extern "C" fn collect(wav: *mut i16, count: c_int, _events: *mut EspeakEv
 
 fn data_parent() -> Option<CString> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    root.join("espeak-ng-data/en_dict")
-        .exists()
-        .then(|| CString::new(root.to_string_lossy().as_bytes()).unwrap())
+    repo_data::load_from(&root.join("espeak-ng-data"), |_| {
+        CString::new(root.to_string_lossy().as_bytes())
+    })
 }
 
 fn initialize(parent: &CString) -> c_int {
@@ -83,7 +84,6 @@ fn same_length(got: &[i16], baseline: &[i16]) -> bool {
 #[test]
 fn a_panic_at_any_fault_point_of_synth_leaves_the_library_usable() {
     let Some(parent) = data_parent() else {
-        eprintln!("[SKIP] no espeak-ng-data");
         return;
     };
     let _turn = TURN
@@ -138,7 +138,6 @@ fn a_panic_at_any_fault_point_of_synth_leaves_the_library_usable() {
 #[test]
 fn a_panic_during_initialize_and_setup_calls_returns_the_error_default() {
     let Some(parent) = data_parent() else {
-        eprintln!("[SKIP] no espeak-ng-data");
         return;
     };
     let _turn = TURN

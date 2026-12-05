@@ -1112,17 +1112,11 @@ fn variant_tone_points<'a>(rest: impl Iterator<Item = &'a str>) -> [i32; 12] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-
-    fn data() -> Option<PathBuf> {
-        let d = PathBuf::from("espeak-ng-data");
-        d.join("lang").exists().then_some(d)
-    }
+    use crate::test_data;
 
     #[test]
     fn lists_known_voices() {
-        let Some(d) = data() else {
-            eprintln!("[SKIP] no local espeak-ng-data");
+        let Some(d) = test_data::dir() else {
             return;
         };
         let vs = list_voices(&d);
@@ -1148,8 +1142,7 @@ mod tests {
 
     #[test]
     fn find_voice_scores_language_name_gender() {
-        let Some(d) = data() else {
-            eprintln!("[SKIP] no local espeak-ng-data");
+        let Some(d) = test_data::dir() else {
             return;
         };
         let voices = list_voices(&d);
@@ -1221,8 +1214,10 @@ mod tests {
 
     #[test]
     fn every_entry_has_language_and_name() {
-        let Some(d) = data() else { return };
-        for v in list_voices(&d) {
+        let Some(d) = test_data::dir() else { return };
+        let voices = list_voices(&d);
+        assert!(!voices.is_empty(), "no voices in {}", d.display());
+        for v in voices {
             assert!(!v.language.is_empty(), "empty language in {}", v.file);
             assert!(!v.name.is_empty(), "empty name in {}", v.file);
         }
@@ -1271,8 +1266,7 @@ roughness 4
 
     #[test]
     fn load_variant_real_files() {
-        let Some(d) = data() else {
-            eprintln!("[SKIP] no local espeak-ng-data");
+        let Some(d) = test_data::dir() else {
             return;
         };
         let f3 = load_variant(&d, "f3").expect("f3 variant");

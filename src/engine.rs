@@ -2197,6 +2197,7 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_data;
 
     #[test]
     fn builder_default_values() {
@@ -2340,21 +2341,17 @@ mod tests {
 
     #[test]
     fn engine_sample_rate() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.exists() {
+        let Some(engine) = test_data::engine("en") else {
             return;
-        }
-        let engine = EspeakNg::new("en").unwrap();
+        };
         assert_eq!(engine.sample_rate(), 22050);
     }
 
     #[test]
     fn engine_set_get_parameter() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.exists() {
+        let Some(mut engine) = test_data::engine("en") else {
             return;
-        }
-        let mut engine = EspeakNg::new("en").unwrap();
+        };
 
         engine.set_parameter(Parameter::Rate, 200);
         assert_eq!(engine.get_parameter(Parameter::Rate), 200);
@@ -2372,11 +2369,9 @@ mod tests {
 
     #[test]
     fn engine_set_parameter_relative() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.exists() {
+        let Some(mut engine) = test_data::engine("en") else {
             return;
-        }
-        let mut engine = EspeakNg::new("en").unwrap();
+        };
         engine.set_parameter(Parameter::Pitch, 50);
         engine.set_parameter_relative(Parameter::Pitch, 10);
         assert_eq!(engine.get_parameter(Parameter::Pitch), 60);
@@ -2384,22 +2379,18 @@ mod tests {
 
     #[test]
     fn engine_text_to_phonemes_en() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.join("en_dict").exists() {
+        let Some(engine) = test_data::engine("en") else {
             return;
-        }
-        let engine = EspeakNg::new("en").unwrap();
+        };
         let ipa = engine.text_to_phonemes("hello").unwrap();
         assert!(ipa.contains('h'), "expected IPA with 'h', got: {ipa}");
     }
 
     #[test]
     fn engine_synth_returns_samples() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.join("en_dict").exists() {
+        let Some(engine) = test_data::engine("en") else {
             return;
-        }
-        let engine = EspeakNg::new("en").unwrap();
+        };
         let (samples, rate) = engine.synth("hello").unwrap();
         assert_eq!(rate, 22050);
         assert!(!samples.is_empty());
@@ -2412,11 +2403,11 @@ mod tests {
 
     #[test]
     fn engine_builder_chain() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.exists() {
+        let Some(data_dir) = test_data::dir() else {
             return;
-        }
+        };
         let engine = EspeakNg::builder()
+            .data_dir(&data_dir)
             .voice("en")
             .rate(200)
             .pitch(60)

@@ -88,6 +88,8 @@ pub mod phoneme;
 pub mod phoneme_text;
 pub mod soundicon;
 pub mod synthesize;
+#[cfg(test)]
+mod test_data;
 #[cfg(feature = "tokio-runtime")]
 pub mod tokio_synth;
 pub mod translate;

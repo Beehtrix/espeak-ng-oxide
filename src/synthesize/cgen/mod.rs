@@ -906,6 +906,7 @@ pub fn render(
 mod tests {
     use super::*;
     use crate::synthesize::Synthesizer;
+    use crate::test_data;
 
     #[test]
     fn a_huge_relative_embedded_value_stops_at_the_limit() {
@@ -931,15 +932,13 @@ mod tests {
         assert_eq!((delay(22_050 * 100), delay(usize::MAX)), (100_000, largest));
     }
 
-    fn hello_world_events() -> Option<(Vec<RawEvent>, Vec<usize>, Vec<usize>)> {
-        let dir = Path::new("espeak-ng-data");
-        if !dir.join("phontab").exists() {
-            return None;
-        }
-        let tr = crate::translate::Translator::new("en", Some(dir)).ok()?;
-        let mut phdata = PhonemeData::load(dir).ok()?;
-        crate::translate::select_phoneme_table(&mut phdata, dir, "en").ok()?;
-        let codes = tr.translate_to_codes("hello world").ok()?;
+    type Marks = (Vec<RawEvent>, Vec<usize>, Vec<usize>);
+
+    fn hello_world_events(dir: &Path) -> crate::Result<Marks> {
+        let tr = crate::translate::Translator::new("en", Some(dir))?;
+        let mut phdata = PhonemeData::load(dir)?;
+        crate::translate::select_phoneme_table(&mut phdata, dir, "en")?;
+        let codes = tr.translate_to_codes("hello world")?;
         let params = VoiceParams {
             lang: "en".into(),
             data_dir: Some(dir.to_path_buf()),
@@ -949,29 +948,28 @@ mod tests {
         for c in phlist::split_clauses(&codes) {
             r.clause(&c, true);
         }
-        let (_, words, sentences) = Synthesizer::new(params)
-            .synthesize_codes_with_marks(&codes, &phdata)
-            .ok()?;
-        Some((r.events, words, sentences))
+        let (_, words, sentences) =
+            Synthesizer::new(params).synthesize_codes_with_marks(&codes, &phdata)?;
+        Ok((r.events, words, sentences))
     }
 
     #[test]
     fn the_source_position_carries_to_the_next_call() {
-        let dir = Path::new("espeak-ng-data");
-        let Ok(phdata) = PhonemeData::load(dir) else {
+        let Some(dir) = test_data::dir() else {
             return;
         };
+        let phdata = PhonemeData::load(&dir).expect("phdata");
         let params = VoiceParams {
             lang: "en".into(),
-            data_dir: Some(dir.to_path_buf()),
+            data_dir: Some(dir.clone()),
             ..VoiceParams::default()
         };
         let globals = SynthGlobals::default();
-        let mut first = Renderer::new(&phdata, dir, &params).with_globals(&globals);
+        let mut first = Renderer::new(&phdata, &dir, &params).with_globals(&globals);
         first.sourceix = 7;
         first.store_globals();
         assert_eq!(
-            Renderer::new(&phdata, dir, &params)
+            Renderer::new(&phdata, &dir, &params)
                 .with_globals(&globals)
                 .sourceix,
             7
@@ -980,7 +978,7 @@ mod tests {
 
     #[test]
     fn hello_world_queues_sentence_then_two_words() {
-        let Some((events, words, sentences)) = hello_world_events() else {
+        let Some((events, words, sentences)) = test_data::load(hello_world_events) else {
             return;
         };
         let kinds: Vec<MarkerKind> = events.iter().map(|e| e.marker.kind).collect();
