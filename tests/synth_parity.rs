@@ -4,8 +4,7 @@
 // RMS level and median F0 of the WAV the CLI writes.  Expected values were
 // measured from the C binary with the same F0 estimator as `f0_median` below.
 
-use std::path::Path;
-
+mod repo_data;
 #[path = "common/wav.rs"]
 mod wav;
 
@@ -152,8 +151,7 @@ const CASES: &[(&[&str], &str, usize, f64, f64)] = &[
 
 #[test]
 fn formant_synthesis_matches_c_length_level_and_pitch() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let mut bad = Vec::new();

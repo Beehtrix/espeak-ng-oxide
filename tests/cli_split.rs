@@ -12,6 +12,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod repo_data;
+
 const C_PART_SAMPLES: [usize; 2] = [1_353_160, 1_047_085];
 
 fn tmp_dir(name: &str) -> PathBuf {
@@ -50,8 +52,7 @@ fn split_parts(extra: &[&str], name: &str) -> Vec<usize> {
 
 macro_rules! skip_without_en {
     () => {
-        if !Path::new("espeak-ng-data/en_dict").exists() {
-            eprintln!("[SKIP] no en data");
+        if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
             return;
         }
     };

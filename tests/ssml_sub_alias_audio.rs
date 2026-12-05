@@ -6,8 +6,9 @@
 // word before it.  Each expected value is the FNV-1a 64 hash of the PCM samples the C binary
 // writes, plus its sample count.
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 #[path = "common/pcm_cases.rs"]
 mod pcm_cases;
@@ -67,8 +68,7 @@ fn phonemes(flag: &str, lang: &str, text: &str) -> String {
 /// C writes no space before a word whose `sourceix` is 0.
 #[test]
 fn alias_at_the_clause_end_starts_no_word_in_the_phoneme_output() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let text = "<speak>a <sub alias=\"foo\">x</sub></speak>";

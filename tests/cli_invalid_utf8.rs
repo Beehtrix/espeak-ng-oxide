@@ -1,8 +1,9 @@
 // Invalid UTF-8 from stdin, -f files and argv is decoded lossily; the valid text is still spoken and the exit status is 0.
 
 use std::io::Write;
-use std::path::Path;
 use std::process::{Command, Stdio};
+
+mod repo_data;
 
 fn run_stdin(args: &[&str], input: &[u8]) -> (Option<i32>, String) {
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -28,8 +29,7 @@ fn run_stdin(args: &[&str], input: &[u8]) -> (Option<i32>, String) {
 
 macro_rules! skip_without_en {
     () => {
-        if !Path::new("espeak-ng-data/en_dict").exists() {
-            eprintln!("[SKIP] no en data");
+        if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
             return;
         }
     };

@@ -37,6 +37,8 @@ jobs:
           # Without `bundled-data`, so the tests can assert that other languages stay absent.
           - name: test (bundled data, selected languages)
             command: cargo test --locked --release -p espeak-ng-oxide --features bundled-data-en,bundled-data-uk,bundled-data-de --test bundled_data_selective
+          - name: test (wav analysis)
+            command: cargo test --locked --release -p espeak-ng-oxide --features wav-analysis --lib --test synthesis_analysis
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true

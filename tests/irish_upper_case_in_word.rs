@@ -6,6 +6,7 @@
 // `espeak-ng -v ga -w out.wav <text>` (sample count and FNV-1a 64 hash of the PCM bytes),
 // C f0fb11a8.
 
+mod repo_data;
 #[path = "common/spoken.rs"]
 mod spoken;
 
@@ -41,8 +42,7 @@ const CASES: [Case; 4] = [
 
 #[test]
 fn irish_capitals_split_words_like_c() {
-    if !std::path::Path::new("espeak-ng-data/ga_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("ga_dict"))).is_none() {
         return;
     }
     let cases = CASES.map(|(input, x, ipa, samples, hash)| {

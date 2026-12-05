@@ -11,6 +11,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod repo_data;
+
 fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_espeak_cli")
 }
@@ -49,8 +51,7 @@ fn speak_ms(args: &[&str]) -> u64 {
 
 macro_rules! skip_without_en {
     () => {
-        if !Path::new("espeak-ng-data/en_dict").exists() {
-            eprintln!("[SKIP] no en data");
+        if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
             return;
         }
     };
@@ -158,8 +159,7 @@ fn split_writes_numbered_parts() {
 /// translation and its `pitch` line reaches the synthesizer.
 #[test]
 fn load_reads_a_voice_definition_from_a_file() {
-    if !Path::new("espeak-ng-data/de_dict").exists() {
-        eprintln!("[SKIP] no de data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("de_dict"))).is_none() {
         return;
     }
     // The CLI keeps 39 characters of the `-v` value, as C's `voicename[40]` does, and a

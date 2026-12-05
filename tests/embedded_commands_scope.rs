@@ -6,8 +6,9 @@
 // amplitude `A` are covered here; the values are in the same units as `-s`,
 // `-p` and `-a`.
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn samples(markup: &[&str]) -> usize {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
@@ -23,7 +24,7 @@ fn samples(markup: &[&str]) -> usize {
 }
 
 fn have_data() -> bool {
-    Path::new("espeak-ng-data/en_dict").exists()
+    repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
 }
 
 #[test]

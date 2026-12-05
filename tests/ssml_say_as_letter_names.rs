@@ -6,6 +6,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", flag, "-m", "-v", "es", text])
@@ -23,8 +25,7 @@ const CASES: [(&str, &str, &str); 4] = [
 
 #[test]
 fn spanish_letter_u_keeps_its_stress_when_spelled() {
-    if !std::path::Path::new("espeak-ng-data/es_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("es_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = CASES

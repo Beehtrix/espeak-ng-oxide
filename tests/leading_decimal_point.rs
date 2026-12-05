@@ -4,6 +4,7 @@
 
 #[path = "common/bundled.rs"]
 mod bundled;
+mod repo_data;
 
 fn mnemonics(lang: &str, text: &str) -> Option<String> {
     bundled::mnemonics(lang, lang, text, " ")

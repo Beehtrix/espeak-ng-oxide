@@ -7,8 +7,10 @@
 // Expected values come from a C espeak-ng built from f0fb11a8: FNV-1a 64 over
 // the whole file, and for `-w stdout` the phoneme text followed by the WAV.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
+
+mod repo_data;
 
 fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_espeak_cli")
@@ -28,7 +30,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 fn have_data() -> bool {
-    Path::new("espeak-ng-data/en_dict").exists()
+    repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
 }
 
 fn run(args: &[&str]) -> Output {

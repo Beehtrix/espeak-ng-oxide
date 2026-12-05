@@ -6,6 +6,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(lang: &str, flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", flag, "-m", "-v", lang, text])
@@ -43,8 +45,7 @@ const DOTTED_IPA_ONLY: [(&str, &str); 3] = [
 
 #[test]
 fn emphasized_words_block_multiword_entries() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let full = CASES

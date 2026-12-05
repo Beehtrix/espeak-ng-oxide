@@ -1,7 +1,8 @@
 // `ESPEAK_DATA_PATH` and `--path` name the directory that contains `espeak-ng-data`, as in C; the data directory itself is accepted too.
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 const HELLO_IPA: &str = "həlˈəʊ wˈɜːld\n";
 
@@ -26,7 +27,7 @@ fn run(env_path: Option<&str>, args: &[&str]) -> (Option<i32>, String, String) {
 }
 
 fn have_data() -> bool {
-    Path::new(parent()).join("espeak-ng-data/en_dict").exists()
+    repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
 }
 
 #[test]

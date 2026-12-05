@@ -3,9 +3,6 @@
 // Oracle comparison tests: compare Rust output against the C espeak-ng library.
 //
 // These tests use the `espeak-ng` binary as the oracle (no c-oracle FFI needed).
-// They document expected behaviour and will start FAILING as soon as the Rust
-// `translate` module is implemented, because they will receive real output
-// instead of NotImplemented errors.
 //
 // Run all oracle tests (binary must be on PATH):
 //   cargo test --test oracle_comparison
@@ -15,7 +12,7 @@
 
 mod common;
 
-use espeak_ng::{text_to_ipa, text_to_pcm, Error};
+use espeak_ng::{text_to_ipa, text_to_pcm};
 
 // ---------------------------------------------------------------------------
 // Helper: get C oracle output for a text+language pair.
@@ -123,14 +120,8 @@ fn best_aligned_snr_db(
 // ---------------------------------------------------------------------------
 // Macro: assert_matches_oracle
 //
-// Three outcomes:
-//   a) espeak-ng binary not found  → skip with a notice (not a failure)
-//   b) Rust returns NotImplemented → print C oracle value as a target
-//   c) Rust returns a string       → must exactly match C oracle
-//
-// This lets us write all comparison tests NOW.  They are skipped in
-// environments without espeak-ng, and automatically start enforcing
-// correctness as each module is implemented.
+// Skips when the C espeak-ng gives no output (not found, or it fails).
+// Otherwise the port must return exactly its string; any port error fails.
 // ---------------------------------------------------------------------------
 
 macro_rules! assert_matches_oracle {
@@ -150,12 +141,6 @@ macro_rules! assert_matches_oracle {
                     rust_ipa, c_result,
                     "lang={:?} text={:?}\n  C:    {:?}\n  Rust: {:?}",
                     $lang, $text, c_result, rust_ipa
-                );
-            }
-            Err(Error::NotImplemented(_)) => {
-                eprintln!(
-                    "[STUB] lang={:?} text={:?} → C oracle: {:?}",
-                    $lang, $text, c_result
                 );
             }
             Err(e) => {

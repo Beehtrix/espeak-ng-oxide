@@ -5,16 +5,26 @@
 // to master and the accompanying engine fixes landed.  Every expectation here
 // was checked against a locally built upstream binary of the same revision.
 //
-// Skips when `espeak-ng-data` is absent.  The tests that read `ESPEAK_DATA_PATH`
-// also skip when it is unset.
+// Skips when `espeak-ng-data` is absent.
 
 mod repo_data;
 
+use std::path::{Path, PathBuf};
+
+use espeak_ng::phoneme::PhonemeData;
 use espeak_ng::translate::ClauseTerminator;
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
     repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
+
+fn data_dir() -> Option<PathBuf> {
+    repo_data::load(|dir| Ok::<_, std::io::Error>(dir.to_path_buf()))
+}
+
+fn phoneme_data() -> Option<PhonemeData> {
+    repo_data::load(|dir: &Path| PhonemeData::load(dir))
 }
 
 macro_rules! skip_unless {
@@ -238,11 +248,10 @@ fn every_advertised_voice_can_speak() {
     // The bundled data used to advertise voices (crh, mn, ps, rup, fo, kaa …)
     // with no dictionary behind them: `--voices` listed them and `-v crh`
     // failed with "dict not found".
-    let Ok(data_dir) = std::env::var("ESPEAK_DATA_PATH") else {
-        eprintln!("[SKIP] ESPEAK_DATA_PATH not set");
+    let Some(data_dir) = data_dir() else {
         return;
     };
-    let voices = espeak_ng::voices::list_voices(std::path::Path::new(&data_dir));
+    let voices = espeak_ng::voices::list_voices(&data_dir);
     assert!(
         voices.len() > 100,
         "expected the full voice list, got {}",
@@ -250,7 +259,7 @@ fn every_advertised_voice_can_speak() {
     );
     let mut broken = Vec::new();
     for v in &voices {
-        match Translator::new(&v.language, None) {
+        match Translator::new(&v.language, Some(&data_dir)) {
             Ok(t) => {
                 if t.text_to_ipa("test").is_err() {
                     broken.push(v.language.clone());
@@ -529,12 +538,9 @@ fn german_r_takes_its_pause_after_a_stop() {
     // other stops.  The instruction was parsed and dropped, then applied only to
     // WAV-rendered phonemes — but /r/ is a liquid, so it goes through the
     // formant path, which now breaks its run and inserts the silence.
-    let Ok(data_dir) = std::env::var("ESPEAK_DATA_PATH") else {
-        eprintln!("[SKIP] ESPEAK_DATA_PATH not set");
+    let Some(mut phdata) = phoneme_data() else {
         return;
     };
-    let mut phdata =
-        espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)).unwrap();
     phdata.select_table_by_name("de").unwrap();
     let r = phdata.lookup_phoneme("r");
     let t = phdata.lookup_phoneme("t");
@@ -583,20 +589,18 @@ fn an_explicit_stress_mark_wins_over_the_placement_rule() {
 fn stress_rule_comes_from_the_voice_file_when_it_is_there() {
     // ~15 languages are configured through `stressRule` in their voice file
     // rather than in C's language table.
-    let Ok(data_dir) = std::env::var("ESPEAK_DATA_PATH") else {
-        eprintln!("[SKIP] ESPEAK_DATA_PATH not set");
+    let Some(dir) = data_dir() else {
         return;
     };
-    let dir = std::path::Path::new(&data_dir);
     assert_eq!(
-        espeak_ng::voices::voice_stress_rule(dir, "eu"),
+        espeak_ng::voices::voice_stress_rule(&dir, "eu"),
         Some(vec![15])
     );
     assert_eq!(
-        espeak_ng::voices::voice_stress_rule(dir, "la"),
+        espeak_ng::voices::voice_stress_rule(&dir, "la"),
         Some(vec![2, 0, 2])
     );
-    assert_eq!(espeak_ng::voices::voice_stress_rule(dir, "en"), None);
+    assert_eq!(espeak_ng::voices::voice_stress_rule(&dir, "en"), None);
 }
 
 #[test]
@@ -616,12 +620,9 @@ fn a_conditional_length_overrides_the_declared_one() {
     // C seeds `pd_param[i_SET_LENGTH]` with `std_length` and lets the program
     // change it; the port ignored the instruction and always used the declared
     // value.  Lengths are in mS/2 units, so 110 → 55 and 125 → 62.
-    let Ok(data_dir) = std::env::var("ESPEAK_DATA_PATH") else {
-        eprintln!("[SKIP] ESPEAK_DATA_PATH not set");
+    let Some(mut phdata) = phoneme_data() else {
         return;
     };
-    let mut phdata =
-        espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)).unwrap();
     phdata.select_table_by_name("de").unwrap();
     let a = phdata.lookup_phoneme("a");
     let r = phdata.lookup_phoneme("r");
@@ -656,12 +657,9 @@ fn phoneme_variant_indicators_are_not_printed() {
     // A `/` in a mnemonic starts a "phoneme variant indicator" that espeak drops
     // when printing (C `WritePhMnemonic`), so Spanish's unstressed `a/` shows as
     // `a` and the dark-l `l/2` as `l`.  The port printed the whole mnemonic.
-    let Ok(data_dir) = std::env::var("ESPEAK_DATA_PATH") else {
-        eprintln!("[SKIP] ESPEAK_DATA_PATH not set");
+    let Some(mut phdata) = phoneme_data() else {
         return;
     };
-    let mut phdata =
-        espeak_ng::phoneme::PhonemeData::load(std::path::Path::new(&data_dir)).unwrap();
     phdata.select_table_by_name("es").unwrap();
     let a_var = phdata.lookup_phoneme("a/");
     if a_var != 0 {

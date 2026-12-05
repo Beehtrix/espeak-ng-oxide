@@ -5,6 +5,7 @@
 // `espeak-ng -v <lang> -w out.wav <text>` (sample count and FNV-1a 64 hash of the PCM bytes),
 // C f0fb11a8.
 
+mod repo_data;
 #[path = "common/spoken.rs"]
 mod spoken;
 
@@ -42,8 +43,7 @@ const CASES: [Case; 3] = [
 
 #[test]
 fn punctuation_within_a_word_stays_in_the_word() {
-    if !std::path::Path::new("espeak-ng-data/ca_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("ca_dict"))).is_none() {
         return;
     }
     let cases = CASES.map(|(lang, input, x, ipa, samples, hash)| {

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 #[path = "common/fnv.rs"]
 mod fnv;
+mod repo_data;
 #[path = "common/wav.rs"]
 mod wav;
 
@@ -71,8 +72,7 @@ fn render(root: &Path, voice: &str) -> Vec<u8> {
 
 #[test]
 fn voice_named_by_path_matches_c_byte_for_byte() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let root = scratch_data();

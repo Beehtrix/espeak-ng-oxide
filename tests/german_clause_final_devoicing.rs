@@ -2,8 +2,9 @@
 // before a final voiceless one devoices (`sagt` -> `zɑːkt`) even without
 // trailing punctuation. Expected strings come from C espeak-ng master (f0fb11a).
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn ipa(text: &str) -> String {
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -15,8 +16,7 @@ fn ipa(text: &str) -> String {
 }
 
 fn check(cases: &[(&str, &str)]) {
-    if !Path::new("espeak-ng-data/de_dict").exists() {
-        eprintln!("[SKIP] no de data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("de_dict"))).is_none() {
         return;
     }
     for (text, want) in cases {

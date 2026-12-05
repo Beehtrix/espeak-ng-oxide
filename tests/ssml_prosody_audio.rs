@@ -4,6 +4,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -33,8 +35,7 @@ fn render(text: &str) -> Vec<u8> {
 /// pause, so the pause keeps the surrounding rate.
 #[test]
 fn prosody_around_the_whole_text_matches_c() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let cases: [(&str, usize, u64); 7] = [

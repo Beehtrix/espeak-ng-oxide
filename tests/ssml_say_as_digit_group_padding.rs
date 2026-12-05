@@ -7,6 +7,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(lang: &str, flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", flag, "-m", "-v", lang, text])
@@ -74,8 +76,7 @@ const CASES: [(&str, &str, &str, &str); 9] = [
 
 #[test]
 fn digit_groups_take_separators_and_zero_padding() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = CASES

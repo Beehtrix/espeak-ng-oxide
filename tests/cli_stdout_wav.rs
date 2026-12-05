@@ -9,6 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+mod repo_data;
+
 fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_espeak_cli")
 }
@@ -77,8 +79,7 @@ fn run(
 
 #[test]
 fn stdout_wav_equals_the_c_bytes() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no en data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let recorded = std::fs::read_to_string(fixture_path()).expect("fixture");

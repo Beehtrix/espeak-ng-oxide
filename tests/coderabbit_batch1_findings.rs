@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+mod repo_data;
+
 use espeak_ng::dictionary::lookup::{lookup, LookupCtx};
 use espeak_ng::dictionary::rules::{
     clear_uncovered_brackets, trace_begin, trace_take, trace_word, translate_rules,
@@ -450,7 +452,7 @@ fn bracket_recording_and_the_trace_resume_when_the_callback_panics() {
 
 #[test]
 fn ipa_separator_equal_to_an_internal_layout_mark_is_written() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_espeak_cli"))

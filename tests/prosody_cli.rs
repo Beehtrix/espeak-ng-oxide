@@ -6,8 +6,9 @@
 // `\x01<n>S` commands into the text and the synthesizer picks them up as it
 // reaches them.  Skips when en data is absent.
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn wav_samples(bytes: &[u8]) -> usize {
     bytes.len().saturating_sub(44) / 2
@@ -15,8 +16,7 @@ fn wav_samples(bytes: &[u8]) -> usize {
 
 #[test]
 fn prosody_rate_changes_wav_length() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no en data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bin = env!("CARGO_BIN_EXE_espeak_cli");

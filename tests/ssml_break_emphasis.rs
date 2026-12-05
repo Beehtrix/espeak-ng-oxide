@@ -4,6 +4,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", "-m", "-v", "en", flag, text])
@@ -15,8 +17,7 @@ fn run(flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str);
 
 fn check(cases: &[Case]) {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = cases
@@ -71,8 +72,7 @@ fn samples(text: &str) -> usize {
 /// reads; sample counts are `(bytes - 44) / 2` of `espeak-ng -m -v en -w`.
 #[test]
 fn emphasized_words_take_stress_six() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let cases = [

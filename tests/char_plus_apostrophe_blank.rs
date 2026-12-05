@@ -6,6 +6,7 @@
 // `espeak-ng -v <voice> -w out.wav <text>` (sample count and FNV-1a 64 hash of the PCM bytes),
 // C f0fb11a8.
 
+mod repo_data;
 #[path = "common/spoken.rs"]
 mod spoken;
 
@@ -81,8 +82,7 @@ const CASES: [Case; 6] = [
 
 #[test]
 fn a_letter_and_its_apostrophe_take_what_follows_the_blank() {
-    if !std::path::Path::new("espeak-ng-data/el_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("el_dict"))).is_none() {
         return;
     }
     let cases = CASES.map(|(voice, markup, input, x, ipa, samples, hash)| {

@@ -217,12 +217,9 @@ Oracle tests use an `assert_matches_oracle!` macro with three outcomes:
 
 | Condition                       | Result                                   |
 |---------------------------------|------------------------------------------|
-| `espeak-ng` not on PATH         | Skip with `[SKIP]` notice                |
-| Rust returns `NotImplemented`   | Print C oracle value as a target, pass   |
-| Rust returns a real string      | Must exactly match C oracle output       |
-
-This means all comparison tests can be written now, run in any environment,
-and automatically start enforcing correctness as each module is implemented.
+| C `espeak-ng` gives no output (not on PATH, or it fails) | Skip with `[SKIP]` notice |
+| Rust returns an error           | Fail                                     |
+| Rust returns a string           | Must exactly match C oracle output       |
 
 ---
 

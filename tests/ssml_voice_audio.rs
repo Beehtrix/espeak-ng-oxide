@@ -4,6 +4,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
@@ -30,8 +32,7 @@ fn render(text: &str) -> Vec<u8> {
 }
 
 fn check(cases: &[(&str, usize, u64)]) {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = cases
@@ -73,7 +74,7 @@ fn voice_selection_matches_c() {
 
 #[test]
 fn voice_switch_lines_match_c() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let text = "hello <voice xml:lang=\"en-us\">world</voice> there <voice xml:lang=\"de\">welt</voice> there";

@@ -5,6 +5,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn icon_wav() -> Vec<u8> {
     let n = 5500usize;
     let mut w = Vec::new();
@@ -47,8 +49,7 @@ fn render(dir: &std::path::Path, text: &str) -> Vec<u8> {
 
 #[test]
 fn audio_tag_plays_the_clip_like_c() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let dir = std::env::temp_dir().join(format!("ssml_audio_icon_{}", std::process::id()));

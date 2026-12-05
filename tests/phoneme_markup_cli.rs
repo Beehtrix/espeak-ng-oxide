@@ -4,8 +4,9 @@
 // `--ipa -m` does — previously the `-x` path fed raw text to translate_to_codes,
 // so tags/entities were spoken literally.  Skips when en data is absent.
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn run(args: &[&str]) -> String {
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -15,8 +16,7 @@ fn run(args: &[&str]) -> String {
 
 #[test]
 fn x_markup_mode_processes_ssml() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no en data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     // Tags stripped; C puts a pause phoneme before an emphasised word (`_!h@l'oU`).

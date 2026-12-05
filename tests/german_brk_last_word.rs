@@ -1,8 +1,9 @@
 // A `$brk` word (bei, nach, nur, ...) gets a pause before it, except as the
 // last word of a clause. Expected strings come from C espeak-ng master (f0fb11a).
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn mnemonics(lang: &str, text: &str) -> String {
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -14,8 +15,7 @@ fn mnemonics(lang: &str, text: &str) -> String {
 }
 
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    if !Path::new(&format!("espeak-ng-data/{lang}_dict")).exists() {
-        eprintln!("[SKIP] no {lang} data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join(format!("{lang}_dict")))).is_none() {
         return;
     }
     for (text, want) in cases {

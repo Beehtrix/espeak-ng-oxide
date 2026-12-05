@@ -7,8 +7,9 @@
 // U+0361, and either option on its own implies `-x`.  Every expectation here
 // was taken from a locally built upstream `espeak-ng` (`ba90c8e`).
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn run(args: &[&str]) -> String {
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -18,8 +19,7 @@ fn run(args: &[&str]) -> String {
 
 macro_rules! skip_without_en {
     () => {
-        if !Path::new("espeak-ng-data/en_dict").exists() {
-            eprintln!("[SKIP] no en data");
+        if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
             return;
         }
     };

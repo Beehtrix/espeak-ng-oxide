@@ -4,6 +4,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn samples(text: &str) -> usize {
     let dir = std::env::temp_dir().join(format!("ssml_clause_audio_{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
@@ -24,8 +26,7 @@ fn samples(text: &str) -> usize {
 }
 
 fn check(cases: &[(&str, usize)]) {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = cases

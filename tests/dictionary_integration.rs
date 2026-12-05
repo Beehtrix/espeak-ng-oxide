@@ -11,6 +11,8 @@ use espeak_ng::dictionary::{
 };
 use std::path::PathBuf;
 
+mod repo_data;
+
 fn data_dir() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data"))
 }
@@ -191,14 +193,11 @@ fn rule_groups_default_group_set() {
 
 #[test]
 fn load_multiple_languages() {
-    let dir = data_dir();
     let langs = ["de", "fr", "es", "it"];
     for lang in langs {
-        let path = dir.join(format!("{}_dict", lang));
-        if !path.exists() {
-            continue;
-        }
-        let dict = Dictionary::load(lang, &dir).unwrap_or_else(|_| panic!("load {}_dict", lang));
+        let Some(dict) = repo_data::load(|dir| Dictionary::load(lang, dir)) else {
+            return;
+        };
         assert_eq!(dict.lang, lang);
         assert!(dict.rules_offset > 0);
     }
@@ -1222,8 +1221,7 @@ fn verify_hashtab_ordering() {
 fn check_en_dict_md5() {
     let dir = data_dir();
     let en_path = dir.join("en_dict");
-    if !en_path.exists() {
-        println!("[SKIP] en_dict not found at {}", en_path.display());
+    if repo_data::load(|_| std::fs::metadata(&en_path)).is_none() {
         return;
     }
 
