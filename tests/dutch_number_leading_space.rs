@@ -3,19 +3,17 @@
 // while the same word typed out does not. Expected output is from C espeak-ng
 // master.
 
-use std::path::Path;
+mod repo_data;
+
 use std::process::Command;
 
 fn ipa_raw(text: &str) -> Option<String> {
-    let data = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
-    if !Path::new(data).join("nl_dict").exists() {
-        return None;
-    }
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(["-q", "--ipa", "-v", "nl", "--", text])
-        .env("ESPEAK_DATA_PATH", data)
-        .output()
-        .ok()?;
+    let out = repo_data::load(|data| {
+        Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+            .args(["-q", "--ipa", "-v", "nl", "--", text])
+            .env("ESPEAK_DATA_PATH", data)
+            .output()
+    })?;
     Some(
         String::from_utf8_lossy(&out.stdout)
             .trim_end_matches('\n')
@@ -33,10 +31,7 @@ fn vowel_initial_number_words_keep_the_leading_space() {
         ("100", "h\u{2c8}\u{254}nd\u{259}rt"),
     ];
     for (text, want) in cases {
-        let Some(got) = ipa_raw(text) else {
-            eprintln!("[SKIP] no nl data");
-            return;
-        };
+        let Some(got) = ipa_raw(text) else { return };
         assert_eq!(got, want, "{text}");
     }
 }

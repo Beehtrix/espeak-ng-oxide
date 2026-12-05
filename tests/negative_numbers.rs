@@ -7,12 +7,13 @@
 // hyphen following a word or number ("COVID-19", "5-10", a date) stays a
 // separator, not a sign.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn leading_minus_before_number_reads_minus() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -37,8 +38,7 @@ fn leading_minus_before_number_reads_minus() {
 
 #[test]
 fn leading_minus_before_currency_is_silent_like_c() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -60,8 +60,7 @@ fn leading_minus_before_currency_is_silent_like_c() {
 
 #[test]
 fn hyphen_after_word_or_number_is_not_a_minus() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -90,8 +89,7 @@ fn hyphen_after_word_or_number_is_not_a_minus() {
 fn leading_minus_is_language_neutral() {
     // The reading comes from each language's own symbol table (not a literal
     // English "minus"), so German "-5" reads its own "minus" word.
-    let Some(t) = Translator::new("de", None).ok() else {
-        eprintln!("[SKIP] no de data");
+    let Some(t) = repo_data::load(|dir| Translator::new("de", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -110,9 +108,8 @@ fn leading_minus_reads_the_sign_across_languages() {
     // A language whose data has neither drops it — C does too, so these lists
     // are the oracle's own split.
     for lang in ["cs", "ro", "sv", "nb", "uk", "pt", "pl"] {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         let ipa = |s: &str| t.text_to_ipa(s).unwrap();
         let (five, minus5) = (ipa("5"), ipa("-5"));
@@ -122,9 +119,8 @@ fn leading_minus_reads_the_sign_across_languages() {
         );
     }
     for lang in ["ru", "da", "tr", "bg"] {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         let ipa = |s: &str| t.text_to_ipa(s).unwrap();
         assert_eq!(
@@ -137,9 +133,8 @@ fn leading_minus_reads_the_sign_across_languages() {
     for lang in [
         "pl", "pt", "ru", "uk", "bg", "cs", "ro", "sv", "da", "nb", "tr",
     ] {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         let ipa = |s: &str| t.text_to_ipa(s).unwrap();
         let (five, plus5) = (ipa("5"), ipa("+5"));

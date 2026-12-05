@@ -3,14 +3,20 @@
 // Regression tests locking in memory-safety guarantees for inputs that crash
 // (segfault) the upstream C engine.  Rust is memory-safe, so the point is to
 // assert these paths return cleanly (Ok or a typed Err) rather than panic.
-// Skips when the relevant language data is absent.
+// Skips only when the repository's data directory is absent.
+
+mod repo_data;
+
+use std::convert::Infallible;
 
 use espeak_ng::Translator;
 
 fn works(lang: &str) -> Option<Translator> {
-    let t = Translator::new(lang, None).ok()?;
-    // Only run if this language's data actually resolves.
-    t.text_to_ipa("a").is_ok().then_some(t)
+    repo_data::load(|dir| {
+        let t = Translator::new(lang, Some(dir))?;
+        t.text_to_ipa("a")?;
+        Ok::<_, espeak_ng::Error>(t)
+    })
 }
 
 #[test]
@@ -18,7 +24,6 @@ fn greek_replace_group_chars_do_not_panic() {
     // Upstream espeak-ng #2467: certain Greek letters (ϖ = U+03D6) inside a
     // `.replace` group segfault the C engine.  The Rust port must not panic.
     let Some(t) = works("el") else {
-        eprintln!("[SKIP] no el data");
         return;
     };
     for input in [
@@ -37,7 +42,6 @@ fn unknown_and_empty_voice_error_cleanly() {
     // Upstream #2469 segfaults on an empty/unknown phoneme table.  Here it must
     // surface as a typed error, never a panic.
     let Some(_) = works("en") else {
-        eprintln!("[SKIP] no en data");
         return;
     };
 
@@ -120,8 +124,7 @@ fn random_text(rng: &mut Lcg) -> String {
     out.into_iter().collect()
 }
 
-fn all_languages() -> Vec<String> {
-    let dir = std::path::Path::new("espeak-ng-data");
+fn all_languages(dir: &std::path::Path) -> Vec<String> {
     let mut names: Vec<String> = espeak_ng::voices::list_voices(dir)
         .into_iter()
         .map(|v| v.language)
@@ -133,16 +136,13 @@ fn all_languages() -> Vec<String> {
 
 #[test]
 fn random_text_never_panics_in_any_language() {
-    let languages = all_languages();
-    if languages.is_empty() {
-        eprintln!("[SKIP] no data");
+    let Some(languages) = repo_data::load(|dir| Ok::<_, Infallible>(all_languages(dir))) else {
         return;
-    }
+    };
+    assert!(!languages.is_empty(), "no voices listed");
     let mut rng = Lcg(0xC0FFEE);
     for lang in &languages {
-        let Ok(mut t) = Translator::new(lang, None) else {
-            continue;
-        };
+        let Some(mut t) = works(lang) else { return };
         for round in 0..3 {
             let text = random_text(&mut rng);
             t.options.punct = match round % 3 {
@@ -185,8 +185,12 @@ fn synthesis_survives_random_text() {
     let Some(_) = works("en") else { return };
     let mut rng = Lcg(0x5EED5);
     for lang in ["en", "de", "ru", "cmn", "ja", "ar", "hi"] {
-        let Ok(mut engine) = espeak_ng::engine::EspeakNg::new(lang) else {
-            continue;
+        let Some(mut engine) = repo_data::load(|dir| {
+            let engine = espeak_ng::engine::EspeakNg::with_data_dir(lang, dir)?;
+            engine.synth("a")?;
+            Ok::<_, espeak_ng::Error>(engine)
+        }) else {
+            return;
         };
         for markup in [false, true] {
             engine.set_markup(markup);

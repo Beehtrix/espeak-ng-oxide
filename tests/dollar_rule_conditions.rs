@@ -9,22 +9,19 @@
 //
 // Values from a locally built upstream `espeak-ng` (`ba90c8e`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    let t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 macro_rules! skip_unless {
     ($lang:expr) => {
         match tr($lang) {
             Some(t) => t,
-            None => {
-                eprintln!("[SKIP] no {} data", $lang);
-                return;
-            }
+            None => return,
         }
     };
 }

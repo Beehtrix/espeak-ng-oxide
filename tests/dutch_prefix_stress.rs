@@ -2,12 +2,13 @@
 // entry (`invasie $2`), and the stem is stressed before the prefix is put back.
 // Expected strings are from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn prefixed_words_follow_their_list_stress() {
-    let Some(t) = Translator::new("nl", None).ok() else {
-        eprintln!("[SKIP] no nl data");
+    let Some(t) = repo_data::load(|dir| Translator::new("nl", Some(dir))) else {
         return;
     };
     let cases = [
@@ -41,7 +42,7 @@ fn prefixed_words_follow_their_list_stress() {
         ("ingewikkelder", "ˈɪnɣəʋˌɪkɛldər"),
     ];
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(got, want, "{word}");
     }
 }

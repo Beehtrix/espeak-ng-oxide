@@ -2,12 +2,13 @@
 // (`gestage $alt $2` selects the `age (_$w_alt` rule).  Expected strings are
 // from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn stem_rules_see_the_flags_of_the_whole_word() {
-    let Some(t) = Translator::new("nl", None).ok() else {
-        eprintln!("[SKIP] no nl data");
+    let Some(t) = repo_data::load(|dir| Translator::new("nl", Some(dir))) else {
         return;
     };
     let cases = [
@@ -21,7 +22,7 @@ fn stem_rules_see_the_flags_of_the_whole_word() {
         ("inkader", "ˈɪnkˌaːdər"),
     ];
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(got, want, "{word}");
     }
 }

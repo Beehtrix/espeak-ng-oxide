@@ -4,12 +4,13 @@
 // upstream master; before a lower-case word it does not.  A clause boundary
 // shows up as a newline in the IPA.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn title_abbreviation_period_before_a_capital_is_a_clause_break() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -23,8 +24,7 @@ fn title_abbreviation_period_before_a_capital_is_a_clause_break() {
 
 #[test]
 fn real_sentence_period_still_breaks() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

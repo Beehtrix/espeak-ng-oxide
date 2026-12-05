@@ -7,10 +7,12 @@
 // The explicit mark must also suppress the default penultimate-stress rule, so
 // exactly one primary stress lands on the capitalised syllable.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn jbo() -> Option<Translator> {
-    Translator::new("jbo", None).ok()
+    repo_data::load(|dir| Translator::new("jbo", Some(dir)))
 }
 
 fn primary_marks(s: &str) -> usize {
@@ -20,7 +22,6 @@ fn primary_marks(s: &str) -> usize {
 #[test]
 fn capital_marks_stress_and_keeps_word_whole() {
     let Some(t) = jbo() else {
-        eprintln!("[SKIP] no jbo data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -48,7 +49,6 @@ fn capital_marks_stress_and_keeps_word_whole() {
 #[test]
 fn capital_moves_stress_off_the_default_position() {
     let Some(t) = jbo() else {
-        eprintln!("[SKIP] no jbo data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

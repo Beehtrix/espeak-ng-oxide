@@ -6,11 +6,12 @@
 // digits of a four-digit code into one word, so no space separates them.
 // Expected strings are espeak-ng master (f0fb11a8) output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    let Some(t) = Translator::new(lang, None).ok() else {
-        eprintln!("[SKIP] no {lang} data");
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
         return;
     };
     for (text, want) in cases {

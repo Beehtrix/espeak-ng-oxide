@@ -9,18 +9,17 @@
 // vowels didn't voice when the following vowel was accented.  Expected values
 // come from a locally built upstream binary.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn x(lang: &str, text: &str) -> Option<String> {
-    Translator::new(lang, None)
-        .ok()
-        .map(|t| t.text_to_ipa(text).unwrap())
+    repo_data::load(|dir| Translator::new(lang, Some(dir))).map(|t| t.text_to_ipa(text).unwrap())
 }
 
 #[test]
 fn spanish_accented_vowel_does_not_truncate_the_word() {
     let Some(got) = x("es", "día") else {
-        eprintln!("[SKIP] no es data");
         return;
     };
     assert_eq!(
@@ -39,7 +38,6 @@ fn spanish_accented_vowel_does_not_truncate_the_word() {
 #[test]
 fn french_s_voices_between_vowels_with_an_accent() {
     let Some(got) = x("fr", "divisé") else {
-        eprintln!("[SKIP] no fr data");
         return;
     };
     assert!(

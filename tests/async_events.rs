@@ -6,15 +6,13 @@
 // unaffected.  No test depends on timing: the worker is held at a rendezvous
 // where a race would otherwise decide the outcome.
 
+mod repo_data;
+
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use espeak_ng::async_synth::AsyncSynth;
 use espeak_ng::{EspeakNg, EventKind, SynthEvent};
-
-fn have_data() -> bool {
-    std::path::Path::new("espeak-ng-data/en_dict").exists()
-}
 
 /// Kind, text position and length: the event fields that do not depend on carried audio state.
 type Shape = (EventKind, u32, u32);
@@ -29,7 +27,7 @@ fn shapes(events: &[SynthEvent]) -> Vec<Shape> {
 /// The events of `text` from the synchronous engine, without the sample-rate event that only
 /// the first call after a voice change carries.
 fn sync_shapes(text: &str) -> Vec<Shape> {
-    let engine = EspeakNg::new("en").expect("engine");
+    let engine = repo_data::load(|dir| EspeakNg::with_data_dir("en", dir)).expect("engine");
     without_rate(shapes(&engine.synth_with_events(text).expect("synth").2))
 }
 
@@ -52,10 +50,6 @@ struct Log {
 
 #[test]
 fn queued_utterances_each_report_their_events_once_in_order() {
-    if !have_data() {
-        eprintln!("[SKIP] no en data");
-        return;
-    }
     let texts = [
         "Hello world.",
         "How are you? Fine, thanks.",
@@ -66,30 +60,35 @@ fn queued_utterances_each_report_their_events_once_in_order() {
         ..Log::default()
     }));
     let sink = Arc::clone(&log);
-    let synth = AsyncSynth::new("en", None, move |chunk| {
-        let mut log = sink.lock().unwrap();
-        if log.finals.iter().any(|(t, _)| t == chunk.text)
-            && !chunk.is_final
-            && !chunk.samples.is_empty()
-        {
-            log.audio_after_final += 1;
-        }
-        if chunk.is_final {
-            let times: Vec<u32> = chunk
-                .events
-                .iter()
-                .filter(|e| !matches!(e.kind, EventKind::MsgTerminated | EventKind::SampleRate(_)))
-                .map(|e| e.audio_position_ms)
-                .collect();
-            log.monotonic &= times.windows(2).all(|w| w[0] <= w[1]);
-            log.finals
-                .push((chunk.text.to_string(), shapes(chunk.events)));
-        } else if !chunk.events.is_empty() {
-            log.early_events += 1;
-        }
-        false
-    })
-    .expect("engine");
+    let Some(synth) = repo_data::load(|dir| {
+        AsyncSynth::new("en", Some(dir.to_path_buf()), move |chunk| {
+            let mut log = sink.lock().unwrap();
+            if log.finals.iter().any(|(t, _)| t == chunk.text)
+                && !chunk.is_final
+                && !chunk.samples.is_empty()
+            {
+                log.audio_after_final += 1;
+            }
+            if chunk.is_final {
+                let times: Vec<u32> = chunk
+                    .events
+                    .iter()
+                    .filter(|e| {
+                        !matches!(e.kind, EventKind::MsgTerminated | EventKind::SampleRate(_))
+                    })
+                    .map(|e| e.audio_position_ms)
+                    .collect();
+                log.monotonic &= times.windows(2).all(|w| w[0] <= w[1]);
+                log.finals
+                    .push((chunk.text.to_string(), shapes(chunk.events)));
+            } else if !chunk.events.is_empty() {
+                log.early_events += 1;
+            }
+            false
+        })
+    }) else {
+        return;
+    };
 
     texts.iter().for_each(|t| synth.speak(*t));
     synth.synchronize();
@@ -129,10 +128,6 @@ struct Gate {
 
 #[test]
 fn a_cancelled_utterance_reports_no_events_and_the_next_is_whole() {
-    if !have_data() {
-        eprintln!("[SKIP] no en data");
-        return;
-    }
     let long =
         "The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs.";
     let next = "Hello world.";
@@ -145,20 +140,25 @@ fn a_cancelled_utterance_reports_no_events_and_the_next_is_whole() {
     let finals: Arc<Mutex<Finals>> = Arc::default();
     let sink = Arc::clone(&finals);
     let mut gated = false;
-    let synth = AsyncSynth::new("en", None, move |chunk| {
-        if chunk.text == long && !gated {
-            gated = true;
-            reached_tx.send(()).unwrap();
-            release_rx.recv().unwrap();
-        }
-        if chunk.is_final {
-            sink.lock()
-                .unwrap()
-                .push((chunk.text.to_string(), shapes(chunk.events)));
-        }
-        false
-    })
-    .expect("engine");
+    let Some(synth) = repo_data::load(|dir| {
+        // The worker drops synthesis errors, which would leave `reached` waiting forever.
+        EspeakNg::with_data_dir("en", dir)?.synth("a")?;
+        AsyncSynth::new("en", Some(dir.to_path_buf()), move |chunk| {
+            if chunk.text == long && !gated {
+                gated = true;
+                reached_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            }
+            if chunk.is_final {
+                sink.lock()
+                    .unwrap()
+                    .push((chunk.text.to_string(), shapes(chunk.events)));
+            }
+            false
+        })
+    }) else {
+        return;
+    };
 
     synth.speak(long);
     gate.reached.recv().unwrap();

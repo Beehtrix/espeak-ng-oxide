@@ -3,11 +3,13 @@
 // fraction characters come from the dictionary. Expected strings are
 // espeak-ng master (f0fb11a8) output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(text: &str) -> Option<String> {
-    let t = Translator::new_default("en").ok()?;
-    t.text_to_ipa(text).ok()
+    let t = repo_data::load(|dir| Translator::new("en", Some(dir)))?;
+    Some(t.text_to_ipa(text).unwrap())
 }
 
 #[test]

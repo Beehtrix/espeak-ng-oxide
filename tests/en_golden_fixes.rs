@@ -1,14 +1,15 @@
 // Values from upstream espeak-ng master (f0fb11a8), `espeak-ng -q --ipa -v en`.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(cases: &[(&str, &str)]) {
-    let Ok(t) = Translator::new("en", Some(std::path::Path::new("espeak-ng-data"))) else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(&got, want, "word {word:?}");
     }
 }

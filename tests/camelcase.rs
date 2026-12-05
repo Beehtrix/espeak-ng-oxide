@@ -8,16 +8,17 @@
 // whole.  Irish (`ga`) is the sole language whose `UpperCaseInWord` suppresses
 // the split (lenition prefixes legitimately mix case).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
-fn en() -> Option<Translator> {
-    Translator::new("en", None).ok()
+fn load(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]
 fn lowercase_to_uppercase_splits_into_words() {
-    let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = load("en") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -33,8 +34,7 @@ fn lowercase_to_uppercase_splits_into_words() {
 
 #[test]
 fn uppercase_runs_and_plain_words_stay_whole() {
-    let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = load("en") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -60,8 +60,7 @@ fn uppercase_runs_and_plain_words_stay_whole() {
 
 #[test]
 fn uppercase_to_lowercase_run_splits_at_last_capital() {
-    let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = load("en") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -79,24 +78,20 @@ fn uppercase_to_lowercase_run_splits_at_last_capital() {
 fn dutch_keeps_initial_ij_digraph_whole() {
     // The upper→lower split would break "IJssel" into "I Jssel", but Dutch's
     // "IJ" is a digraph — espeak exempts a word-initial IJ for `nl` only.
-    let ipa_en = en().map(|t| t.text_to_ipa("IJssel").unwrap());
-    if let Some(en) = &ipa_en {
-        assert!(en.contains(' '), "en should split IJssel: {en:?}");
-    }
-    if let Ok(t) = Translator::new("nl", None) {
-        let nl = t.text_to_ipa("IJssel").unwrap();
-        assert!(!nl.contains(' '), "nl keeps IJssel whole: {nl:?}");
-    } else {
-        eprintln!("[SKIP] no nl data");
-    }
+    let (Some(en), Some(nl)) = (load("en"), load("nl")) else {
+        return;
+    };
+    let en = en.text_to_ipa("IJssel").unwrap();
+    assert!(en.contains(' '), "en should split IJssel: {en:?}");
+    let nl = nl.text_to_ipa("IJssel").unwrap();
+    assert!(!nl.contains(' '), "nl keeps IJssel whole: {nl:?}");
 }
 
 #[test]
 fn irish_keeps_lenition_prefixes_whole() {
     // `ga`'s UpperCaseInWord suppresses the split; a lenition-style prefix such
     // as "nGael" must stay a single word.
-    let Some(t) = Translator::new("ga", None).ok() else {
-        eprintln!("[SKIP] no ga data");
+    let Some(t) = load("ga") else {
         return;
     };
     let got = t.text_to_ipa("nGael").unwrap();

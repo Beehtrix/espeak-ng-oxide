@@ -7,14 +7,16 @@
 //   3. the tokenizer keeping the virama (a non-alphabetic combining mark) inside
 //      the word, so conjuncts (`स्त`) aren't split into two words;
 //   4. word-final schwa deletion (`भारत` "bharatə" → "bharat").
-// Previously all Devanagari words produced empty output.  Skips without data.
+// Previously all Devanagari words produced empty output.  Skips only without the
+// data directory.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 #[test]
 fn hindi_words_read_with_conjuncts_and_schwa_deletion() {
-    let Some(t) = Translator::new("hi", None).ok() else {
-        eprintln!("[SKIP] no hi data");
+    let Some(t) = repo_data::load(|dir| Translator::new("hi", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -53,8 +55,7 @@ fn hindi_words_read_with_conjuncts_and_schwa_deletion() {
 #[test]
 fn marathi_and_nepali_use_the_same_devanagari_path() {
     for lang in ["mr", "ne"] {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
             continue;
         };
         let out = t.text_to_ipa("धन्यवाद").unwrap();
@@ -80,8 +81,7 @@ fn other_indic_scripts_read_words() {
         ("or", "ନମସ୍କାର", "sk"),  // Oriya
     ];
     for (lang, word, want) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
             continue;
         };
         let got = t.text_to_ipa(word).unwrap();

@@ -6,12 +6,13 @@
 // never found its rules and every word produced empty output.  Adding the
 // Bengali offset + ISCII letter-groups restores it.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn bishnupriya_words_read() {
-    let Some(t) = Translator::new("bpy", None).ok() else {
-        eprintln!("[SKIP] no bpy data");
+    let Some(t) = repo_data::load(|dir| Translator::new("bpy", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

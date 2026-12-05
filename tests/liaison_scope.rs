@@ -5,12 +5,17 @@
 // so Hungarian "öt" (ö + the "t2" phoneme) lost its final consonant word-finally
 // — `5` → "ö" instead of "öt".  The suppression is now French-only.
 
+mod repo_data;
+
 use espeak_ng::Translator;
+
+fn load(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
 
 #[test]
 fn hungarian_numbers_keep_final_consonant() {
-    let Some(t) = Translator::new("hu", None).ok() else {
-        eprintln!("[SKIP] no hu data");
+    let Some(t) = load("hu") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -36,8 +41,7 @@ fn hungarian_numbers_keep_final_consonant() {
 
 #[test]
 fn french_liaison_still_works() {
-    let Some(t) = Translator::new("fr", None).ok() else {
-        eprintln!("[SKIP] no fr data");
+    let Some(t) = load("fr") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

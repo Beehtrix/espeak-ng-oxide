@@ -12,6 +12,8 @@
 // differ.  A case outside the list must match exactly; a listed case that now
 // matches must be removed, so the list only shrinks.
 
+mod repo_data;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -94,15 +96,8 @@ fn known_diff() -> BTreeMap<String, String> {
 }
 
 fn engine(case: &Case) -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let mut e = EspeakNg::builder()
-        .voice(&case.voice)
-        .data_dir(dir)
-        .build()
-        .ok()?;
+    let mut e =
+        repo_data::load(|dir| EspeakNg::builder().voice(&case.voice).data_dir(dir).build())?;
     e.set_markup(case.flags & SSML_FLAG != 0);
     e.set_phoneme_events(
         case.options & PHONEME_EVENTS != 0,
@@ -133,7 +128,7 @@ fn line(kind: &EventKind) -> (u8, String) {
 /// The Rust transcript in the C line format.
 fn transcript(case: &Case) -> Option<String> {
     let e = engine(case)?;
-    let (pcm, _rate, events) = e.synth_with_events(&case.text).ok()?;
+    let (pcm, _rate, events) = e.synth_with_events(&case.text).expect("synth");
     let mut out = String::new();
     // The probe runs C in synchronous mode, which never delivers MSG_TERMINATED.
     for ev in events

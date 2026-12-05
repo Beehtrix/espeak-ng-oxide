@@ -6,12 +6,17 @@
 // (up to 10^18 for languages that have the words); a language that stops
 // earlier folds the excess into its highest scale rather than dropping it.
 
+mod repo_data;
+
 use espeak_ng::Translator;
+
+fn load(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
 
 #[test]
 fn english_reads_trillion_quadrillion_quintillion() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = load("en") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -42,8 +47,7 @@ fn english_reads_trillion_quadrillion_quintillion() {
 
 #[test]
 fn billion_and_below_are_unchanged() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = load("en") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -60,8 +64,7 @@ fn german_long_scale_billion_is_ten_to_the_twelfth() {
     // German uses the long scale: 10^12 = "Billion" (not the short-scale
     // trillion).
     // 10^18 has 19 digits, above de max_digits, so C reads it as digits.
-    let Some(t) = Translator::new("de", None).ok() else {
-        eprintln!("[SKIP] no de data");
+    let Some(t) = load("de") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -81,8 +84,7 @@ fn german_long_scale_billion_is_ten_to_the_twelfth() {
 fn language_without_the_scale_word_still_conveys_magnitude() {
     // French defines no single word past "milliard" (10^9), so 10^12 folds into
     // it ("dix cent milliards") rather than collapsing to a bare "un".
-    let Some(t) = Translator::new("fr", None).ok() else {
-        eprintln!("[SKIP] no fr data");
+    let Some(t) = load("fr") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

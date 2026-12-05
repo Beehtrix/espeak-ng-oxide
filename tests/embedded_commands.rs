@@ -4,6 +4,8 @@
 // used to garble the spoken text (`\x01+10P hello` → "ten pee hello"); now they
 // are parsed and stripped, and the pitch/speed/volume levels are applied.
 
+mod repo_data;
+
 use espeak_ng::{translate::parse_embedded_commands, EspeakNg, Translator};
 
 #[test]
@@ -31,8 +33,7 @@ fn commands_are_parsed_and_stripped() {
 
 #[test]
 fn commands_no_longer_garble_the_text() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP]");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     // The command must be consumed, not read as "ten pee".
@@ -47,8 +48,7 @@ fn commands_no_longer_garble_the_text() {
 
 #[test]
 fn speed_command_changes_duration() {
-    let Ok(e) = EspeakNg::new("en") else {
-        eprintln!("[SKIP]");
+    let Some(e) = repo_data::load(|dir| EspeakNg::with_data_dir("en", dir)) else {
         return;
     };
     let rate = e.sample_rate().max(1) as f32;

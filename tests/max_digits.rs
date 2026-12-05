@@ -1,9 +1,11 @@
 // C langopts.max_digits (default 14): a run of 5 to 32 digits above the limit, or starting with 0, is spelled in groups set by break_numbers; longer runs are one word. Limits: en/lv/ltg 33, ru/uk/ka 32, ne 22, ko 20. Expected strings come from C espeak-ng master (f0fb11a).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    let t = Translator::new(lang, None).ok()?;
+    let t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
     Some(t.text_to_ipa(text).unwrap())
 }
 
@@ -11,10 +13,7 @@ macro_rules! need {
     ($lang:expr, $text:expr) => {
         match ipa($lang, $text) {
             Some(s) => s,
-            None => {
-                eprintln!("[SKIP] no {} data", $lang);
-                return;
-            }
+            None => return,
         }
     };
 }

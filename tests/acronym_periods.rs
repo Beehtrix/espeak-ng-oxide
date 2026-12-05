@@ -6,16 +6,12 @@
 // came out as three separate clauses ("juː⏎ɛs⏎eɪ").  Clause breaks surface as
 // '\n' in `text_to_ipa`, so the tests assert on their presence/absence.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn en() -> Option<Translator> {
-    match Translator::new_default("en") {
-        Ok(t) => Some(t),
-        Err(_) => {
-            eprintln!("[SKIP] no en dict");
-            None
-        }
-    }
+    repo_data::load(|dir| Translator::new("en", Some(dir)))
 }
 
 #[test]
@@ -78,8 +74,7 @@ fn period_between_digits_in_comma_decimal_locale() {
     // German writes decimals with a comma, so a period between digits is not a
     // decimal separator — espeak reads it as the "." symbol ("punkt"): "3.14" →
     // "drei punkt vierzehn" (14 as a whole number, not digit-by-digit).
-    let Ok(t) = Translator::new_default("de") else {
-        eprintln!("[SKIP] no de dict");
+    let Some(t) = repo_data::load(|dir| Translator::new("de", Some(dir))) else {
         return;
     };
     let ipa = t.text_to_ipa("3.14").unwrap();

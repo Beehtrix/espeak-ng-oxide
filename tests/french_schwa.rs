@@ -5,12 +5,13 @@
 // literally ("le" → "lˈə-"), but "-" is a variant marker on a vowel mnemonic,
 // not an IPA symbol — it must be dropped so "le" reads "lˈə".
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn french_clitics_have_no_trailing_dash() {
-    let Some(t) = Translator::new("fr", None).ok() else {
-        eprintln!("[SKIP] no fr data");
+    let Some(t) = repo_data::load(|dir| Translator::new("fr", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -45,8 +46,7 @@ fn french_clitics_have_no_trailing_dash() {
 fn english_output_unchanged() {
     // The dash-skip is scoped to vowels, so English (whose syllabic consonants
     // use explicit overrides) is untouched.
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

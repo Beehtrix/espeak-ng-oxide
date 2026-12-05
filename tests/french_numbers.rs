@@ -4,16 +4,18 @@
 //   * French vigesimal 70s/90s (soixante-dix / quatre-vingt-dix).
 //   * German/Russian omitting the "one" before hundred/thousand
 //     (hundert/tausend, сто/тысяча — not "eins hundert"/"один сто").
-// Skips when the relevant voice data is absent.
+// Skips only when the repository's data directory is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 fn fr() -> Option<Translator> {
-    Translator::new("fr", None).ok()
+    tr("fr")
 }
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]
@@ -171,7 +173,6 @@ fn round_thousands_use_thousand_not_hundreds() {
 #[test]
 fn french_letter_suffix_ordinals() {
     let Some(t) = fr() else {
-        eprintln!("[SKIP] no fr data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -192,7 +193,6 @@ fn french_letter_suffix_ordinals() {
 #[test]
 fn italian_irregular_ordinals() {
     let Some(t) = tr("it") else {
-        eprintln!("[SKIP] no it data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -285,7 +285,6 @@ fn comma_decimal_reads_fraction_digit_by_digit() {
     ];
     for (lang, sep) in cases {
         let Some(t) = tr(lang) else {
-            eprintln!("[SKIP] no {lang} data");
             continue;
         };
         let ipa = t.text_to_ipa("3,14").unwrap();
@@ -375,7 +374,6 @@ fn space_grouped_thousands_compose() {
 #[test]
 fn french_vigesimal_70s_and_90s() {
     let Some(t) = fr() else {
-        eprintln!("[SKIP] no fr data");
         return;
     };
     let ipa = |n: &str| t.text_to_ipa(n).unwrap();

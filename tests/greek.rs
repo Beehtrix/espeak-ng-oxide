@@ -3,18 +3,20 @@
 // The Greek (el) voice was non-functional for Greek *words* — multi-letter
 // Greek input produced nothing — because the Greek letter-bits offset
 // (OFFSET_GREEK = 0x380) was missing, so the letter-to-sound rules couldn't
-// classify Greek letters for their context conditions.  Skips without el data.
+// classify Greek letters for their context conditions.  Skips only when the
+// repository's data directory is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 fn el() -> Option<Translator> {
-    Translator::new("el", None).ok()
+    repo_data::load(|dir| Translator::new("el", Some(dir)))
 }
 
 #[test]
 fn greek_words_are_pronounced() {
     let Some(t) = el() else {
-        eprintln!("[SKIP] no el data");
         return;
     };
     // Common Greek words now read (previously all produced empty output).
@@ -48,7 +50,6 @@ fn greek_words_are_pronounced() {
 #[test]
 fn velars_palatalise_before_front_vowels() {
     let Some(t) = el() else {
-        eprintln!("[SKIP] no el data");
         return;
     };
     assert_eq!(t.text_to_ipa("κόκκινη").unwrap(), "kˈocinˌi");
@@ -68,8 +69,7 @@ fn cyrillic_languages_beyond_russian_read_words() {
         ("ky", "салам"),
         ("ba", "һаумы"),
     ] {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
             continue;
         };
         assert!(
@@ -78,7 +78,7 @@ fn cyrillic_languages_beyond_russian_read_words() {
         );
     }
     // Serbian is Latin-primary in espeak — its Latin reading must still work.
-    if let Ok(t) = Translator::new("sr", None) {
+    if let Some(t) = repo_data::load(|dir| Translator::new("sr", Some(dir))) {
         assert!(
             t.text_to_ipa("zdravo").unwrap().contains("zdrˈavo"),
             "sr Latin still reads"
@@ -97,8 +97,7 @@ fn armenian_and_georgian_read_words() {
         ("ka", "საქართველო", "sˈakʰartʰvˌelo"),
     ];
     for (lang, word, want) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
             continue;
         };
         let got = t.text_to_ipa(word).unwrap();

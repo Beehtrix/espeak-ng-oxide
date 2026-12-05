@@ -6,12 +6,13 @@
 // ("zwanzig erste" for 21.); they now read as one word, consistent with the
 // round-ten ordinals (20. → "zwanzigste").
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn compound_ordinals_are_one_word() {
-    let Some(t) = Translator::new("de", None).ok() else {
-        eprintln!("[SKIP] no de data");
+    let Some(t) = repo_data::load(|dir| Translator::new("de", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -60,8 +61,7 @@ fn compound_ordinals_are_one_word() {
 fn dutch_compound_ordinals_are_one_word() {
     // Dutch forms compound ordinals the same way ("eenentwintigste"), not
     // "twintig eerste".
-    let Some(t) = Translator::new("nl", None).ok() else {
-        eprintln!("[SKIP] no nl data");
+    let Some(t) = repo_data::load(|dir| Translator::new("nl", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -96,8 +96,7 @@ fn dutch_compound_ordinals_are_one_word() {
 fn german_one_apocopates_in_compounds() {
     // "einundzwanzig", not "einsundzwanzig": the unit 1 before "und" is "ein"
     // (no final "s"), while standalone 1 and final-position 1 keep "eins".
-    let Some(t) = Translator::new("de", None).ok() else {
-        eprintln!("[SKIP] no de data");
+    let Some(t) = repo_data::load(|dir| Translator::new("de", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -126,8 +125,7 @@ fn german_one_apocopates_in_compounds() {
 fn english_compound_ordinals_unaffected() {
     // The change is gated to German (compound_cardinal_suffix); English keeps
     // the "twenty-first" tens + units-ordinal form.
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

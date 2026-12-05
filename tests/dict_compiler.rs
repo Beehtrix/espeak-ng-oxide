@@ -14,6 +14,9 @@
 //   * uppercase letters in a rule context are *commands* (`K` = not-a-vowel),
 //     not letter groups — only `A B C F G H Y` are groups.
 
+mod repo_data;
+
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use espeak_ng::dictionary::compile::{compile_rules, parse_list_dsl, parse_rules_dsl};
@@ -24,12 +27,8 @@ use espeak_ng::dictionary::{
 use espeak_ng::phoneme::PhonemeData;
 
 fn phdata(table: &str) -> Option<PhonemeData> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let mut p = PhonemeData::load(dir).ok()?;
-    p.select_table_by_name(table).ok()?;
+    let mut p = repo_data::load(PhonemeData::load)?;
+    p.select_table_by_name(table).expect("phoneme table");
     Some(p)
 }
 
@@ -181,10 +180,9 @@ fn list_keys_are_normalised() {
 /// can actually speak from.
 #[test]
 fn compiled_dictionary_speaks() {
-    let data = Path::new("espeak-ng-data");
-    if !data.join("phontab").exists() {
+    let Some(data) = repo_data::load(|dir| Ok::<_, Infallible>(dir.to_path_buf())) else {
         return;
-    }
+    };
     let dir = scratch("dict_compiler_e2e");
     for f in [
         "phontab",

@@ -2,18 +2,20 @@
 //
 // Emoji are read by name via the dictionary's emoji-name entries (which are
 // TEXTMODE replacements, e.g. `😀` → text "grinning face", re-translated as
-// words).  Previously emoji were dropped entirely.  Skips without en data.
+// words).  Previously emoji were dropped entirely.  Skips only without the data
+// directory.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 fn en() -> Option<Translator> {
-    Translator::new("en", None).ok()
+    repo_data::load(|dir| Translator::new("en", Some(dir)))
 }
 
 #[test]
 fn emoji_read_as_names() {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

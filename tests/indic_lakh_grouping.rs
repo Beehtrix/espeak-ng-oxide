@@ -3,17 +3,16 @@
 // group of two digits stays a number of its own. Expected strings are
 // espeak-ng master (f0fb11a8) output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
-fn ipa(lang: &str, text: &str) -> Option<String> {
-    let t = Translator::new_default(lang).ok()?;
-    t.text_to_ipa(text).ok()
-}
-
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    let Some(_) = ipa(lang, "1") else { return };
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+        return;
+    };
     for (text, want) in cases {
-        assert_eq!(ipa(lang, text).as_deref(), Some(*want), "{lang} {text}");
+        assert_eq!(t.text_to_ipa(text).unwrap(), *want, "{lang} {text}");
     }
 }
 

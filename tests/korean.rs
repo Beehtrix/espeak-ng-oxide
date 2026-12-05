@@ -5,14 +5,16 @@
 // (U+1161+V), optional trailing consonant (U+11A7+T) — the form ko_rules
 // matches, with `letter_bits_offset = 0x1100` so groups3 finds the jamo groups.
 // The leading ㅇ (silent vowel-syllable placeholder) is omitted.  Previously all
-// Hangul produced empty output.  Skips without data.
+// Hangul produced empty output.  Skips only when the repository's data directory
+// is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 #[test]
 fn hangul_syllables_are_read() {
-    let Some(t) = Translator::new("ko", None).ok() else {
-        eprintln!("[SKIP] no ko data");
+    let Some(t) = repo_data::load(|dir| Translator::new("ko", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

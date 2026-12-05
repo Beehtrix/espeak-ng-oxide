@@ -4,7 +4,9 @@
 // Expected values are the WORD events (text position, length) of C f0fb11a8's
 // `espeak_Synth` with `espeakCHARS_UTF8 | espeakENDPAUSE`.
 
-use std::path::Path;
+mod repo_data;
+
+use std::convert::Infallible;
 
 use espeak_ng::{EspeakNg, EventKind};
 
@@ -20,17 +22,15 @@ const CASES: [Case; 4] = [
 
 #[test]
 fn joined_initials_start_after_the_abbreviation() {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        eprintln!("[SKIP] no local espeak-ng-data");
+    let Some(dir) = repo_data::load(|path| Ok::<_, Infallible>(path.to_path_buf())) else {
         return;
-    }
+    };
     let bad: Vec<String> = CASES
         .iter()
         .filter_map(|&(voice, text, want)| {
             let engine = EspeakNg::builder()
                 .voice(voice)
-                .data_dir(dir)
+                .data_dir(&dir)
                 .build()
                 .unwrap_or_else(|e| panic!("engine for {voice}: {e}"));
             let (_, _, events) = engine.synth_with_events(text).expect("synth");

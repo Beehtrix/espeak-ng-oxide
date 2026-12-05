@@ -9,20 +9,19 @@
 // Expectations are byte-identical to a locally built upstream `espeak-ng`
 // (`ba90c8e`); one clause per line, as `--ipa` prints them.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 macro_rules! skip_unless {
     ($lang:expr) => {
         match tr($lang) {
             Some(t) => t,
-            None => {
-                eprintln!("[SKIP] no {} data", $lang);
-                return;
-            }
+            None => return,
         }
     };
 }
@@ -106,9 +105,6 @@ fn a_voice_can_turn_the_bracket_pause_off() {
 fn a_bracket_closes_an_open_language_switch() {
     // The pause belongs to the base language, so C closes the switch before it
     // and opens a new one after: `(en)ˈeɪ(ru) (en)bˈiː(ru)`.
-    let Some(ru) = tr("ru") else {
-        eprintln!("[SKIP] no ru data");
-        return;
-    };
+    let Some(ru) = tr("ru") else { return };
     assert_eq!(ru.text_to_ipa("a ( b").unwrap(), "(en)ˈeɪ(ru) (en)bˈiː(ru)");
 }

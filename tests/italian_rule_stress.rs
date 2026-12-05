@@ -2,12 +2,13 @@
 // so a rule-emitted "stress the preceding vowel" marker must not add a second
 // primary stress.  Expected strings are from C espeak-ng 1.52.0.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn flagged_rule_words_keep_a_single_primary_stress() {
-    let Some(t) = Translator::new("it", None).ok() else {
-        eprintln!("[SKIP] no it data");
+    let Some(t) = repo_data::load(|dir| Translator::new("it", Some(dir))) else {
         return;
     };
     let cases = [
@@ -22,7 +23,7 @@ fn flagged_rule_words_keep_a_single_primary_stress() {
         ("sostenere", "sostenˈɛre"),
     ];
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(got, want, "{word}");
     }
 }

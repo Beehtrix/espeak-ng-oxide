@@ -3,12 +3,12 @@
 //
 // Values from C espeak-ng master (f0fb11a8).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn de() -> Option<Translator> {
-    let t = Translator::new("de", Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new("de", Some(dir)))
 }
 
 #[test]

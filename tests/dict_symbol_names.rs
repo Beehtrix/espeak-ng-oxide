@@ -8,22 +8,21 @@
 // Every expectation here is byte-identical to a locally built upstream
 // `espeak-ng` of master (`ba90c8e`), taken with `-q --ipa -v <lang>`.
 //
-// Skips (rather than fails) when the language's data isn't present.
+// Skips only when the repository's data directory is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 macro_rules! skip_unless {
     ($lang:expr) => {
         match tr($lang) {
             Some(t) => t,
-            None => {
-                eprintln!("[SKIP] no {} data", $lang);
-                return;
-            }
+            None => return,
         }
     };
 }

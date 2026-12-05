@@ -1,21 +1,19 @@
 // C joins the digit words of a run longer than 32 digits with no spaces and cuts
 // it at the word buffer. Expected strings come from C espeak-ng master (f0fb11a).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
-fn ipa(lang: &str, text: &str) -> Option<String> {
-    let t = Translator::new(lang, None).ok()?;
-    Some(t.text_to_ipa(text).unwrap())
+fn load(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 macro_rules! need {
     ($lang:expr, $text:expr) => {
-        match ipa($lang, $text) {
-            Some(s) => s,
-            None => {
-                eprintln!("[SKIP] no {} data", $lang);
-                return;
-            }
+        match load($lang) {
+            Some(t) => t.text_to_ipa($text).unwrap(),
+            None => return,
         }
     };
 }

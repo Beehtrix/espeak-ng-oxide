@@ -8,16 +8,12 @@
 // an en/em dash (5–10), or a word-joining hyphen (well-known) is untouched.
 // Values were confirmed against the espeak-ng 1.52.0 C binary.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    match Translator::new_default(lang) {
-        Ok(t) => Some(t),
-        Err(_) => {
-            eprintln!("[SKIP] no {lang} dict");
-            None
-        }
-    }
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]

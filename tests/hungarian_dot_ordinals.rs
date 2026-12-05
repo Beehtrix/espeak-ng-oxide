@@ -2,24 +2,22 @@
 // followed by a hyphenated `_#-` suffix as an ordinal with that suffix.
 // Expected strings are espeak-ng master (f0fb11a8) output.
 
-use espeak_ng::Translator;
+mod repo_data;
 
-fn ipa(text: &str) -> Option<String> {
-    Translator::new_default("hu").ok()?.text_to_ipa(text).ok()
-}
+use espeak_ng::Translator;
 
 #[test]
 fn dot_and_hyphen_ordinals() {
-    if ipa("1").is_none() {
+    let Some(t) = repo_data::load(|dir| Translator::new("hu", Some(dir))) else {
         return;
-    }
+    };
     let cases = [
         ("3. haus", "hˈɑrmɑdik hˈɑuʃ"),
         ("21.-én", "hˈusonɛɟːɛdikeːn"),
         ("3-án", "hˈɑrmɑdikaːn"),
     ];
     for (text, want) in cases {
-        let got = ipa(text);
-        assert_eq!(got.as_deref().map(str::trim), Some(want), "hu {text}");
+        let got = t.text_to_ipa(text).unwrap();
+        assert_eq!(got.trim(), want, "hu {text}");
     }
 }

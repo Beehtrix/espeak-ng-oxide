@@ -4,12 +4,13 @@
 // TranslateClause).  "well-known" reads as "well known", "X-ray" as "eks ray".
 // Previously the port kept the hyphen and joined the parts ("wellknown").
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn hyphen_between_letters_splits_words() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

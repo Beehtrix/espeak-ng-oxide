@@ -11,6 +11,8 @@
 // Values below were confirmed against the espeak-ng 1.52.0 C binary (--ipa,
 // stress/length marks removed for a segmental comparison).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn seg(t: &Translator, text: &str) -> String {
@@ -25,8 +27,7 @@ fn seg(t: &Translator, text: &str) -> String {
 
 #[test]
 fn hundreds_and_thousands_drop_internal_liaison() {
-    let Ok(t) = Translator::new_default("fr") else {
-        eprintln!("[SKIP] no fr dict");
+    let Some(t) = repo_data::load(|dir| Translator::new("fr", Some(dir))) else {
         return;
     };
     // hundreds: multiplier ends in a liaison consonant, "cent" (/s/) is a consonant.
@@ -40,8 +41,7 @@ fn hundreds_and_thousands_drop_internal_liaison() {
 
 #[test]
 fn liaison_kept_before_a_vowel() {
-    let Ok(t) = Translator::new_default("fr") else {
-        eprintln!("[SKIP] no fr dict");
+    let Some(t) = repo_data::load(|dir| Translator::new("fr", Some(dir))) else {
         return;
     };
     // 21 = "vingt et un": the /t/ of "vingt" precedes "et" (vowel) → kept.
@@ -54,8 +54,7 @@ fn liaison_kept_before_a_vowel() {
 
 #[test]
 fn plain_word_liaison_unchanged() {
-    let Ok(t) = Translator::new_default("fr") else {
-        eprintln!("[SKIP] no fr dict");
+    let Some(t) = repo_data::load(|dir| Translator::new("fr", Some(dir))) else {
         return;
     };
     // The pre-existing cross-token behaviour must be preserved.
@@ -68,8 +67,7 @@ fn plain_word_liaison_unchanged() {
 // pause — the third case the port used to drop ("six" → "si", not "sis").
 #[test]
 fn three_liaison_citation_form_before_pause() {
-    let Ok(t) = Translator::new_default("fr") else {
-        eprintln!("[SKIP] no fr dict");
+    let Some(t) = repo_data::load(|dir| Translator::new("fr", Some(dir))) else {
         return;
     };
     // Isolation / end of utterance → citation consonant surfaces.
@@ -87,8 +85,7 @@ fn three_liaison_citation_form_before_pause() {
 
 #[test]
 fn three_liaison_vowel_and_consonant_contexts() {
-    let Ok(t) = Translator::new_default("fr") else {
-        eprintln!("[SKIP] no fr dict");
+    let Some(t) = repo_data::load(|dir| Translator::new("fr", Some(dir))) else {
         return;
     };
     // Before a vowel-initial word → voiced liaison ([z]) / linking [t].

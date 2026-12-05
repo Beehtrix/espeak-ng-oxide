@@ -7,23 +7,25 @@
 // of the flag table never applied.  Every expectation here comes from running
 // upstream espeak-ng (master) on the same input.
 
+mod repo_data;
+
 use espeak_ng::translate::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 fn x(lang: &str, text: &str) -> Option<String> {
     let t = tr(lang)?;
-    let codes = t.translate_to_codes(text).ok()?;
+    let codes = t.translate_to_codes(text).unwrap();
     let mut ph =
-        espeak_ng::phoneme::PhonemeData::load(std::path::Path::new("espeak-ng-data")).ok()?;
+        espeak_ng::phoneme::PhonemeData::load(std::path::Path::new("espeak-ng-data")).unwrap();
     espeak_ng::translate::select_phoneme_table(
         &mut ph,
         std::path::Path::new("espeak-ng-data"),
         lang,
     )
-    .ok()?;
+    .unwrap();
     Some(espeak_ng::translate::phoneme_ipa::codes_to_ipa(
         &codes,
         &ph,

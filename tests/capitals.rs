@@ -4,13 +4,18 @@
 //
 // eSpeak NG speaks the word "capital" (dict entry `_cap`) before each
 // capitalised word.  Expected values are byte-identical to
-// `espeak-ng -q --ipa -k 2 -v en <text>`.  Tests skip when en data is absent.
+// `espeak-ng -q --ipa -k 2 -v en <text>`.  Tests skip when the data directory is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
+fn en() -> Option<Translator> {
+    repo_data::load(|dir| Translator::new("en", Some(dir)))
+}
+
 fn en_caps() -> Option<Translator> {
-    let mut t = Translator::new("en", None).ok()?;
-    t.text_to_ipa("hallo").ok()?; // ensure data present
+    let mut t = en()?;
     t.options.capitals = 2;
     Some(t)
 }
@@ -18,7 +23,6 @@ fn en_caps() -> Option<Translator> {
 #[test]
 fn announces_capital_before_capitalised_words() {
     let Some(t) = en_caps() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     assert_eq!(t.text_to_ipa("Apple").unwrap(), "kˌapətəl ˈapəl");
@@ -36,7 +40,6 @@ fn announces_capital_before_capitalised_words() {
 #[test]
 fn lowercase_text_is_unaffected() {
     let Some(t) = en_caps() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     assert_eq!(t.text_to_ipa("hello world").unwrap(), "həlˈəʊ wˈɜːld");
@@ -44,12 +47,8 @@ fn lowercase_text_is_unaffected() {
 
 #[test]
 fn disabled_by_default() {
-    let t = match Translator::new("en", None) {
-        Ok(t) if t.text_to_ipa("hallo").is_ok() => t,
-        _ => {
-            eprintln!("[SKIP] no en data");
-            return;
-        }
+    let Some(t) = en() else {
+        return;
     };
     // Without capitals set, no announcement.
     assert_eq!(t.text_to_ipa("Apple").unwrap(), "ˈapəl");
@@ -60,15 +59,9 @@ fn k1_inserts_the_capital_sound_not_the_word() {
     // `-k 1` (option_capitals == 1) inserts the phonCAPITAL *sound* (code 18,
     // preceded by a short pause) before a capitalised word, doubled for an
     // all-caps multi-letter word — it does NOT speak the word "capital".
-    let Some(mut t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(mut t) = en() else {
         return;
     };
-    // Ensure data present.
-    if t.text_to_ipa("hi").is_err() {
-        eprintln!("[SKIP]");
-        return;
-    }
     t.options.capitals = 1;
     let cap_sounds = |s: &str| {
         t.translate_to_codes(s)
@@ -97,14 +90,9 @@ fn k1_inserts_the_capital_sound_not_the_word() {
 /// Values from upstream `espeak-ng -q -x -k 1`.
 #[test]
 fn k1_sound_is_part_of_the_word() {
-    let Some(mut t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(mut t) = en() else {
         return;
     };
-    if t.text_to_ipa("hi").is_err() {
-        eprintln!("[SKIP] no en data");
-        return;
-    }
     t.options.capitals = 1;
     assert_eq!(t.text_to_ipa("Hello World").unwrap(), "ʰχhəlˈəʊ ʰχwˈɜːld");
     assert_eq!(t.text_to_ipa("HELLO world").unwrap(), "ʰχʰχhəlˈəʊ wˈɜːld");
@@ -116,13 +104,9 @@ fn k1_sound_is_part_of_the_word() {
 /// trailing `_` on exactly the capitalised words.
 #[test]
 fn k3_and_above_raise_the_pitch_for_the_word() {
-    let Some(mut t) = Translator::new("en", None).ok() else {
+    let Some(mut t) = en() else {
         return;
     };
-    if t.text_to_ipa("hi").is_err() {
-        eprintln!("[SKIP] no en data");
-        return;
-    }
     for value in [3u8, 20, 50] {
         t.options.capitals = value;
         let raise = if value == 3 { 20 } else { value as i32 };

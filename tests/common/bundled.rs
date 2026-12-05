@@ -14,7 +14,7 @@ pub fn mnemonics(dict: &str, voice: &str, text: &str, line_break: &str) -> Optio
         .args(["-q", "-x", "-v", voice, "--", text])
         .env("ESPEAK_DATA_PATH", data)
         .output()
-        .ok()?;
+        .expect("espeak_cli runs");
     Some(
         String::from_utf8_lossy(&out.stdout)
             .trim()

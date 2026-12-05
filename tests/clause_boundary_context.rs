@@ -7,24 +7,20 @@
 //
 // Values from a locally built upstream `espeak-ng` (`ba90c8e`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    let t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 /// Spanish `b` is a stop after a pause and a fricative after a vowel, so the
 /// comma decides which one it is.
 #[test]
 fn a_phoneme_program_does_not_see_past_the_comma() {
-    let es = match tr("es") {
-        Some(t) => t,
-        None => {
-            eprintln!("[SKIP] no es data");
-            return;
-        }
+    let Some(es) = tr("es") else {
+        return;
     };
     // Across the boundary: the stop.
     assert_eq!(es.text_to_ipa("a , b").unwrap(), "ˈa\nbˈe");
@@ -41,12 +37,8 @@ fn a_phoneme_program_does_not_see_past_the_comma() {
 /// `g` devoices even when the next clause begins with a voiced consonant.
 #[test]
 fn voicing_does_not_propagate_past_a_clause_boundary() {
-    let pl = match tr("pl") {
-        Some(t) => t,
-        None => {
-            eprintln!("[SKIP] no pl data");
-            return;
-        }
+    let Some(pl) = tr("pl") else {
+        return;
     };
     let x = |s: &str| pl.text_to_ipa(s).unwrap();
     // Across the boundary: devoiced.

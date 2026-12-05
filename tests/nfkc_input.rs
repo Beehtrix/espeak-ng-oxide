@@ -4,18 +4,17 @@
 // to the characters the port would otherwise *drop*, so the ones it already
 // reads well keep their better reading.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn x(text: &str) -> Option<String> {
-    Translator::new("en", None)
-        .ok()
-        .map(|t| t.text_to_ipa(text).unwrap())
+    repo_data::load(|dir| Translator::new("en", Some(dir))).map(|t| t.text_to_ipa(text).unwrap())
 }
 
 #[test]
 fn squared_units_are_no_longer_dropped() {
-    let Some(_) = x("a") else {
-        eprintln!("[SKIP] no en data");
+    let Some(_) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     // `㎏` U+338F used to produce nothing at all.
@@ -32,7 +31,9 @@ fn squared_units_are_no_longer_dropped() {
 /// "trademark", from the per-language table that preceded the dictionary lookup.
 #[test]
 fn better_readings_are_preserved() {
-    let Some(_) = x("a") else { return };
+    let Some(_) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
+        return;
+    };
     assert!(x("™").unwrap().contains("tɹˈeɪd mˈɑːk"), "{:?}", x("™"));
     assert!(
         !x("™").unwrap().contains("ˈɛm"),
@@ -52,7 +53,9 @@ fn better_readings_are_preserved() {
 /// Folding must not change ordinary text.
 #[test]
 fn plain_text_is_untouched() {
-    let Some(_) = x("a") else { return };
+    let Some(_) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
+        return;
+    };
     for s in ["hello world", "1,234.5", "don't", "naïve café"] {
         assert_eq!(x(s).unwrap(), x(s).unwrap(), "{s} is not stable");
     }

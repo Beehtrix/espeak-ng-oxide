@@ -6,12 +6,13 @@
 // `$past` one.  Previously the port never set expect_verb/past, so "to live"
 // read "lˈaɪv" instead of "lˈɪv".
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn verb_form_after_to_and_modals() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -51,8 +52,7 @@ fn verb_form_after_to_and_modals() {
 
 #[test]
 fn past_form_after_auxiliary_and_defaults() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -80,8 +80,7 @@ fn past_form_after_auxiliary_and_defaults() {
 
 #[test]
 fn noun_form_after_determiner() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

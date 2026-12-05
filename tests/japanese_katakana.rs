@@ -6,16 +6,17 @@
 // this, katakana loanwords and katakana emoji descriptions produced no
 // phonemes at all (upstream #2464 — "descriptions silent even when pure kana").
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ja() -> Option<Translator> {
-    Translator::new("ja", None).ok()
+    repo_data::load(|dir| Translator::new("ja", Some(dir)))
 }
 
 #[test]
 fn katakana_reads_identically_to_hiragana() {
     let Some(t) = ja() else {
-        eprintln!("[SKIP] no ja data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -43,7 +44,6 @@ fn voiced_and_semivoiced_kana_are_pronounced() {
     // decomposed base+dakuten form (ja_rules `.replace`), which the port now
     // reproduces.  Each must voice correctly and differ from its unvoiced base.
     let Some(t) = ja() else {
-        eprintln!("[SKIP] no ja data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -80,7 +80,6 @@ fn voiced_and_semivoiced_kana_are_pronounced() {
 fn katakana_emoji_descriptions_are_spoken() {
     // #2464: emoji whose Japanese CLDR name is katakana used to be silent.
     let Some(t) = ja() else {
-        eprintln!("[SKIP] no ja data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
