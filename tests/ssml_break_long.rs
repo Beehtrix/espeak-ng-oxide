@@ -1,6 +1,8 @@
 // Very long `<break>` times overflow C's integer arithmetic; the expected values are the
 // sample count and FNV-1a 64 hash of the WAV C espeak-ng (f0fb11a8) writes on x86.
 
+mod repo_data;
+
 #[path = "common/pcm_cases.rs"]
 mod pcm_cases;
 

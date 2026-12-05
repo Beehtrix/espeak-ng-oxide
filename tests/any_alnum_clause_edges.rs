@@ -15,6 +15,8 @@
 // for reasons outside the rule (the `CLAUSE_VOICE` pause, Mandarin clause pauses, the word
 // event of an English letter inside Japanese, word breaks after a switched word).
 
+mod repo_data;
+
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 

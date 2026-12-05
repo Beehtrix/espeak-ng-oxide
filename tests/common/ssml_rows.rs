@@ -1,7 +1,5 @@
 // Table rows of plain or SSML input compared with C; events only where the row asks.
 
-use std::path::Path;
-
 #[path = "c_fields.rs"]
 mod c_fields;
 
@@ -42,8 +40,7 @@ fn differences(row: &Row, known: impl Fn(&str, &str, &str) -> bool) -> Vec<Strin
 
 /// Panics with every differing field that `known(voice, input, field)` does not excuse.
 pub fn assert_rows(rows: &[Row], known: impl Fn(&str, &str, &str) -> bool) {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if crate::repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = rows

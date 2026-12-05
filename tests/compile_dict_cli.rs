@@ -11,13 +11,14 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod repo_data;
+
 fn data_root() -> Option<PathBuf> {
-    let d = PathBuf::from("espeak-ng-data");
-    if d.join("phontab").exists() && d.join("phonindex").exists() {
-        Some(d)
-    } else {
-        None
-    }
+    repo_data::load(|dir| {
+        std::fs::metadata(dir.join("phontab"))?;
+        std::fs::metadata(dir.join("phonindex"))?;
+        Ok::<_, std::io::Error>(dir.to_path_buf())
+    })
 }
 
 fn scratch(name: &str) -> PathBuf {

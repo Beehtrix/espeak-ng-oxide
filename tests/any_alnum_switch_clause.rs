@@ -12,6 +12,8 @@
 // for reasons outside the rule: the paragraph pause of `\n\n`, the word split of an English word
 // in Japanese and the pause after a Mandarin clause.
 
+mod repo_data;
+
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 

@@ -5,6 +5,8 @@
 // Expected values come from C espeak-ng master (f0fb11a8) with `-w`: sample
 // counts and FNV-1a hashes of the sample bytes.
 
+mod repo_data;
+
 #[path = "common/pcm_cases.rs"]
 mod pcm_cases;
 

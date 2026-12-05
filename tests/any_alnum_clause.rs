@@ -12,6 +12,8 @@
 // for reasons that have nothing to do with the flag: a `\n\n` paragraph pause, the pause after
 // a Mandarin clause, the word event of `?~`, a one-letter clause's final pause.
 
+mod repo_data;
+
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 

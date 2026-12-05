@@ -8,6 +8,8 @@
 // count and FNV-1a 64 hash) and, for plain text, the word/sentence/end events (FNV-1a 64 hash
 // of the transcript lines `ev <pos> <len> <ms> <sample> <type> num=<n>` and `samples=<n>`).
 
+mod repo_data;
+
 #[path = "common/ssml_rows.rs"]
 mod ssml_rows;
 

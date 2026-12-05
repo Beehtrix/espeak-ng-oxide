@@ -4,6 +4,8 @@
 // against C espeak-ng master (f0fb11a8): sample counts and FNV-1a hashes of
 // the sample bytes were measured from the C binary with `-w`.
 
+mod repo_data;
+
 #[path = "common/pcm_cases.rs"]
 mod pcm_cases;
 

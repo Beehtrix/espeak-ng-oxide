@@ -127,8 +127,21 @@ pub fn run_probe(args: &[&str]) -> String {
 }
 
 pub fn have_data() -> bool {
-    data_root().join("espeak-ng-data").join("phontab").exists()
-        || data_root().join("phontab").exists()
+    let dir = data_root();
+    match dir.symlink_metadata() {
+        Ok(_) => {
+            assert!(dir.is_dir(), "{} is not a directory", dir.display());
+            true
+        }
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && std::env::var_os("ESPEAK_DATA_PATH").is_none() =>
+        {
+            eprintln!("[SKIP] no data directory at {}", dir.display());
+            false
+        }
+        Err(e) => panic!("{}: {e}", dir.display()),
+    }
 }
 
 /// FNV-1a over the little-endian bytes of the samples, as the probe computes.

@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `bundled-espeak` build verifies the SHA-256 of the downloaded espeak-ng source and refuses a file that does not match.
 - A release runs the CI jobs on the released commit first, and CI now runs the `bundled-data` tests, which no workflow ran before.
 - CI now runs the `wav-analysis` tests (#126), the parity tests that waited for `ESPEAK_DATA_PATH` read the repository's data (#127), and the oracle comparison tests fail on `NotImplemented` (#128).
-- Most integration tests that skipped because one data file was missing now skip only when `espeak-ng-data/` is absent, and fail otherwise (#125).
+- Integration tests that skipped because one data file was missing now skip only when `espeak-ng-data/` is absent, and fail otherwise (#125). The C ABI tests do the same for their data directory.
 - `analysis::Pcm::parse_wav` returns an error for a truncated or short `fmt ` chunk instead of panicking or skipping it, and rejects non-PCM formats, including an extensible `SubFormat`. `Pcm::pitch_track` ends when `hop` or `fmin` is 0; `energy_envelope` and `avg_spectrum` no longer overflow on a huge `hop`.
 - `--compile-phonemes` refuses to replace the `phontab` of a data directory that holds a `phonindex`. It rebuilds the table only, so overwriting an installed one garbled all later synthesis.
 - With the `c-oracle` feature, `text_to_pcm` returns the port's audio instead of the C binary's, so the audio parity tests no longer compare C with C.

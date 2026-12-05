@@ -11,9 +11,11 @@ use std::path::Path;
 
 use espeak_ng::EspeakNg;
 
+mod repo_data;
+
 fn data() -> Option<&'static Path> {
-    let d = Path::new("espeak-ng-data");
-    d.join("phontab").exists().then_some(d)
+    repo_data::load(|dir| std::fs::metadata(dir.join("phontab")))
+        .map(|_| Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data")))
 }
 
 #[test]

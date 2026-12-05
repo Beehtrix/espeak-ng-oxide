@@ -6,6 +6,8 @@
 // <text>`, `-w out.wav` (PCM sample bytes and FNV-1a 64 hash) and the C library's word and end
 // events (`probe.c evflat`, flags 0x1000).
 
+mod repo_data;
+
 #[path = "common/reading_cases.rs"]
 mod reading_cases;
 

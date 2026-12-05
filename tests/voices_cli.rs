@@ -3,11 +3,12 @@
 // CLI smoke tests for `--voices` / `--voices=<lang>`.  Skips automatically when
 // the local `espeak-ng-data/lang/` tree is absent.
 
-use std::path::Path;
 use std::process::Command;
 
+mod repo_data;
+
 fn have_data() -> bool {
-    Path::new("espeak-ng-data/lang").exists()
+    repo_data::load(|dir| std::fs::metadata(dir.join("lang"))).is_some()
 }
 
 #[test]

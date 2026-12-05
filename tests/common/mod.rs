@@ -33,15 +33,6 @@ fn espeak_cmd() -> Command {
 #[allow(dead_code)]
 pub const ESPEAK_DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
 
-/// Returns `true` if the espeak-ng data directory exists and contains
-/// the core files needed for synthesis (phontab, en_dict, phondata).
-#[allow(dead_code)]
-pub fn data_available() -> bool {
-    use std::path::Path;
-    let base = Path::new(ESPEAK_DATA_DIR);
-    base.join("phontab").exists() && base.join("en_dict").exists() && base.join("phondata").exists()
-}
-
 // ---------------------------------------------------------------------------
 // Binary availability check
 // ---------------------------------------------------------------------------

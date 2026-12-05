@@ -5,6 +5,8 @@
 // `espeak-ng -v <voice> -q -x|--ipa <text>`, `-w out.wav` (PCM sample bytes and FNV-1a 64 hash)
 // and the C library's word and end events, C f0fb11a8.
 
+mod repo_data;
+
 #[path = "common/reading_cases.rs"]
 mod reading_cases;
 

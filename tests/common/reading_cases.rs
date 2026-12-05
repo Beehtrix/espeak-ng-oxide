@@ -1,7 +1,5 @@
 // Separate tables of phoneme, audio and event expectations measured from C.
 
-use std::path::Path;
-
 use espeak_ng::{EspeakNg, EventKind};
 
 #[path = "c_text.rs"]
@@ -49,23 +47,17 @@ pub fn assert_wav(cases: &[WavCase]) {
 
 pub fn assert_events(cases: &[EventCase]) {
     for &(voice, input, expected) in cases {
-        let got = events(voice, input).unwrap_or_else(|| panic!("no events for {voice} {input:?}"));
+        let Some(got) = events(voice, input) else {
+            return;
+        };
         assert_eq!(got, expected, "{voice} events {input:?}");
     }
 }
 
 /// Word (type 1) and end (type 5) events as `type:position:length:num=N`, then `samples=N`.
 fn events(voice: &str, input: &str) -> Option<String> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let e = EspeakNg::builder()
-        .voice(voice)
-        .data_dir(dir)
-        .build()
-        .ok()?;
-    let (pcm, _rate, events) = e.synth_with_events(input).ok()?;
+    let e = crate::repo_data::load(|dir| EspeakNg::builder().voice(voice).data_dir(dir).build())?;
+    let (pcm, _rate, events) = e.synth_with_events(input).expect("synthesis");
     let mut parts: Vec<String> = events
         .iter()
         .filter_map(|ev| match ev.kind {

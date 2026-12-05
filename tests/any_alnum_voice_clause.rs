@@ -11,6 +11,8 @@
 // for reasons outside the rule: the word split of a switched English word in Japanese, Mandarin
 // clause pauses, and one-letter words in Catalan and Polish.
 
+mod repo_data;
+
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 

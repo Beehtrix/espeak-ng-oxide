@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+mod repo_data;
+
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("create dir");
     for entry in std::fs::read_dir(from).expect("read dir") {
@@ -20,11 +22,8 @@ fn copy_tree(from: &Path, to: &Path) {
 
 /// A private data directory with the voice files and a stand-in `en_dict`.
 fn data_dir(name: &str) -> Option<PathBuf> {
-    let data = Path::new("espeak-ng-data");
-    if !data.join("phontab").exists() {
-        eprintln!("[SKIP] no local espeak-ng-data");
-        return None;
-    }
+    let data =
+        repo_data::load(|dir| std::fs::metadata(dir.join("phontab")).map(|_| dir.to_path_buf()))?;
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     copy_tree(&data.join("lang"), &dir.join("lang"));

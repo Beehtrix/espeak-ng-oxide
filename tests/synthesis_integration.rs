@@ -9,7 +9,12 @@
 use espeak_ng::{text_to_ipa, text_to_pcm, Synthesizer, VoiceParams};
 
 mod common;
-use common::{data_available, ESPEAK_DATA_DIR};
+mod repo_data;
+use common::ESPEAK_DATA_DIR;
+
+fn data_available() -> bool {
+    repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
+}
 
 // ---------------------------------------------------------------------------
 // Helper — check that a PCM buffer is non-trivially non-silent

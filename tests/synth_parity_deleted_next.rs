@@ -5,6 +5,8 @@
 // (German word-final `r` after `@`) still follows the vowel in C's list.  Values
 // are the FNV-1a 64 hash of the PCM samples C writes, plus the sample count.
 
+mod repo_data;
+
 #[path = "common/pcm_cases.rs"]
 mod pcm_cases;
 

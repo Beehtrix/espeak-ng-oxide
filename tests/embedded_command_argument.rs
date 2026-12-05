@@ -11,6 +11,8 @@
 // goes to `EmbeddedCommand`, which takes `[+|-]<digits><letter>` and leaves the digits after the
 // letter as text; `\x01V` ends the clause.  Only `B` consumes an argument.
 
+mod repo_data;
+
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 

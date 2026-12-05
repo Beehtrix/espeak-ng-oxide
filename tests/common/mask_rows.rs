@@ -1,7 +1,5 @@
 // Table rows that name the fields to compare with C in a bit mask.
 
-use std::path::Path;
-
 #[path = "c_fields.rs"]
 mod c_fields;
 
@@ -43,8 +41,7 @@ fn differences(row: &Row, checked: u8) -> Vec<String> {
 
 /// Panics with every checked field that differs; `checked` picks the fields of a row.
 pub fn assert_rows(rows: &[Row], checked: impl Fn(&Row) -> u8) {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if crate::repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = rows

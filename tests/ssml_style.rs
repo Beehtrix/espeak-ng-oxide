@@ -11,12 +11,10 @@ fn run(flag: &str, text: &str) -> String {
     String::from_utf8_lossy(&out.stdout).to_string()
 }
 
+mod repo_data;
+
 fn have_data() -> bool {
-    let ok = std::path::Path::new("espeak-ng-data/en_dict").exists();
-    if !ok {
-        eprintln!("[SKIP] no data");
-    }
-    ok
+    repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
 }
 
 /// `(input, --ipa, -x)` as printed by C.

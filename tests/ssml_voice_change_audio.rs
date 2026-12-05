@@ -7,8 +7,10 @@
 // hash of the PCM samples the C binary writes, plus its sample count.  The female variants
 // (`f2`, `f3`) have a roughness that C draws from `rand()`, so their runs only agree in length.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
+
+mod repo_data;
 
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
@@ -38,7 +40,7 @@ fn render(args: &[&str], text: &str) -> Vec<u8> {
 type Case = (&'static [&'static str], &'static str, usize, u64);
 
 fn have_data() -> bool {
-    Path::new("espeak-ng-data/en_dict").exists()
+    repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
 }
 
 fn check(cases: &[Case]) {

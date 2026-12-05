@@ -15,8 +15,10 @@ fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_espeak_cli")
 }
 
+mod repo_data;
+
 fn have_data() -> bool {
-    Path::new("espeak-ng-data/en_dict").exists()
+    repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
 }
 
 fn fnv(bytes: &[u8]) -> u64 {
