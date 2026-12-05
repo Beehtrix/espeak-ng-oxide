@@ -4,12 +4,19 @@ on:
   push:
     branches: ["main"]
   pull_request:
+  # release.yaml runs this on the commit it is about to publish.
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A release run gets its own group, so no later run can cancel its tests.
+  group: ${{ github.workflow }}-${{ inputs.release && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -25,6 +32,11 @@ jobs:
             command: cargo test
           - name: test (c-oracle parity)
             command: cargo test --features "c-oracle,bundled-espeak"
+          - name: test (bundled data)
+            command: cargo test --locked --release -p espeak-ng-oxide --features bundled-data --test bundled_data_complete
+          # Without `bundled-data`, so the tests can assert that other languages stay absent.
+          - name: test (bundled data, selected languages)
+            command: cargo test --locked --release -p espeak-ng-oxide --features bundled-data-en,bundled-data-uk,bundled-data-de --test bundled_data_selective
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true

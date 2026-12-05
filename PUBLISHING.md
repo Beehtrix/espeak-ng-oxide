@@ -145,7 +145,8 @@ Releases run from GitHub Actions, in two workflows:
    `scripts/bump-version.sh` and opens a `chore: bump version to X.Y.Z NO_ISSUE`
    PR. Merging that PR is the release decision.
 2. **Release** (`release.yaml`) runs when the bump commit lands on `main`. It
-   tags `vX.Y.Z`, runs `scripts/publish.sh package` for every crate and builds
+   first runs the CI jobs of `ci.yml` on that commit, and a failure stops the
+   release before the tag. It then tags `vX.Y.Z`, runs `scripts/publish.sh package` for every crate and builds
    the C library, then publishes to crates.io with `scripts/publish.sh publish`
    and creates the GitHub Release with the `libespeak-ng` tarball.
 

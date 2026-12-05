@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `bundled-espeak` build verifies the SHA-256 of the downloaded espeak-ng source and refuses a file that does not match.
+- A release runs the CI jobs on the released commit first, and CI now runs the `bundled-data` tests, which no workflow ran before.
 - `analysis::Pcm::parse_wav` returns an error for a truncated or short `fmt ` chunk instead of panicking or skipping it, and rejects non-PCM formats, including an extensible `SubFormat`. `Pcm::pitch_track` ends when `hop` or `fmin` is 0; `energy_envelope` and `avg_spectrum` no longer overflow on a huge `hop`.
 - `--compile-phonemes` refuses to replace the `phontab` of a data directory that holds a `phonindex`. It rebuilds the table only, so overwriting an installed one garbled all later synthesis.
 - With the `c-oracle` feature, `text_to_pcm` returns the port's audio instead of the C binary's, so the audio parity tests no longer compare C with C.

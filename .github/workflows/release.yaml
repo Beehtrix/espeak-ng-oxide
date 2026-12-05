@@ -27,14 +27,24 @@ on:
 permissions: {}
 
 jobs:
-  tag-and-release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  tests:
+    name: tests on the released commit
     # github.event_name keeps the top-level caller's event through workflow_call, so the override
     # path is detected by inputs.new_tag instead.
     if: >-
       inputs.new_tag != '' ||
       startsWith(github.event.head_commit.message, 'chore: bump version to ')
+    permissions:
+      contents: read
+    uses: $/.github/workflows/ci.yml
+    with:
+      release: true
+
+  # Skipped along with `tests`, so a failed test run stops the release before the tag.
+  tag-and-release:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     outputs:
