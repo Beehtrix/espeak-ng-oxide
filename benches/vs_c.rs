@@ -79,6 +79,11 @@ fn c_cli_text_to_ipa(lang: &str, text: &str) -> String {
         cmd.env("ESPEAK_DATA_PATH", data);
     }
     let output = cmd.output().expect("espeak-ng must be available");
+    assert!(
+        output.status.success(),
+        "espeak-ng failed ({}) for {lang} {text:?}",
+        output.status
+    );
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
@@ -270,10 +275,7 @@ fn bench_resonator(c: &mut Criterion) {
 }
 
 // ---------------------------------------------------------------------------
-// Group 4: Rust text_to_ipa stub  (pure Rust – always runs)
-//
-// During the stub phase this measures error-path overhead.
-// Once the translate module is implemented these show real pipeline numbers.
+// Group 4: Rust text_to_ipa  (pure Rust – always runs)
 // ---------------------------------------------------------------------------
 
 fn bench_rust_text_to_ipa(c: &mut Criterion) {
@@ -374,7 +376,7 @@ fn bench_c_cli(c: &mut Criterion) {
 }
 
 // ---------------------------------------------------------------------------
-// Group 6: First-phoneme latency
+// Group 6: Regional English voices, Rust and C CLI
 // ---------------------------------------------------------------------------
 
 fn bench_issue4_regional(c: &mut Criterion) {
@@ -418,6 +420,10 @@ fn bench_issue4_regional(c: &mut Criterion) {
     group.finish();
 }
 
+// ---------------------------------------------------------------------------
+// Group 7: First-phoneme latency
+// ---------------------------------------------------------------------------
+
 fn bench_latency(c: &mut Criterion) {
     if !espeak_available() {
         eprintln!("\n[SKIP] bench_latency: see bench_c_cli message above.\n");
@@ -453,7 +459,7 @@ fn bench_latency(c: &mut Criterion) {
 }
 
 // ---------------------------------------------------------------------------
-// Group 7: FFI oracle  (requires --features c-oracle)
+// Group 8: FFI oracle  (requires --features c-oracle)
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "c-oracle")]

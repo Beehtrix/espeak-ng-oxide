@@ -582,6 +582,12 @@ fn invalid_calls_return_error_codes() {
 }
 
 #[test]
+#[should_panic(expected = "probe failed")]
+fn a_failing_probe_fails_the_run() {
+    run_probe_with(Path::new("false"), &[]);
+}
+
+#[test]
 fn multi_clause_events_keep_the_c_structure() {
     if !have_data() {
         eprintln!("[SKIP] no espeak-ng-data");

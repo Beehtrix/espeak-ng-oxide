@@ -136,6 +136,8 @@ fn ensure_initialized(inner: &mut OracleInner) {
     // was built from a different version than the system data leads to
     // "Invalid instruction" warnings and potential SIGSEGV.
     let path_cstr = maybe_data_path().map(|p| CString::new(p).unwrap());
+    // SAFETY: the path is null or a live C string, and the caller holds the
+    // `ORACLE` lock, so no other thread is inside the C library.
     unsafe {
         let path_ptr = path_cstr.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
         espeak_ng_InitializePath(path_ptr);
@@ -163,6 +165,7 @@ fn ensure_voice(inner: &mut OracleInner, lang: &str) {
         return;
     }
     let cname = CString::new(lang).expect("lang must not contain interior nuls");
+    // SAFETY: `cname` is a live C string and `inner` comes from the `ORACLE` lock.
     let status = unsafe { espeak_ng_SetVoiceByName(cname.as_ptr()) };
     assert_eq!(
         status, 0,
@@ -201,6 +204,8 @@ pub fn text_to_ipa(lang: &str, text: &str) -> String {
 
     // espeak_TextToPhonemes walks a pointer through the input text,
     // clause by clause, and sets the pointer to NULL at the end of the text.
+    // SAFETY: `ptr` walks the live `c_text` under the `ORACLE` lock, and each
+    // result is copied before the next call overwrites it.
     unsafe {
         loop {
             let result = espeak_TextToPhonemes(&mut ptr, ESPEAK_CHARS_UTF8, ESPEAK_PHONEMES_IPA);

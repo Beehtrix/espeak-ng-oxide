@@ -6,10 +6,11 @@ that differ from tests/golden/baseline/*.tsv (C espeak-ng output). Fails if any
 language exceeds its ceiling in tests/golden/ceilings.json.
 
     python3 -I tests/golden/check.py [--binary PATH] [--data DIR] [--out DIR]
-                                     [--write-ceilings] [--show N]
+                                     [--write-ceilings [--allow-raise]] [--show N]
 
---write-ceilings rewrites ceilings.json with the measured counts. Only use it to
-lower ceilings; a rise means a regression.
+--write-ceilings rewrites ceilings.json with the measured counts. It refuses to
+raise a ceiling unless --allow-raise is given, for a baseline recaptured from a
+newer C that legitimately differs more.
 """
 import json
 import os
@@ -19,6 +20,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+import ratchet  # noqa: E402
 
 
 def arg(name, default):
@@ -77,11 +81,7 @@ def main():
             print(f"   {lang} {a.split(chr(9))[0]!r}: {a.split(chr(9))[1]} -> {b.split(chr(9))[1]}")
 
     if "--write-ceilings" in sys.argv:
-        with open(CEILINGS, "w", encoding="utf-8") as f:
-            json.dump(measured, f, indent=2, sort_keys=True)
-            f.write("\n")
-        print("ceilings written")
-        return 0
+        return ratchet.write_ceilings(CEILINGS, measured, "--allow-raise" in sys.argv)
 
     with open(CEILINGS, encoding="utf-8") as f:
         ceilings = json.load(f)

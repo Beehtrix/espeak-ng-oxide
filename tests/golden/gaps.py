@@ -41,6 +41,8 @@ def cause(c, r):
 
 
 def diff_rows(base, rust):
+    if [b[0] for b in base] != [r[0] for r in rust]:
+        raise ValueError(f"captures list different inputs: {len(base)} C rows, {len(rust)} port rows")
     out = []
     for b, r in zip(base, rust):
         if b == r:

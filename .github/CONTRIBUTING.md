@@ -10,9 +10,10 @@ measure that. The project is GPL-3.0-or-later; contributions are accepted under 
     cd espeak-ng-oxide
     cargo build --release
 
-The default build is pure Rust and needs no C library. The `c-oracle` tests and the golden ratchets
-compare against a C build: install `libespeak-ng-dev`, or follow `.github/workflows/golden.yml` to
-build the pinned C commit.
+The default build is pure Rust and needs no C library. The `c-oracle` tests link `libespeak-ng`
+(install `libespeak-ng-dev`). The golden ratchets compare with committed C output and need no C
+build; [`tests/golden/README.md`](../tests/golden/README.md) names the pinned C commit, and the
+parity harness builds it (see [`tests/parity/README.md`](../tests/parity/README.md)).
 
 ## Before you open a PR
 
@@ -42,8 +43,9 @@ To see what a change breaks against its base and C, run the parity recheck
 
 The panic-lint ceilings (`tests/lint/ceilings.json`) and the golden ceilings
 (`tests/golden/ceilings.json`) cap how far the port may differ from C or how much code may panic.
-When a change lowers a count, lower the ceiling in the same PR with `--write-ceilings`. Raising a
-ceiling needs a reason in the commit message.
+When a change lowers a count, lower the ceiling in the same PR with `--write-ceilings`, which refuses
+to raise one. A lint ceiling never goes up. A golden ceiling goes up only with `--allow-raise`, for a
+newer C baseline, and a reason in the commit message.
 
 ## Tests
 

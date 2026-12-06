@@ -38,7 +38,9 @@ espeak-ng-rs --path=/path/to/espeak-ng-data --ipa -v de "schön"
 
 The data directory comes from the first match of:
 
-. `ESPEAK_DATA_PATH`
-. `espeak-ng-data/` next to the executable
-. `espeak-ng-data/` in the current directory
+. `--path`, when it names a directory
+. `ESPEAK_DATA_PATH`: its `espeak-ng-data/` subdirectory, else the directory itself
+. `$HOME/espeak-ng-data`
+. `espeak-ng-data/` next to the executable, if it holds `en_dict`
+. `espeak-ng-data/` in the current directory, if it holds `en_dict`
 . `/usr/share/espeak-ng-data`

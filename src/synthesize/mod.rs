@@ -1019,8 +1019,8 @@ impl Synthesizer {
                     let next = |cur: i32| -> i32 {
                         let v = cmd.value.max(0);
                         match cmd.relative {
-                            1 => cur + v,
-                            -1 => cur - v,
+                            1 => cur.saturating_add(v),
+                            -1 => cur.saturating_sub(v),
                             _ => v,
                         }
                     };

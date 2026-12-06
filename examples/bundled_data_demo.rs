@@ -9,6 +9,8 @@
 //!   cargo run --example bundled_data_demo --features bundled-data
 //!   cargo run --example bundled_data_demo --features bundled-data-en,bundled-data-de
 
+mod scratch;
+
 fn main() -> std::io::Result<()> {
     if !cfg!(feature = "bundled-data") && espeak_ng::bundled_languages().is_empty() {
         eprintln!("This example requires bundled data features");
@@ -22,17 +24,16 @@ fn main() -> std::io::Result<()> {
 
     #[cfg(feature = "bundled-data")]
     {
-        // Create a temporary directory for the data
-        let data_dir = std::env::temp_dir().join("espeak-ng-bundled-demo");
-        std::fs::create_dir_all(&data_dir)?;
+        let scratch = scratch::ScratchDir::create("espeak-ng-bundled-demo")?;
+        let data_dir = scratch.path();
 
         println!("Installing bundled data → {}", data_dir.display());
-        espeak_ng::install_bundled_data(&data_dir)?;
-        println!("  {} files installed", count_files(&data_dir));
+        espeak_ng::install_bundled_data(data_dir)?;
+        println!("  {} files installed", count_files(data_dir));
 
         // Use the extracted data
         let engine =
-            espeak_ng::EspeakNg::with_data_dir("en", &data_dir).expect("failed to init engine");
+            espeak_ng::EspeakNg::with_data_dir("en", data_dir).expect("failed to init engine");
 
         let test_cases = [
             ("en", "hello world"),
@@ -46,7 +47,7 @@ fn main() -> std::io::Result<()> {
         println!("\nText → IPA (using bundled data):");
         for (lang, text) in &test_cases {
             let engine =
-                espeak_ng::EspeakNg::with_data_dir(lang, &data_dir).expect("failed to init engine");
+                espeak_ng::EspeakNg::with_data_dir(lang, data_dir).expect("failed to init engine");
             let ipa = engine.text_to_phonemes(text).unwrap_or_default();
             println!("  [{lang}] {text:20} → {ipa}");
         }
@@ -55,16 +56,13 @@ fn main() -> std::io::Result<()> {
         let (samples, rate) = engine.synth("hello world").expect("synth failed");
         println!("\nSynthesis: {} samples at {} Hz", samples.len(), rate);
 
-        // Clean up
-        std::fs::remove_dir_all(&data_dir)?;
-        println!("\nTemp dir cleaned up. Done.");
         Ok(())
     }
 
     #[cfg(not(feature = "bundled-data"))]
     {
-        let data_dir = std::env::temp_dir().join("espeak-ng-bundled-demo");
-        std::fs::create_dir_all(&data_dir)?;
+        let scratch = scratch::ScratchDir::create("espeak-ng-bundled-demo")?;
+        let data_dir = scratch.path();
 
         let selected = espeak_ng::bundled_languages();
         println!(
@@ -72,8 +70,8 @@ fn main() -> std::io::Result<()> {
             selected,
             data_dir.display()
         );
-        espeak_ng::install_bundled_languages(&data_dir, selected)?;
-        println!("  {} files installed", count_files(&data_dir));
+        espeak_ng::install_bundled_languages(data_dir, selected)?;
+        println!("  {} files installed", count_files(data_dir));
 
         let test_cases = [
             ("en", "hello world"),
@@ -93,13 +91,11 @@ fn main() -> std::io::Result<()> {
                 continue;
             }
             let engine =
-                espeak_ng::EspeakNg::with_data_dir(lang, &data_dir).expect("failed to init engine");
+                espeak_ng::EspeakNg::with_data_dir(lang, data_dir).expect("failed to init engine");
             let ipa = engine.text_to_phonemes(text).unwrap_or_default();
             println!("  [{lang}] {text:20} -> {ipa}");
         }
 
-        std::fs::remove_dir_all(&data_dir)?;
-        println!("\nTemp dir cleaned up. Done.");
         Ok(())
     }
 }

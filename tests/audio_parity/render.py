@@ -60,9 +60,9 @@ def render_row(job):
     binary, data, out, row_id, lang, text = job
     wav = os.path.join(out, row_id + ".wav")
     code, _ = run(binary, data, ["-v", lang, *SPEECH_FLAGS, "-w", wav], text)
-    _, ipa = run(binary, data, ["-q", "--ipa", "-v", lang], text)
-    _, mnemonics = run(binary, data, ["-q", "-x", "-v", lang], text)
-    return row_id, code, ipa, mnemonics
+    ipa_code, ipa = run(binary, data, ["-q", "--ipa", "-v", lang], text)
+    x_code, mnemonics = run(binary, data, ["-q", "-x", "-v", lang], text)
+    return row_id, code or ipa_code or x_code, ipa, mnemonics
 
 
 def main():
@@ -80,6 +80,8 @@ def main():
             f.write(f"{row_id}\t{ipa}\t{mnemonics}\n")
     failed = [r[0] for r in results if r[1] != 0]
     print(f"{a.engine}: {len(results)} rows rendered, {len(failed)} failed {failed[:10]}")
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

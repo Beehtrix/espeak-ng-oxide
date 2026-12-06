@@ -9,9 +9,7 @@ eSpeak NG: `not installed`
 > Times are wall-clock per operation (lower is better).  
 > Throughput is input bytes or elements processed per second (higher is better).  
 > **Rust** rows show the pure-Rust implementation; rows marked **c\_cli** call
-> the `espeak-ng` binary as a subprocess (includes process-spawn overhead).  
-> During the stub phase, Rust `text_to_ipa` rows measure error-path overhead
-> only and will be replaced by real numbers as each module is implemented.
+> the `espeak-ng` binary as a subprocess (includes process-spawn overhead).
 
 ---
 

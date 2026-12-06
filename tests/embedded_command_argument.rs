@@ -2303,7 +2303,8 @@ const ROWS: &[Row] = &[
 
 /// Fields this port does not reproduce, for causes outside the embedded command:
 /// - `a` and `b` in ru, uk and cmn read differently from C with or without the command
-///   (the `(en)` switch markers); cmn WAV and events differ in every row (Mandarin clause pauses).
+///   (the `(en)` switch markers); cmn WAV and events differ in every row that speaks (Mandarin
+///   clause pauses).
 /// - ja, ru and uk differ when a command sits between two words of another language (the
 ///   switch back to the first language) and in the word event that follows a command.
 /// - en `a` before a number: C stresses it after a command (`,eI`), the port does not.
@@ -2331,7 +2332,7 @@ const UNMATCHED: &[(&str, &str, u8)] = &[
     ("ja", "ab \u{1}P cd", ALL),
     ("cmn", "a \u{1}B0 b", ALL),
     ("cmn", "a \u{1}B. b", ALL),
-    ("cmn", "a \u{1}S5 b", ALL),
+    ("cmn", "a \u{1}S5 b", X | WAV | EVENTS),
     ("cmn", "a \u{1}R b", ALL),
 ];
 
@@ -2340,8 +2341,28 @@ fn fields_checked(&(voice, input, .., fields): &Row) -> u8 {
         .iter()
         .find(|&&(v, i, _)| (v, i) == (voice, input))
         .map_or(0, |&(_, _, f)| f);
-    let cmn_audio = if voice == "cmn" { WAV | EVENTS } else { 0 };
+    // `\x01B2` alone speaks nothing, so Mandarin matches there.
+    let cmn_audio = if voice == "cmn" && input != "\u{1}B2" {
+        WAV | EVENTS
+    } else {
+        0
+    };
     fields & !skipped & !cmn_audio
+}
+
+#[test]
+fn a_masked_field_that_matches_c_fails() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let panic = std::panic::catch_unwind(|| assert_rows(&ROWS[..1], |_| 0))
+        .expect_err("a masked field that matches C must fail");
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(message.contains("now matches C"), "panic: {message}");
 }
 
 #[test]

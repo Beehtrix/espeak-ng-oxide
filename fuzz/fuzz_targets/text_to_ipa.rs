@@ -25,7 +25,12 @@ fuzz_target!(|data: &[u8]| {
         // Loading the data is most of the cost of a call.
         let translator = translators
             .entry(lang)
-            .or_insert_with(|| Translator::new(lang, Some(dir)).expect("bundled voice"));
+            .or_insert_with(|| {
+                let translator = Translator::new(lang, Some(dir)).expect("bundled voice");
+                // `new` loads no dictionaries or phoneme data, so a load failure only shows in a translation.
+                translator.text_to_ipa("a").expect("bundled voice loads");
+                translator
+            });
         let _ = translator.text_to_ipa(&text);
         let _ = translator.text_to_ipa_ssml(&text);
     });

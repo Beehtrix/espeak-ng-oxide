@@ -22,6 +22,8 @@ static SAMPLES: Mutex<Vec<i16>> = Mutex::new(Vec::new());
 
 const TEXT: &[u8] = b"Hello world. How are you today? Fine, thanks.\0";
 
+/// # Safety
+/// `wav` is null or holds `count` samples.
 unsafe extern "C" fn collect(wav: *mut i16, count: c_int, _events: *mut EspeakEvent) -> c_int {
     if !wav.is_null() {
         let chunk = std::slice::from_raw_parts(wav, usize::try_from(count).unwrap_or(0));
@@ -41,6 +43,7 @@ fn data_parent() -> Option<CString> {
 }
 
 fn initialize(parent: &CString) -> c_int {
+    // SAFETY: both strings are NUL-terminated and `collect` matches the callback type.
     unsafe {
         let rate = espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS, 0, parent.as_ptr(), 0);
         espeak_SetSynthCallback(Some(collect));
@@ -56,6 +59,7 @@ fn synth() -> (c_int, Vec<i16>) {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clear();
     let mut uid: c_uint = 0;
+    // SAFETY: `TEXT` is NUL-terminated UTF-8 and `uid` is writable.
     let status = unsafe {
         espeak_Synth(
             TEXT.as_ptr().cast::<c_void>(),
@@ -147,6 +151,7 @@ fn a_panic_during_initialize_and_setup_calls_returns_the_error_default() {
     let (_, baseline) = synth();
 
     fault::arm(1);
+    // SAFETY: the name is a NUL-terminated literal.
     let status = unsafe { espeak_SetVoiceByName(c"de".as_ptr()) };
     fault::disarm();
     assert_eq!(status, EE_INTERNAL_ERROR);
@@ -156,6 +161,7 @@ fn a_panic_during_initialize_and_setup_calls_returns_the_error_default() {
     fault::disarm();
     assert_eq!(status, EE_INTERNAL_ERROR);
 
+    // SAFETY: the name is a NUL-terminated literal.
     assert_eq!(unsafe { espeak_SetVoiceByName(c"en".as_ptr()) }, EE_OK);
     assert_eq!(espeak_SetParameter(1, 175, 0), EE_OK);
     let (status, again) = synth();

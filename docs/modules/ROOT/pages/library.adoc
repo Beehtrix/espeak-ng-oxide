@@ -35,4 +35,4 @@ The samples are mono, 16-bit.
 
 `encoding`, `phoneme`, `dictionary`, `translate` and `synthesize` are complete. The pipeline mirrors the C function boundaries, so a C function name finds its Rust counterpart.
 
-Every fallible call returns `Result`. No reachable path panics.
+Fallible calls return `Result`. Panics are still possible; `tests/lint/ceilings.json` caps the panic sites and only goes down.

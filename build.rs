@@ -212,8 +212,7 @@ fn download_file(url: &str, dest: &Path) {
     assert!(
         wget_ok,
         "[bundled-espeak] failed to download {url}\n\
-         Neither `curl` nor `wget` succeeded.\n\
-         Set ESPEAK_NG_SOURCE_DIR to a pre-extracted source directory to skip the download."
+         Neither `curl` nor `wget` succeeded."
     );
 }
 

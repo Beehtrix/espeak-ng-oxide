@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A failed CLI, probe or engine run now fails the test, fuzz target, tool or benchmark that made it, and a masked difference from C that disappears fails its test. Debug tests that asserted nothing are gone, and `french_numbers` compares whole outputs with C (#150).
+- The README, contributing guide, site and doc comments match the code on the data directory order, features, project layout, voice variants, panics and the golden ratchets' C requirement, and the missing safety notes are written (#152).
+- The bundled-data examples delete only the temp directory they created, and `benches/bench.sh` reads this run's results from Cargo's target directory or fails. Five one-off debug examples and stale stub text are gone (#153).
+- A zero-length or unreadable `phondata` file fails with an error that names the file; before, synthesis exited 0 with shorter audio (#102).
+- Public functions no longer panic on extreme arguments: `set_parameter_relative`, a huge `WordGap`, a relative embedded rate, a voice `stressAdd`, an MBROLA line with a multibyte character at column 39, syllable stress of 8 or more in `calc_pitches`, and `change_tempo` at a sample rate below 65 Hz or a near-zero speed. `utf8_encode_one` returns `None` for a short buffer or a non-scalar code point, where it returned a byte count and panicked (#146).
+- `scripts/publish.sh` exits non-zero for an unknown `--from` crate, a failing `cargo metadata` or a failing index query. Its preflight also fails when a data file has no owning data crate or two (#148).
+- `--write-ceilings` of the golden, WAV and lint ratchets refuses to raise a ceiling; the golden ones take `--allow-raise`. The lint ratchet fails when a lint has no ceiling, and the parity gate reports a deleted ceiling key (#149).
+- The Linux golden workflow runs every test target instead of a hand-kept list that missed 100 test files, and a release waits for it. CI's `cargo test` commands use `--locked`, and the lint job pins `clippy-sarif` and `sarif-fmt` (#151).
 - The harmonic-table squaring in the built-in synthesizer is computed in 64 bits, so very loud overlapping formant peaks cannot overflow it.
 - The engine reads the installed voice list once per synthesis call and loads the `+variant` parameters once per voice it builds; other modules still read these files themselves.
 - The `bundled-espeak` build verifies the SHA-256 of the downloaded espeak-ng source and refuses a file that does not match.
@@ -69,6 +77,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Twenty one-off `debug_*` examples left from early porting; `debug_symbol` and `debug_suffix` stay.
 - The library no longer reads the debugging variables `ESPEAK_DEBUG_RULES`, `ESPEAK_RS_DEBUG_STRESS`, `ESPEAK_RS_SPDUMP` and `ESPEAK_RS_DUMP_FRAMES`, so it prints nothing and writes no file on their account. `scripts/dump_c_frames.sh` and `scripts/compare_frames.py`, which compared the frame dumps, are removed.
+- `scripts/publish_all_crates.py`; publish with `scripts/publish.sh` (#148).
 
 ## [0.3.0] - 2026-12-01
 

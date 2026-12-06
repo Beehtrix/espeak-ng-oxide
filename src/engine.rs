@@ -136,7 +136,7 @@ pub struct VoiceSpec {
     pub age: u8,
     /// `+variant` acoustic modifier parsed from the voice name (`en+f3` →
     /// `Some("f3")`), corresponding to a file in `espeak-ng-data/voices/!v/`.
-    /// The variant's acoustic parameters are not yet applied to synthesis.
+    /// Synthesis applies it on top of the base voice.
     pub variant: Option<String>,
 }
 
@@ -597,7 +597,7 @@ impl EspeakNg {
     /// Equivalent to `espeak_ng_SetParameter(parameter, value, /*relative=*/1)`.
     pub fn set_parameter_relative(&mut self, param: Parameter, delta: i32) {
         let current = self.get_parameter(param);
-        self.set_parameter(param, current + delta);
+        self.set_parameter(param, current.saturating_add(delta));
     }
 
     /// Get the current value of a parameter.
@@ -1653,11 +1653,12 @@ impl EspeakNg {
     }
 
     fn load_phdata(&self) -> Result<PhonemeData> {
-        PhonemeData::load(&self.data_dir).map_err(|_| {
-            Error::VoiceNotFound(format!(
+        PhonemeData::load(&self.data_dir).map_err(|err| match err {
+            Error::Io(_) => Error::VoiceNotFound(format!(
                 "phoneme data not found in {}",
                 self.data_dir.display()
-            ))
+            )),
+            damaged => damaged,
         })
     }
 
@@ -1937,7 +1938,7 @@ fn stress_lengths_with_adds(
     }
     for add in [file_add, variant_add] {
         for (slot, &x) in out.iter_mut().zip(add) {
-            *slot += x;
+            *slot = slot.saturating_add(x);
         }
     }
     Some(out.map(|x| x.max(0) as u32))
@@ -2318,7 +2319,7 @@ mod tests {
     #[test]
     fn voice_spec_parses_variant_suffix() {
         // `en+f3`: base language selects the data, `+f3` is stored as the
-        // acoustic variant (not yet applied).
+        // acoustic variant.
         let v = VoiceSpec::by_name("en+f3");
         assert_eq!(v.effective_lang(), "en");
         assert_eq!(v.variant.as_deref(), Some("f3"));
@@ -2379,6 +2380,13 @@ mod tests {
 
         engine.set_parameter(Parameter::Rate, -9999);
         assert_eq!(engine.get_parameter(Parameter::Rate), 80);
+    }
+
+    #[test]
+    fn stress_adds_saturate() {
+        let out = stress_lengths_with_adds([i32::MAX; 8], None, &[1]);
+
+        assert_eq!(out.map(|lengths| lengths[0]), Some(i32::MAX as u32));
     }
 
     #[test]

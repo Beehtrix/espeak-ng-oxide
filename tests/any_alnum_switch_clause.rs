@@ -28,7 +28,7 @@ const ROWS: &[Row] = &[
         62112,
         0x4342d73b36349412,
         0x74cb4227725d7e5c,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "en",
@@ -38,7 +38,7 @@ const ROWS: &[Row] = &[
         62512,
         0x087dcdda4bbf1917,
         0x1c8da0c538cd4a60,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "en",
@@ -48,7 +48,7 @@ const ROWS: &[Row] = &[
         62112,
         0x4342d73b36349412,
         0x4f560be9564010e9,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "en",
@@ -68,7 +68,7 @@ const ROWS: &[Row] = &[
         71328,
         0x75defbfe175691e1,
         0xd008ff6a352c2560,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "en",
@@ -88,7 +88,7 @@ const ROWS: &[Row] = &[
         77584,
         0x2a648095415437ea,
         0x66b7c6e223ef5b56,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "uk",
@@ -108,7 +108,7 @@ const ROWS: &[Row] = &[
         77584,
         0x2a648095415437ea,
         0xde5b657933f6a416,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "uk",
@@ -128,7 +128,7 @@ const ROWS: &[Row] = &[
         92420,
         0x34da4711014145df,
         0xf818346c16192e98,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "uk",
@@ -148,7 +148,7 @@ const ROWS: &[Row] = &[
         56950,
         0x968d8ad3a75b7539,
         0x564593cc93bf1704,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "uk",
@@ -208,7 +208,7 @@ const ROWS: &[Row] = &[
         54820,
         0x1622780cdabedec3,
         0x60471759ab2379db,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "el",
@@ -218,7 +218,7 @@ const ROWS: &[Row] = &[
         55584,
         0x5de96e4cfdfc52c0,
         0x3ec8fca4c601db74,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "el",
@@ -228,7 +228,7 @@ const ROWS: &[Row] = &[
         54820,
         0x1622780cdabedec3,
         0xdac5b5da62407c5e,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "el",
@@ -248,7 +248,7 @@ const ROWS: &[Row] = &[
         64592,
         0xd6bd794a55919a3c,
         0x56e20d1ccf2af895,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "el",
@@ -268,7 +268,7 @@ const ROWS: &[Row] = &[
         40012,
         0xff97aeb04fc298e0,
         0x2948ddb938585f0d,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "el",
@@ -478,7 +478,7 @@ const ROWS: &[Row] = &[
         42152,
         0x869122f954b9df5a,
         0x36af98b3b6c71514,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ar",
@@ -578,7 +578,7 @@ const ROWS: &[Row] = &[
         42222,
         0x3d4a7f9f21262962,
         0x283b3538e15fef9a,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ko",
@@ -678,7 +678,7 @@ const ROWS: &[Row] = &[
         37730,
         0x160308b5cf7adcb8,
         0x46e2ba8b492a2189,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "hi",
@@ -778,7 +778,7 @@ const ROWS: &[Row] = &[
         42152,
         0x25ee6e4a5a7909ba,
         0x36af98b3b6c71514,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ru",
@@ -868,7 +868,7 @@ const ROWS: &[Row] = &[
         42152,
         0x869122f954b9df5a,
         0x36af98b3b6c71514,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "he",

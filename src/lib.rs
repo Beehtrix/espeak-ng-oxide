@@ -122,10 +122,10 @@ pub mod analysis;
 /// Install all bundled eSpeak NG data files into `dest_dir`.
 ///
 /// Only available when the `bundled-data` Cargo feature is enabled.  The
-/// three data sub-crates (`espeak-ng-data-phonemes`, `espeak-ng-data-dict-ru`,
-/// `espeak-ng-data-dicts`) embed every data file at compile time; this
-/// function extracts them to a user-supplied directory so the engine can
-/// read them.
+/// data sub-crates (`espeak-ng-data-phonemes`, `espeak-ng-data-dicts` and the
+/// `ru`, `fo` and `ps` dictionary crates) embed every data file at compile
+/// time; this function extracts them to a user-supplied directory so the
+/// engine can read them.
 ///
 /// The call is **idempotent** — running it multiple times on the same
 /// directory is safe (files are simply overwritten).

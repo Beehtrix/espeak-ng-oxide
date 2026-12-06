@@ -39,6 +39,10 @@ const MIN_DROP: [i32; 8] = [6, 7, 9, 9, 20, 20, 20, 25];
 /// Pitch change during the main part of the clause, indexed by stress.
 const DROPS_0: [i32; 8] = [9, 9, 16, 16, 16, 23, 55, 32];
 
+fn drop_for(stress: u8) -> i32 {
+    DROPS_0[usize::from(stress).min(DROPS_0.len() - 1)]
+}
+
 // Overflow tables: 64ths of the body pitch range.
 const OFLOW: [i8; 5] = [0, 40, 24, 8, 0];
 const OFLOW_EMF: [i8; 5] = [10, 52, 32, 20, 10];
@@ -749,7 +753,6 @@ impl HeadState {
         syl_ix: usize,
         stress: u8,
     ) {
-        let drops = &DROPS_0;
         if stress >= PRIMARY {
             self.restart_unstressed_run(syls, syl_ix);
             syls[syl_ix].stress = PRIMARY_STRESSED;
@@ -757,7 +760,7 @@ impl HeadState {
             set_pitch(&mut syls[syl_ix], self.pitch / 256, tune.stressed_drop);
         } else if stress >= HEAD_SECONDARY {
             self.restart_unstressed_run(syls, syl_ix);
-            set_pitch(&mut syls[syl_ix], self.pitch / 256, drops[stress as usize]);
+            set_pitch(&mut syls[syl_ix], self.pitch / 256, drop_for(stress));
         } else {
             let unstressed_inc = if self.n_unstressed > 1 {
                 (tune.unstr_end[self.stage] as i32 - tune.unstr_start[self.stage] as i32)
@@ -768,7 +771,7 @@ impl HeadState {
             let base = self.pitch / 256
                 + tune.unstr_start[self.stage] as i32
                 + unstressed_inc * self.unstressed_ix;
-            set_pitch(&mut syls[syl_ix], base, drops[stress as usize]);
+            set_pitch(&mut syls[syl_ix], base, drop_for(stress));
             self.unstressed_ix += 1;
         }
     }
@@ -790,7 +793,6 @@ fn calc_pitch_segment(
     continuing: bool,
 ) -> usize {
     const CONTINUE_TAB: [i8; 5] = [-26, 32, 20, 8, 0];
-    let drops = &DROPS_0;
     let pitch_range = (th.body_end as i32 - th.body_start as i32) * 256;
     let pitch_range_abs = pitch_range.abs();
 
@@ -839,14 +841,14 @@ fn calc_pitch_segment(
 
         if stress >= PRIMARY {
             syls[ix].stress = PRIMARY_STRESSED;
-            set_pitch(&mut syls[ix], pitch / 256, drops[stress as usize]);
+            set_pitch(&mut syls[ix], pitch / 256, drop_for(stress));
         } else if stress >= SECONDARY {
-            set_pitch(&mut syls[ix], pitch / 256, drops[stress as usize]);
+            set_pitch(&mut syls[ix], pitch / 256, drop_for(stress));
         } else {
             // unstressed: drop the pitch if the previous syllable was stressed
             let prev_stressed = ix > 0 && (syls[ix - 1].stress & 0x3f) >= SECONDARY;
             let base = pitch / 256 - if prev_stressed { th.body_lower_u } else { 0 };
-            set_pitch(&mut syls[ix], base, drops[stress as usize]);
+            set_pitch(&mut syls[ix], base, drop_for(stress));
         }
 
         ix += 1;

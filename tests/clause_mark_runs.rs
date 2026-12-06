@@ -159,6 +159,12 @@ fn announced_underscore_matches_c() {
 }
 
 #[test]
+#[should_panic(expected = "espeak_cli failed")]
+fn a_failing_cli_run_fails_the_comparison() {
+    c_text::text(&["--phonout=/nonexistent-dir/out"], "a");
+}
+
+#[test]
 fn phonemes_match_c() {
     assert_text(TEXT_CASES);
 }

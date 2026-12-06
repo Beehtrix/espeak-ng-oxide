@@ -451,7 +451,7 @@ impl<'a> ListBuilder<'a> {
         if let Some(units) = self.inserted.take() {
             p.inserted = true;
             if units > 0 && typ == PH_PAUSE {
-                self.gaps.push((self.list.len(), units * 14));
+                self.gaps.push((self.list.len(), units.saturating_mul(14)));
             }
         }
     }

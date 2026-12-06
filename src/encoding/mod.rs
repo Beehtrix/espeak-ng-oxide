@@ -317,35 +317,14 @@ pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
 /// Encode a Unicode codepoint as UTF-8.
 ///
 /// Mirrors `utf8_out()` / `out_ptr` logic from various files.
-/// Returns the number of bytes written into `buf` (1–4).
-///
-/// # Panics
-/// Panics in debug builds if `cp` is not a valid Unicode scalar value or if
-/// `buf` is too small.
-pub fn utf8_encode_one(cp: u32, buf: &mut [u8]) -> usize {
-    if cp < 0x80 {
-        debug_assert!(!buf.is_empty());
-        buf[0] = cp as u8;
-        1
-    } else if cp < 0x800 {
-        debug_assert!(buf.len() >= 2);
-        buf[0] = 0xC0 | (cp >> 6) as u8;
-        buf[1] = 0x80 | (cp & 0x3F) as u8;
-        2
-    } else if cp < 0x10000 {
-        debug_assert!(buf.len() >= 3);
-        buf[0] = 0xE0 | (cp >> 12) as u8;
-        buf[1] = 0x80 | ((cp >> 6) & 0x3F) as u8;
-        buf[2] = 0x80 | (cp & 0x3F) as u8;
-        3
-    } else {
-        debug_assert!(buf.len() >= 4);
-        buf[0] = 0xF0 | (cp >> 18) as u8;
-        buf[1] = 0x80 | ((cp >> 12) & 0x3F) as u8;
-        buf[2] = 0x80 | ((cp >> 6) & 0x3F) as u8;
-        buf[3] = 0x80 | (cp & 0x3F) as u8;
-        4
-    }
+/// Returns the number of bytes written into `buf` (1–4), or `None`, writing
+/// nothing, when `cp` is not a Unicode scalar value or `buf` is too small.
+pub fn utf8_encode_one(cp: u32, buf: &mut [u8]) -> Option<usize> {
+    let ch = char::from_u32(cp)?;
+    let len = ch.len_utf8();
+    let out = buf.get_mut(..len)?;
+    ch.encode_utf8(out);
+    Some(len)
 }
 
 // ---------------------------------------------------------------------------
@@ -690,7 +669,7 @@ mod tests {
     #[test]
     fn utf8_encode_ascii() {
         let mut buf = [0u8; 4];
-        assert_eq!(utf8_encode_one(b'A' as u32, &mut buf), 1);
+        assert_eq!(utf8_encode_one(b'A' as u32, &mut buf), Some(1));
         assert_eq!(buf[0], b'A');
     }
 
@@ -698,7 +677,7 @@ mod tests {
     fn utf8_encode_two_byte() {
         let mut buf = [0u8; 4];
         let n = utf8_encode_one(0x00E9, &mut buf); // é
-        assert_eq!(n, 2);
+        assert_eq!(n, Some(2));
         assert_eq!(&buf[..2], &[0xC3, 0xA9]);
     }
 
@@ -706,7 +685,7 @@ mod tests {
     fn utf8_encode_three_byte() {
         let mut buf = [0u8; 4];
         let n = utf8_encode_one(0x20AC, &mut buf); // €
-        assert_eq!(n, 3);
+        assert_eq!(n, Some(3));
         assert_eq!(&buf[..3], &[0xE2, 0x82, 0xAC]);
     }
 
@@ -714,8 +693,28 @@ mod tests {
     fn utf8_encode_four_byte() {
         let mut buf = [0u8; 4];
         let n = utf8_encode_one(0x1F600, &mut buf); // 😀
-        assert_eq!(n, 4);
+        assert_eq!(n, Some(4));
         assert_eq!(&buf[..4], &[0xF0, 0x9F, 0x98, 0x80]);
+    }
+
+    #[test]
+    fn utf8_encode_refuses_a_short_buffer() {
+        for (cp, needed) in [(0x41, 1), (0xE9, 2), (0x20AC, 3), (0x1F600, 4)] {
+            let mut buf = [0u8; 4];
+
+            let written = utf8_encode_one(cp, &mut buf[..needed - 1]);
+
+            assert_eq!((written, buf), (None, [0u8; 4]), "cp=U+{cp:04X}");
+        }
+    }
+
+    #[test]
+    fn utf8_encode_refuses_a_code_point_that_is_not_a_scalar_value() {
+        for cp in [0xD800, 0xDFFF, 0x11_0000, u32::MAX] {
+            let mut buf = [0u8; 4];
+
+            assert_eq!(utf8_encode_one(cp, &mut buf), None, "cp={cp:#X}");
+        }
     }
 
     // ---- Encoding::from_name -----------------------------------------------

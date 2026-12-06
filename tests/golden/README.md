@@ -23,7 +23,7 @@ When a change fixes rows, the script prints `LOWER THE CEILING` for that languag
 
     python3 -I tests/golden/check.py --write-ceilings
 
-and commit the new `ceilings.json`. Ceilings may only go down. Raising one needs a stated reason in the commit.
+and commit the new `ceilings.json`. Ceilings may only go down: `--write-ceilings` writes nothing when a count rose. A baseline recaptured from a newer C can raise one legitimately; add `--allow-raise` and state the reason in the commit. `python3 -I tests/golden/test_ratchet.py` tests these rules. `python3 -I tests/golden/test_tools.py` tests that `gaps.py`, `tests/audio_parity/render.py` and `scripts/oracle_sweep.py` fail on a failed engine run or mismatched input.
 
 ## WAV and event ratchet
 
@@ -49,7 +49,7 @@ Capture the baseline from C `f0fb11a8` (build from `git archive f0fb11a8`, not a
 
 `<c>` is the C source tree and `<b>` its CMake build directory (`<b>/espeak-ng-data` is the data). Then set the ceilings to the true counts with `python3 -I tests/golden/wav_events.py --write-ceilings` (only for the captured languages; other entries stay).
 
-Lower a ceiling: when the check prints `LOWER THE CEILING`, run `--write-ceilings` and commit `wav_ceilings.json`. Raising one needs a stated reason in the commit.
+Lower a ceiling: when the check prints `LOWER THE CEILING`, run `--write-ceilings` and commit `wav_ceilings.json`. A rise needs `--allow-raise` and a stated reason in the commit.
 
 ## Measured on dengjen.3 (refreshed bundled data)
 

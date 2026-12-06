@@ -56,11 +56,17 @@ fn overlap_add(out: &mut Vec<i16>, down: &[i16], up: &[i16], n: usize) {
 pub fn change_tempo(pcm: &[i16], speed: f64, sample_rate: u32) -> Vec<i16> {
     let min_p = (sample_rate as f64 / MAX_PITCH_HZ) as usize;
     let max_p = (sample_rate as f64 / MIN_PITCH_HZ) as usize;
-    if !(speed.is_finite()) || (speed - 1.0).abs() < 1e-3 || speed <= 0.0 || pcm.len() < 2 * max_p {
+    if !(speed.is_finite())
+        || (speed - 1.0).abs() < 1e-3
+        || speed <= 0.0
+        || max_p == 0
+        || pcm.len() < 2 * max_p
+    {
         return pcm.to_vec();
     }
 
-    let mut out: Vec<i16> = Vec::with_capacity((pcm.len() as f64 / speed) as usize + max_p);
+    let expected_len = ((pcm.len() as f64 / speed) as usize).min(2 * pcm.len());
+    let mut out: Vec<i16> = Vec::with_capacity(expected_len + max_p);
     let mut pos = 0usize;
 
     while pos + 2 * max_p <= pcm.len() {

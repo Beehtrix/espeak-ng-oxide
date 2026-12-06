@@ -7,7 +7,8 @@ the C espeak-ng baseline in tests/golden/wav/<lang>.tsv. Fails if a language
 has more differing rows than tests/golden/wav_ceilings.json allows.
 
     python3 -I tests/golden/wav_events.py [--binary PATH] [--data DIR] [--events-bin PATH]
-                                          [--langs a,b] [--show N] [--write-ceilings]
+                                          [--langs a,b] [--show N]
+                                          [--write-ceilings [--allow-raise]]
     python3 -I tests/golden/wav_events.py --capture --c-bin PATH --c-probe PATH --c-data DIR
                                           [--langs a,b]
 
@@ -27,6 +28,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, HERE)
+
+import ratchet  # noqa: E402
+
 SAMPLE = 40
 FLAGS = "0x1000"
 CEILINGS = os.path.join(HERE, "wav_ceilings.json")
@@ -238,11 +243,7 @@ def check_main():
     if "--write-ceilings" in sys.argv:
         merged = json.load(open(CEILINGS, encoding="utf-8")) if os.path.exists(CEILINGS) else {}
         merged.update(measured)
-        with open(CEILINGS, "w", encoding="utf-8") as f:
-            json.dump(merged, f, indent=2, sort_keys=True)
-            f.write("\n")
-        print("ceilings written")
-        return 0
+        return ratchet.write_ceilings(CEILINGS, merged, "--allow-raise" in sys.argv)
     with open(CEILINGS, encoding="utf-8") as f:
         failed, lines = verdict(measured, json.load(f))
     print("\n".join(lines))

@@ -116,7 +116,10 @@ impl MbrolaTable {
         for raw in source.lines() {
             // C reads at most 39 bytes per line (`fgets(buf, sizeof(phoneme))`),
             // so a longer line is truncated rather than wrapped.
-            let line = &raw[..raw.len().min(39)];
+            let line = &raw[..(0..=raw.len().min(39))
+                .rev()
+                .find(|&i| raw.is_char_boundary(i))
+                .unwrap_or(0)];
             let line = match line.find("//") {
                 Some(ix) => &line[..ix],
                 None => line,

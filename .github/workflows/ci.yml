@@ -29,9 +29,9 @@ jobs:
       matrix:
         include:
           - name: test (baseline)
-            command: cargo test
+            command: cargo test --locked
           - name: test (c-oracle parity)
-            command: cargo test --features "c-oracle,bundled-espeak"
+            command: cargo test --locked --features "c-oracle,bundled-espeak"
           - name: test (bundled data)
             command: cargo test --locked --release -p espeak-ng-oxide --features bundled-data --test bundled_data_complete
           # Without `bundled-data`, so the tests can assert that other languages stay absent.
@@ -82,6 +82,9 @@ jobs:
       - name: Publish budget against stub cargo and curl
         run: bash tests/publish/budget.sh
 
+      - name: Publish failure paths against stub cargo and curl
+        run: bash tests/publish/failures.sh
+
   # No audio device or C library is involved: the default build is pure Rust.
   cross-platform:
     name: test (${{ matrix.os }})
@@ -109,7 +112,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Tests
-        run: cargo test --release --no-fail-fast -p espeak-ng-oxide
+        run: cargo test --locked --release --no-fail-fast -p espeak-ng-oxide
 
   wasm:
     name: build (${{ matrix.target }})

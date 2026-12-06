@@ -341,8 +341,7 @@ def main() -> None:
     langs = [dict_path.name.removesuffix("_dict") for dict_path in dict_files]
     update_root_files(langs)
 
-    generated = 0
-    updated = 0
+    changed = 0
 
     for dict_path in dict_files:
         lang = dict_path.name.removesuffix("_dict")
@@ -377,14 +376,10 @@ def main() -> None:
             shutil.copyfile(dict_path, target_dict_path)
             created_here = True
 
-        if created_here:
-            if (crate_dir / "Cargo.toml").exists() and (crate_dir / "src" / "lib.rs").exists():
-                updated += 1
-            else:
-                generated += 1
+        changed += created_here
 
     total = len(dict_files) - 1
-    print(f"generated or updated {updated + generated} per-language crates ({total} non-Russian dictionaries)")
+    print(f"generated or updated {changed} per-language crates ({total} non-Russian dictionaries)")
 
 
 if __name__ == "__main__":

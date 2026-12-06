@@ -39,7 +39,20 @@ fn differences(row: &Row, checked: u8) -> Vec<String> {
         .collect()
 }
 
-/// Panics with every checked field that differs; `checked` picks the fields of a row.
+/// The fields outside `checked` that no longer differ from C.
+fn stale_masks(row: &Row, checked: u8) -> Vec<String> {
+    let &(voice, input, ..) = row;
+    let differing = differences(row, ALL & !checked);
+    [(X, "-x"), (IPA, "--ipa"), (WAV, "wav"), (EVENTS, "events")]
+        .into_iter()
+        .filter(|&(field, _)| checked & field == 0)
+        .map(|(_, name)| format!("{voice} {name} {input:?}"))
+        .filter(|field| !differing.contains(field))
+        .collect()
+}
+
+/// Panics with every checked field that differs from C and every other field that matches it;
+/// `checked` picks the fields of a row.
 pub fn assert_rows(rows: &[Row], checked: impl Fn(&Row) -> u8) {
     if crate::repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
@@ -49,4 +62,13 @@ pub fn assert_rows(rows: &[Row], checked: impl Fn(&Row) -> u8) {
         .flat_map(|row| differences(row, checked(row)))
         .collect();
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
+    let stale: Vec<String> = rows
+        .iter()
+        .flat_map(|row| stale_masks(row, checked(row)))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "now matches C, unmask:\n{}",
+        stale.join("\n")
+    );
 }

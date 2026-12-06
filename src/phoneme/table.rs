@@ -15,7 +15,7 @@ use super::N_PHONEME_TAB_NAME;
 /// ```text
 /// offset 0  u32  mnemonic   up to 4 ASCII chars, first char in LSB
 /// offset 4  u32  phflags    bits 16-19 = place of articulation
-/// offset 8  u16  program    byte offset into phondata
+/// offset 8  u16  program    index into phonindex, in 16-bit words
 /// offset 10 u8   code       phoneme index (0-255)
 /// offset 11 u8   type       phVOWEL / phSTOP / phPAUSE etc.
 /// offset 12 u8   start_type
@@ -29,7 +29,7 @@ pub struct PhonemeTab {
     pub mnemonic: u32,
     /// Flag bits; bits 16-19 encode place of articulation.
     pub phflags: u32,
-    /// Byte offset into `phondata` for this phoneme's synthesis program.
+    /// Index into `phonindex`, in 16-bit words, of this phoneme's program.
     pub program: u16,
     /// Index of this phoneme within the active table (0-255).
     pub code: u8,

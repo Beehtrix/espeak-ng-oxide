@@ -24,8 +24,6 @@ The C library is used as an oracle: the Rust implementation must produce
 | `translate`    | ✅ Complete   | Full text → IPA pipeline, multi-language, numbers, punctuation         |
 | `synthesize`   | ✅ Complete   | Full harmonic synthesis reading espeak-ng binary phoneme data          |
 
-**319 tests passing** — 27/27 IPA oracle comparisons + 10 synthesis integration tests.
-
 **Two synthesis paths are available:**
 
 | Path | How | Quality |
@@ -131,7 +129,7 @@ assert_eq!(rate, 22050);
 - IPA string extraction via bytecode scanner (`phoneme_ipa_string`):
   - Handles `i_IPA_NAME` instructions
   - Correctly handles synthesis-only phonemes (first instruction ≥ `i_FMT`)
-  - Language-specific scanning depth to avoid bleed-through
+  - Bounded scan depth to avoid bleeding into the next program
 
 ### `dictionary/`
 - Binary `en_dict`-format reader (`Dictionary::from_bytes`)
@@ -208,8 +206,8 @@ Tests are written before the implementation (TDD).
 
 ```
 tests/
-  encoding_integration.rs   22 golden-value tests for all encodings
-  oracle_comparison.rs      27 tests comparing Rust ↔ C oracle output
+  encoding_integration.rs   golden-value tests for the encodings
+  oracle_comparison.rs      Rust ↔ C oracle comparisons
   common/mod.rs             shared helpers (espeak_available, try_espeak_ipa, …)
 ```
 
@@ -227,10 +225,15 @@ Oracle tests use an `assert_matches_oracle!` macro with three outcomes:
 
 The crate reads compiled eSpeak NG data files at runtime.  The data resolution order is:
 
-1. `ESPEAK_DATA_PATH` environment variable
-2. `espeak-ng-data/` next to the running executable
-3. `espeak-ng-data/` in the current working directory
-4. `/usr/share/espeak-ng-data` (system installation)
+1. `ESPEAK_DATA_PATH` environment variable: its `espeak-ng-data/` subdirectory,
+   else the directory itself
+2. `$HOME/espeak-ng-data`
+3. `espeak-ng-data/` next to the running executable, if it holds `en_dict`
+4. `espeak-ng-data/` in the current working directory, if it holds `en_dict`
+5. `/usr/share/espeak-ng-data` (system installation)
+
+The command-line program's `--path` takes precedence over this order when it
+names a directory.
 
 A complete copy of the compiled data directory, built from upstream eSpeak NG
 `master` (`f0fb11a8`, 1.53.0), is bundled at `espeak-ng-data/` in this
@@ -271,6 +274,9 @@ ESPEAK_DATA_PATH=/path/to/espeak-ng-oxide/espeak-ng-data cargo test
 | `bundled-data`    | Embeds the full eSpeak NG dataset via the aggregate data crates and enables `install_bundled_data()`. |
 | `bundled-data-<lang>` | Embeds phoneme data plus a single language dictionary crate and enables selective installers such as `install_bundled_language()`. |
 | `bundled-espeak`  | Downloads eSpeak NG 1.52.0 from GitHub, builds it with CMake, and bakes the binary/data paths into the benchmarks. Requires `cmake`, a C compiler, `curl`/`wget`, `tar`. |
+| `parallel`        | Adds `EspeakNg::synth_many`, which renders a batch of utterances on the rayon thread pool. |
+| `tokio-runtime`   | Adds `espeak_ng::tokio_synth`: awaitable `synth` and a streaming `synth_stream`. |
+| `wav-analysis`    | Adds `espeak_ng::analysis` (WAV I/O, pitch tracking, energy envelope, similarity) and the `spectral` binary. For development and testing. |
 
 ```bash
 # FFI oracle
@@ -312,21 +318,18 @@ cargo test --features "c-oracle,bundled-espeak"
 # 3) Optional selective bundled-data checks
 cargo test --test bundled_data_selective --features bundled-data-en,bundled-data-de
 
-# 4) Preview publish order/commands
-python3 scripts/publish_all_crates.py
+# 4) Preview publish order and ETA
+scripts/publish.sh
 
-# 5) Dry-run publish checks (local changes allowed)
-python3 scripts/publish_all_crates.py --execute --dry-run --allow-dirty
+# 5) Package every crate without uploading
+scripts/publish.sh package
 
 # 6) Actual publish (when ready)
-python3 scripts/publish_all_crates.py --execute
+scripts/publish.sh publish
 ```
 
-`scripts/publish_all_crates.py --execute` enforces these preflight checks
-before any crate is published and aborts on first failure.
-
-The same gates are enforced in CI on push/PR by
-`.github/workflows/ci.yml`.
+[`PUBLISHING.md`](PUBLISHING.md) lists the preflight checks `publish.sh` runs.
+`.github/workflows/ci.yml` runs the test suite on push and PR.
 
 Use [PUBLISHING.md](PUBLISHING.md) for full publication details.
 
@@ -373,55 +376,28 @@ Benchmark groups:
 
 ```
 espeak-ng-oxide/
-├── src/
-│   ├── bin/
-│   │   ├── espeak_cli.rs   shared CLI implementation (`include!`d by both binaries)
-│   │   ├── espeak-ng-rs.rs crate root for the `espeak-ng-rs` executable (always built)
-│   │   └── espeak-ng.rs    crate root for the optional `espeak-ng` shim (`install-espeak-ng-shim`)
-│   ├── lib.rs              public API + module declarations
-│   ├── error.rs            EspeakError enum, Result alias
-│   ├── encoding/
-│   │   ├── mod.rs          Encoding enum, TextDecoder, utf8_decode_one/encode_one
-│   │   └── codepages.rs    ISO-8859-*, KOI8-R, ISCII lookup tables
-│   ├── phoneme/
-│   │   ├── mod.rs          PhonemeType, PhonemeFlags, PhonemeTable
-│   │   ├── load.rs         Binary phoneme table loader
-│   │   ├── table.rs        Table selection, mnemonic access
-│   │   └── feature.rs      Phoneme feature extraction
-│   ├── dictionary/
-│   │   ├── mod.rs          Constants, flag definitions
-│   │   ├── file.rs         Dictionary binary parser, group index
-│   │   ├── lookup.rs       Hash-based word lookup
-│   │   ├── rules.rs        MatchRule + TranslateRules engine
-│   │   ├── stress.rs       SetWordStress, GetVowelStress
-│   │   ├── phonemes.rs     Phoneme encoding helpers
-│   │   └── transpose.rs    TransposeAlphabet decompression
-│   ├── translate/
-│   │   ├── mod.rs          Translator, text_to_ipa, word_to_phonemes,
-│   │   │                   tokeniser, number-to-phonemes, IPA renderer
-│   │   └── ipa_table.rs    Kirschenbaum → IPA lookup, mnemonic overrides
-│   ├── synthesize/
-│   │   ├── mod.rs          Synthesizer API, synthesize_codes() high-quality path
-│   │   ├── engine.rs       IPA → cascade formant synthesizer (generic path)
-│   │   ├── targets.rs      IPA → FormantTarget table (60 phonemes)
-│   │   ├── phondata.rs     Binary SPECT_SEQ / frame_t parser from phondata
-│   │   ├── bytecode.rs     Phoneme bytecode scanner (finds i_FMT address)
-│   │   ├── wavegen.rs      Harmonic synthesizer (PeaksToHarmspect + wavegen loop)
-│   │   └── sintab_data.rs  2048-entry sine lookup table (from sintab.h)
-│   └── oracle/mod.rs       FFI to libespeak-ng  (feature = c-oracle)
-├── tests/
-│   ├── common/mod.rs
-│   ├── encoding_integration.rs
-│   ├── dictionary_integration.rs
-│   └── oracle_comparison.rs
-├── benches/
-│   ├── vs_c.rs             Criterion benchmark suite
-│   ├── bench.sh            Run benchmarks + generate BENCHMARK.md
-│   └── results/            Criterion JSON + SVG snapshots (committed)
+├── src/                    the `espeak-ng-oxide` library (imported as `espeak_ng`)
+│   ├── bin/                `espeak-ng-rs`, the optional `espeak-ng` shim, `spectral`
+│   ├── encoding/           text decoding and codepage tables
+│   ├── phoneme/            phoneme tables, bytecode and phoneme source compiler
+│   ├── dictionary/         dictionary reader, rules, stress and dictionary compiler
+│   ├── translate/          text and SSML to phonemes
+│   ├── synthesize/         phonemes to audio
+│   ├── voices/             voice selection
+│   ├── soundicon/          `<audio>` and punctuation sound clips
+│   ├── analysis/           WAV analysis (feature = wav-analysis)
+│   └── oracle/             FFI to libespeak-ng (feature = c-oracle)
+├── capi/                   `libespeak-ng` drop-in C ABI
+├── data-crates/            generated data crates
+├── espeak-ng-data/         working copy of the data
+├── tests/                  integration tests and the golden, parity and lint ratchets
+├── benches/                Criterion suite, `bench.sh` and committed results
+├── examples/
+├── fuzz/                   fuzz targets
+├── scripts/                publishing, versioning and data generation
+├── docs/                   documentation site source (Antora)
 ├── build.rs                pkg-config link (c-oracle) + CMake build (bundled-espeak)
-├── Cargo.toml
-├── BENCHMARK.md
-└── README.md
+└── Cargo.toml
 ```
 
 ---
@@ -431,8 +407,6 @@ espeak-ng-oxide/
 - **CLI** (`espeak-ng` / `espeak-ng-rs`): the Cargo package is **`espeak-ng-oxide`**; the always-built executable is **`espeak-ng-rs`**. The **`espeak-ng`** executable is optional (crate feature `install-espeak-ng-shim`, on by default); turn it off with `cargo install espeak-ng-oxide --no-default-features` if the C program must stay first on your PATH. There is no device playback, only WAV via **`-w`** / **`--stdout`**.
 - **Number translation** uses typed per-language grammar plus grouped scale composition through billions, but it still does not cover every `numbers.c` feature and format.
 - **Ordinal numbers** are supported via `_#<suffix>` dict entries (English "1st", Spanish "1º", …), language ordinal indicators (Dutch "1e"), and ordinal-dot languages (German "3.").
-- **Prefix stripping** not yet implemented (very rare in English).
-- **`phonSWITCH`** (mid-word language switching) not yet handled.
 
 ---
 

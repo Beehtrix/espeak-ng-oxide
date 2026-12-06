@@ -119,6 +119,12 @@ pub fn run_probe_with(binary: &Path, args: &[&str]) -> String {
         .env("ESPEAK_DATA_PATH", data_root())
         .output()
         .expect("run probe");
+    assert!(
+        out.status.success(),
+        "probe failed ({}) for {args:?}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 

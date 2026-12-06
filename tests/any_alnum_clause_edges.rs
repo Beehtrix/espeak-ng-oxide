@@ -12,8 +12,8 @@
 // - A language switch closes before the pause of a spaced dash.
 //
 // Each row's last field says which of the four this port reproduces; the others differ from C
-// for reasons outside the rule (the `CLAUSE_VOICE` pause, Mandarin clause pauses, the word
-// event of an English letter inside Japanese, word breaks after a switched word).
+// for reasons outside the rule (Mandarin clause pauses, the word event of an English letter
+// inside Japanese, word breaks after a switched word).
 
 mod repo_data;
 
@@ -31,7 +31,7 @@ const ROWS: &[Row] = &[
         40376,
         0xc3082326fc1a0654,
         0x95511cc6001f4fb4,
-        X | IPA,
+        ALL,
     ),
     (
         "en",
@@ -41,7 +41,7 @@ const ROWS: &[Row] = &[
         40376,
         0xc3082326fc1a0654,
         0xf9601a335da32380,
-        X | IPA,
+        ALL,
     ),
     (
         "en",
@@ -161,7 +161,7 @@ const ROWS: &[Row] = &[
         40676,
         0xab347ce91780caf2,
         0xabb51115f6d3b496,
-        X | IPA,
+        ALL,
     ),
     (
         "de",
@@ -171,7 +171,7 @@ const ROWS: &[Row] = &[
         40676,
         0xab347ce91780caf2,
         0xc7a2a93108555e46,
-        X | IPA,
+        ALL,
     ),
     (
         "de",
@@ -311,7 +311,7 @@ const ROWS: &[Row] = &[
         31068,
         0x0cf682cc9b1f3d61,
         0x1f73b6f735e9417c,
-        X | IPA,
+        ALL,
     ),
     (
         "fr",
@@ -321,7 +321,7 @@ const ROWS: &[Row] = &[
         31068,
         0x0cf682cc9b1f3d61,
         0xa6519ae35d76c6f4,
-        X | IPA,
+        ALL,
     ),
     (
         "fr",
@@ -451,7 +451,7 @@ const ROWS: &[Row] = &[
         29274,
         0xcf411a2b18c88db3,
         0xc8eb3f8eefcdf720,
-        X | IPA,
+        ALL,
     ),
     (
         "es",
@@ -461,7 +461,7 @@ const ROWS: &[Row] = &[
         29274,
         0xcf411a2b18c88db3,
         0x6c719f877e5f0bdc,
-        X | IPA,
+        ALL,
     ),
     (
         "es",
@@ -581,7 +581,7 @@ const ROWS: &[Row] = &[
         42152,
         0x25ee6e4a5a7909ba,
         0x36af98b3b6c71514,
-        X | IPA,
+        ALL,
     ),
     (
         "ru",
@@ -591,7 +591,7 @@ const ROWS: &[Row] = &[
         42152,
         0x25ee6e4a5a7909ba,
         0x68ec6d6e967ef380,
-        X | IPA,
+        ALL,
     ),
     (
         "ru",
@@ -941,7 +941,7 @@ const ROWS: &[Row] = &[
         42222,
         0x3d4a7f9f21262962,
         0x283b3538e15fef9a,
-        X | IPA,
+        ALL,
     ),
     (
         "ko",

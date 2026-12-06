@@ -35,7 +35,9 @@ GATES = (
     ("tests", ["cargo", "test", "--release", "--locked", "--no-fail-fast", "--workspace"]),
     ("clippy", ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]),
     ("golden", [sys.executable, "-I", "tests/golden/check.py"]),
+    ("ratchet-selftest", [sys.executable, "-I", "tests/golden/test_ratchet.py"]),
     ("wav-events-selftest", [sys.executable, "-I", "tests/golden/test_wav_events.py"]),
+    ("tools-selftest", [sys.executable, "-I", "tests/golden/test_tools.py"]),
     ("wav-events", [sys.executable, "-I", "tests/golden/wav_events.py"]),
 )
 
@@ -411,9 +413,12 @@ def timings(engines):
 # --- Gates ----------------------------------------------------------------
 
 def raised(old, new, path=""):
+    """The ceilings of new that are above old, and the keys of old that new dropped."""
     if isinstance(new, dict):
-        return [item for key, value in new.items()
-                for item in raised(old.get(key) if isinstance(old, dict) else None, value, f"{path}/{key}")]
+        old = old if isinstance(old, dict) else {}
+        removed = [f"{path}/{key}: removed" for key in old if key not in new]
+        return removed + [item for key, value in new.items()
+                          for item in raised(old.get(key), value, f"{path}/{key}")]
     if isinstance(new, (int, float)) and isinstance(old, (int, float)) and new > old:
         return [f"{path}: {old} -> {new}"]
     return []

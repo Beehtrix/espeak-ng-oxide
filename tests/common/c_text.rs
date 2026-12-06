@@ -9,5 +9,11 @@ pub fn text(args: &[&str], input: &str) -> String {
         .args(["--", input])
         .output()
         .expect("run");
+    assert!(
+        out.status.success(),
+        "espeak_cli failed ({}) for {args:?} {input:?}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }

@@ -930,9 +930,6 @@ pub struct VariantFormant {
 /// Acoustic parameters parsed from a variant voice file (`voices/!v/<name>`),
 /// e.g. `f3`, `m3`, `whisper`.  A variant modifies the *base* voice's synthesis
 /// (pitch, formants, breathiness, …).
-///
-/// These are parsed and exposed but **not yet applied** to the synthesizer —
-/// that step is frame/spectrum-verifiable and tracked in `GAPS.md` §11.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct VariantParams {
     /// `name` line (e.g. `female3`).

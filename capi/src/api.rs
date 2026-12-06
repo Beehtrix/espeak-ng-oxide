@@ -295,6 +295,8 @@ fn answer_uri_calls(
     false
 }
 
+/// # Safety
+/// As `espeak_Synth`, with `uid_out` as its `unique_identifier`.
 unsafe fn synth_text(
     text: *const c_void,
     position: c_uint,
@@ -359,6 +361,8 @@ pub unsafe extern "C" fn espeak_ng_Synthesize(
     )
 }
 
+/// # Safety
+/// As `espeak_Synth_Mark`, with `uid_out` as its `unique_identifier`.
 unsafe fn synth_mark(
     text: *const c_void,
     index_mark: *const c_char,
@@ -428,6 +432,8 @@ fn speak_character(code: u32) -> c_int {
     synthesize(req, ptr::null_mut(), ptr::null_mut())
 }
 
+/// # Safety
+/// `key` is null or NUL-terminated.
 unsafe fn speak_key(key: *const c_char) -> c_int {
     guard(ENS_NOT_SUPPORTED, || match c_string(key) {
         None => ENS_UNKNOWN_TEXT_ENCODING,
@@ -555,6 +561,8 @@ pub extern "C" fn espeak_GetParameter(parameter: c_int, current: c_int) -> c_int
     })
 }
 
+/// # Safety
+/// `list` is null or a NUL-terminated `wchar_t` array.
 unsafe fn set_punctuation(list: *const WChar) -> c_int {
     guard(ENS_NOT_INITIALIZED, || {
         let chars = wide_list(list).unwrap_or_default();
@@ -613,6 +621,8 @@ fn voice_status(ok: Option<bool>) -> c_int {
     }
 }
 
+/// # Safety
+/// `name` is null or NUL-terminated.
 unsafe fn set_voice_name(name: *const c_char) -> c_int {
     guard(ENS_NOT_INITIALIZED, || match c_string(name) {
         Some(n) => voice_status(with_state(|s| ops::select_voice(&mut s.settings, &n))),
@@ -620,6 +630,8 @@ unsafe fn set_voice_name(name: *const c_char) -> c_int {
     })
 }
 
+/// # Safety
+/// `name` is null or NUL-terminated.
 unsafe fn set_voice_file(name: *const c_char) -> c_int {
     guard(ENS_NOT_INITIALIZED, || match c_string(name) {
         Some(n) => voice_status(with_state(|s| ops::select_voice_file(&mut s.settings, &n))),
@@ -627,6 +639,8 @@ unsafe fn set_voice_file(name: *const c_char) -> c_int {
     })
 }
 
+/// # Safety
+/// As `espeak_SetVoiceByProperties`, with `spec` as its `voice_spec`.
 unsafe fn set_voice_props(spec: *mut EspeakVoice) -> c_int {
     guard(ENS_NOT_INITIALIZED, || match voice_criteria(spec) {
         Some(c) => voice_status(with_state(|s| {
@@ -720,6 +734,8 @@ pub extern "C" fn espeak_GetCurrentVoice() -> *mut EspeakVoice {
 
 // ------------------------------------------------------------ phonemes
 
+/// # Safety
+/// As `espeak_TextToPhonemesWithTerminator`.
 unsafe fn text_to_phonemes(
     textptr: *const *const c_void,
     textmode: c_int,
@@ -782,6 +798,8 @@ pub unsafe extern "C" fn espeak_TextToPhonemesWithTerminator(
 
 // --------------------------------------------------------- dictionaries
 
+/// # Safety
+/// `dsource` and `dict_name` are each null or NUL-terminated.
 unsafe fn compile(dsource: *const c_char, dict_name: *const c_char) -> c_int {
     guard(ENS_NOT_INITIALIZED, || {
         let (source, name) = (c_string(dsource), c_string(dict_name));
