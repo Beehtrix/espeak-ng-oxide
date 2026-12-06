@@ -644,12 +644,7 @@ unsafe fn set_voice_file(name: *const c_char) -> c_int {
 unsafe fn set_voice_props(spec: *mut EspeakVoice) -> c_int {
     guard(ENS_NOT_INITIALIZED, || match voice_criteria(spec) {
         Some(c) => voice_status(with_state(|s| {
-            ops::select_by_properties(
-                &mut s.settings,
-                c.name.as_deref(),
-                c.language.as_deref(),
-                c.variant,
-            )
+            ops::select_by_properties(&mut s.settings, &c)
         })),
         None => ENS_VOICE_NOT_FOUND,
     })

@@ -9,6 +9,7 @@ use espeak_ng::translate::start::StartAt;
 use espeak_ng::translate::{
     data_dir_from_path, default_data_dir, resolve_dict_stem, split_voice_variant,
 };
+use espeak_ng::voices::select::{select_voice as select_voice_request, VoiceRequest};
 use espeak_ng::voices::{
     find_catalog_voice, list_catalog, listed_voices, load_variant, load_voice_file, resolve_voice,
     variant_file_name, voice_file_entry, VoiceEntry,
@@ -16,6 +17,7 @@ use espeak_ng::voices::{
 use espeak_ng::{EspeakNg, VoiceSpec};
 
 use crate::blocks::{buffer_samples, build, Block, Ev};
+use crate::ptr::VoiceCriteria;
 use crate::settings::Settings;
 use crate::state::CANCEL;
 use crate::types::{
@@ -131,22 +133,24 @@ pub fn list(settings: &Settings, language: Option<&str>) -> Vec<VoiceEntry> {
     listed_voices(data, list_catalog(data), language)
 }
 
-/// `espeak_SetVoiceByProperties` with a single language or name criterion.
-pub fn select_by_properties(
-    settings: &mut Settings,
-    name: Option<&str>,
-    language: Option<&str>,
-    variant: usize,
-) -> bool {
-    let picked = match (
-        language.filter(|l| !l.is_empty()),
-        name.filter(|n| !n.is_empty()),
-    ) {
-        (Some(l), _) => list(settings, Some(l)).into_iter().nth(variant),
-        (None, Some(n)) => find_catalog_voice(n, &settings.data_dir),
-        (None, None) => list(settings, None).into_iter().next(),
+/// `espeak_SetVoiceByProperties`: C's `SelectVoice` ranking by name, language, gender, age and variant.
+pub fn select_by_properties(settings: &mut Settings, c: &VoiceCriteria) -> bool {
+    let request = VoiceRequest {
+        name: c.name.as_deref().filter(|n| !n.is_empty()),
+        identifier: c.identifier.as_deref().filter(|n| !n.is_empty()),
+        language: c.language.as_deref().filter(|l| !l.is_empty()),
+        age: i32::from(c.age),
+        gender: i32::from(c.gender),
+        variant: i32::from(c.variant),
     };
-    picked.is_some_and(|v| select_voice(settings, &v.name))
+    let catalog = list_catalog(&settings.data_dir);
+    select_catalog_voice(&catalog, &request).is_some_and(|id| select_voice(settings, &id))
+}
+
+fn select_catalog_voice(catalog: &[VoiceEntry], request: &VoiceRequest) -> Option<String> {
+    select_voice_request(catalog, request)
+        .filter(|s| s.found)
+        .map(|s| s.id)
 }
 
 pub struct Job {

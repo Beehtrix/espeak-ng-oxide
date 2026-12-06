@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `espeak_SetPhonemeTrace` lines sent to stderr are flushed per line, so an aborting process keeps them as C does (#49).
+- `espeak_SetVoiceByProperties` ranks voices by gender, age and variant as C's `SelectVoice` does; before, it used language, name and variant only (#41).
+- `capi/scripts/package.sh` installs the `.dylib` as `libespeak-ng.1.dylib` and `libespeak-ng.dylib` on macOS instead of failing on the `.so` copy; the macOS path is untested (#43).
+- `espeak_SetVoiceByProperties` keeps MBROLA voices among the candidates when `identifier` starts with `mb/`, as C's `SelectVoice` does. `capi/scripts/package.sh` resolves a relative prefix to an absolute path before it records the macOS install name and the `.pc` prefix.
+- A panic in an `AsyncSynth` callback no longer hangs `synchronize` or later speech, and a poisoned lock no longer panics other callers (#53).
 - A failed CLI, probe or engine run now fails the test, fuzz target, tool or benchmark that made it, and a masked difference from C that disappears fails its test. Debug tests that asserted nothing are gone, and `french_numbers` compares whole outputs with C (#150).
 - The README, contributing guide, site and doc comments match the code on the data directory order, features, project layout, voice variants, panics and the golden ratchets' C requirement, and the missing safety notes are written (#152).
 - The bundled-data examples delete only the temp directory they created, and `benches/bench.sh` reads this run's results from Cargo's target directory or fails. Five one-off debug examples and stale stub text are gone (#153).

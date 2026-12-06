@@ -4,32 +4,20 @@
 //! [`synthesize_frames`] (full [`SpectSeq`] → raw `i32` samples).
 //!
 //! [`SpectSeq`]: super::phondata::SpectSeq
-//
-// ## Algorithm
-//
-// eSpeak NG uses *additive harmonic synthesis* to generate audio from formant
-// data.  The key steps (mirroring `Wavegen()` + `PeaksToHarmspect()` in the C
-// source) are:
-//
-//   1. For each pair of consecutive spectral frames (fr1, fr2) covering `length`
-//      samples:
-//      a. Compute formant peaks from the frame (ffreq, fheight, fwidth).
-//      b. Build a harmonic spectrum table (`htab`) using `PeaksToHarmspect`:
-//         for every harmonic h=1…hmax, sum the contributions from all peaks
-//         using the peak-shape table.
-//      c. Every STEPSIZE (64) samples, re-interpolate fr1→fr2 and rebuild htab.
-//      d. For each sample: sum sin_tab[h·waveph >> 5] * htab[h] over all
-//         harmonics.  `waveph` is the current oscillator phase (u16, wrapping).
-//
-//   2. The glottal oscillator: `wavephase` (i32) starts at i32::MAX and
-//      increments by `phaseinc` each sample.  When it crosses zero from
-//      positive→negative, that is the "quiet point" of the waveform cycle.
-//      `waveph = (wavephase >> 16) as u16` gives the phase in [0, 65535].
-//
-//   3. Unvoiced phonemes use white noise instead of (or mixed with) the
-//      harmonic source.
-//
-// References: wavegen.c (Wavegen, SetSynth, PeaksToHarmspect, WavegenInit)
+//!
+//! # Algorithm
+//!
+//! Additive harmonic synthesis, mirroring `Wavegen` and `PeaksToHarmspect`:
+//!
+//! - Per frame pair, formant peaks (`ffreq`, `fheight`, `fwidth`) build a
+//!   harmonic table `htab`, rebuilt every `STEPSIZE` (64) samples while
+//!   interpolating the first frame to the second.
+//! - Each sample sums `sin_tab[h·waveph >> 5] * htab[h]` over the harmonics.
+//! - The glottal oscillator `wavephase` starts at `i32::MAX` and gains
+//!   `phaseinc` per sample; `waveph = (wavephase >> 16) as u16`.
+//! - Unvoiced phonemes use white noise instead of, or mixed with, the harmonics.
+//!
+//! C reference: `wavegen.c` (`Wavegen`, `SetSynth`, `PeaksToHarmspect`, `WavegenInit`).
 
 use super::phondata::SpectFrame;
 use super::VoiceParams;
@@ -163,10 +151,9 @@ fn scale_frame_formants(fr: &SpectFrame, voice: &VoiceParams) -> SpectFrame {
 /// Mirrors the `SetSynth()` initialisation in wavegen.c.
 fn frame_to_peaks(fr: &SpectFrame) -> [Peak; 9] {
     let mut peaks = [Peak::default(); 9];
-    // C runs `for (ix = 0; ix < 8; ix++)`: frequencies for peaks 0–6 come from
-    // the frame, but **heights run to peak 7** — `fheight` has eight entries, and
-    // peak 7 sits at the fixed 7800 Hz set below.  Stopping the height loop at 6
-    // silences that peak and costs ~10 dB above 5 kHz.
+    // C runs `for (ix = 0; ix < 8; ix++)`: frequencies for peaks 0 to 6 come from
+    // the frame but heights run to peak 7, fixed at 7800 Hz below. Stopping at 6
+    // silences it and costs ~10 dB above 5 kHz.
     for ix in 0..8 {
         if ix < 7 {
             peaks[ix].freq = (fr.ffreq[ix] as i64 * VOICE_FREQ[ix] as i64) << 8;
@@ -297,14 +284,8 @@ fn peaks_to_harmspect(
     // C: y = peaks[1].height * 10; h2 = (1000<<16)/pitch; x = y/h2; while(y>0){htab[h++]+=y; y-=x;}
     let bass_h = (1000_i64 << 16) / pitch_hz16; // harmonics below 1000 Hz
     if bass_h > 0 {
-        // peaks[1].height is in our scaled units (fheight * 4096); convert to C units
-        // C: peaks[1].height = fheight * voice->height << 6 = fheight * 64 * 64 = fheight * 4096
-        // Our frame_to_peaks stores peaks[1].height = fheight * 64 * 64 (same)
-        // C bass: y = peaks[1].height * 10; but after PeaksToHarmspect squaring the units differ.
-        // To match: bass_add ≈ peaks[1].height_after_squaring * 10, where height_after_squaring
-        // = (htab_contrib >> 15)^2 >> 8 ≈ same order as peak htab entries.
-        // Simpler: replicate C exactly: y = peaks[1].height * 10 (pre-squaring units)
-        // C: y = peaks[1].height * 10; x = y/h2; while(y>0){htab[h++]+=y; y-=x;}
+        // `frame_to_peaks` stores peaks[1].height as fheight * 64 * 64, the same
+        // pre-squaring units as C, so the bass term copies C exactly.
         let bass_y0 = peaks[1].height * 10;
         let bass_step = (bass_y0 / bass_h).max(1);
         let mut y = bass_y0;
@@ -316,25 +297,18 @@ fn peaks_to_harmspect(
         }
     }
 
-    // ── Phase 3: Square-root conversion — x = htab[h]>>15; htab[h] = (x*x)>>8 ──
-    // …then the voice's `tone` curve, indexed by the harmonic's frequency in
-    // 8 Hz steps (`wvoice->tone_adjust`).  The default curve tilts the spectrum
-    // down above 600 Hz; leaving it out left the port ~5 dB hot around F2.
+    // Phase 3: x = htab[h]>>15; htab[h] = (x*x)>>8, then the voice's `tone` curve
+    // (`wvoice->tone_adjust`, 8 Hz steps). Omitting the default curve leaves
+    // the port ~5 dB hot around F2.
     let mut effective_hmax = 0;
     for (h, slot) in htab.iter_mut().enumerate().take(hmax + 1).skip(1) {
         let x = i64::from(*slot >> 15);
         *slot = ((x * x) >> 8) as i32;
         let ix = ((pitch_hz16 * h as i64) >> 19) as usize;
         if ix < N_TONE_ADJUST {
-            // C computes `(htab[h] * tone_adjust[ix]) >> 13`.  Applying that
-            // literally here costs a constant ~34 dB that C absorbs in its own
-            // amplitude scaling, which buries every voiced sound under the
-            // recorded fricatives — and the default curve, measured against the
-            // oracle over an eight-sentence sweep, is a wash either way
-            // (2.52 → 2.63 dB mean envelope difference).  So the curve is
-            // applied **relative to the default**: the standard voices keep the
-            // levels they were tuned at, and a `tone` line in a voice or
-            // `+variant` file contributes exactly its difference from it.
+            // Dividing by `TONE_REFERENCE` stands in for C's `>> 13` (a constant
+            // ~34 dB here), so the default curve keeps its tuned levels and a
+            // `tone` line adds only its difference.
             *slot = ((*slot as i64 * tone_adjust[ix] as i64) / TONE_REFERENCE) as i32;
         }
         if *slot > 0 {
@@ -509,12 +483,9 @@ pub fn wavegen_segment(
     let peaks1 = frame_to_peaks(&seg.fr1);
     let peaks2 = frame_to_peaks(&seg.fr2);
 
-    // Amplitude: mirrors C formula:
-    //   wdata.amplitude = stress_amp * general_amplitude / 16   (e.g. 75 for primary stress)
-    //   amplitude2 = wdata.amplitude * (pitch>>8) * amplitude_fmt / 80000
-    // We receive amp_factor = wdata_amplitude * amplitude_fmt (= ~7500 for primary, normalized to 1.0)
-    // so amp_scale = global_amp * 7500 * amp_factor
-    // (7500 = 75 * 100 for primary stress at default volume)
+    // C: amplitude2 = wdata.amplitude * (pitch>>8) * amplitude_fmt / 80000.
+    // `amp_factor` is wdata_amplitude * amplitude_fmt normalised so primary
+    // stress is 1.0 (7500 = 75 * 100), hence amp_scale = global_amp * 7500 * amp_factor.
     let amp_scale: i64 = (global_amp * 7500.0 * seg.amp_factor) as i64;
 
     let mut tables = HarmonicTables::new();
@@ -523,11 +494,9 @@ pub fn wavegen_segment(
     let tone_adjust = seg.tone_adjust;
     let mut amplitude2: i64 = 0;
 
-    // ── HF peak state ─────────────────────────────────────────────────────
-    // Harmonics for peaks above N_HARMONIC_PEAKS (F6, F7, F8) are windowed
-    // by the wavemult Hanning window centered on the glottal pulse.
-    // C: cbytes = wavemult_offset - cycle_samples/2 at start of each cycle.
-    // C: hf_factor = wdata.pitch >> 11 = f0_hz*4096 >> 11 = f0_hz*2
+    // Peaks above N_HARMONIC_PEAKS (F6 to F8) use the wavemult Hanning window
+    // centred on the glottal pulse. C: cbytes = wavemult_offset - cycle_samples/2
+    // per cycle; hf_factor = wdata.pitch >> 11 = f0_hz*2.
     const SAMPLERATE: f64 = 22050.0;
     let cycle_samples = (SAMPLERATE / f0_hz) as i32;
     let hf_factor = ((f0_hz as i64 * 4096) >> 11).max(1); // = f0_hz * 2
@@ -753,10 +722,9 @@ pub fn synthesize_frames(
         return Vec::new();
     }
 
-    // The rate is already folded into the frame *count* by
-    // `synthesize_phoneme_info`; applying `speed_percent` again here scaled it
-    // twice, so an extreme `-s` stretched the audio far past upstream.  Only the
-    // per-frame `speeds` multiplier (inline `\x01<n>S`) applies here.
+    // `synthesize_phoneme_info` already folds the rate into the frame count;
+    // applying `speed_percent` again scales it twice. Only the per-frame `speeds`
+    // multiplier (inline `\x01<n>S`) applies here.
     let speed_factor = 1.0;
     let f0_hz = voice.pitch_hz.max(25) as f64;
     let global_amp = voice.amplitude.clamp(0, 100) as f64 / 100.0;
@@ -1213,10 +1181,10 @@ mod tests {
         assert_eq!(t[N_TONE_ADJUST - 1], 110);
     }
 
-    /// A voice's own curve is applied *relative* to the default, so the standard
-    /// voices are unchanged and a `tone` line contributes only its difference.
+    /// Curves scale against `TONE_REFERENCE`: the default curve equals a flat
+    /// reference up to 600 Hz and attenuates above it, to 110 from 2 kHz.
     #[test]
-    fn default_tone_curve_is_a_no_op() {
+    fn default_tone_curve_is_relative_to_the_flat_reference() {
         let peaks = frame_to_peaks(&SpectFrame {
             ffreq: [100, 700, 1200, 2500, 3300, 3700, 7000],
             fheight: [200; 8],
@@ -1225,27 +1193,27 @@ mod tests {
             ..Default::default()
         });
         let mut with_default = [0i32; MAX_HARMONIC];
-        let mut without = [0i32; MAX_HARMONIC];
-        let flat = [128u8; N_TONE_ADJUST];
+        let mut flat_reference = [0i32; MAX_HARMONIC];
         peaks_to_harmspect(
             &peaks,
             118_i64 << 16,
             &mut with_default,
-            &set_tone_adjust(&DEFAULT_TONE_POINTS),
+            &DEFAULT_TONE_ADJUST,
         );
-        peaks_to_harmspect(&peaks, 118_i64 << 16, &mut without, &DEFAULT_TONE_ADJUST);
-        assert_eq!(
-            with_default, without,
-            "the default curve must not change the spectrum"
+        peaks_to_harmspect(
+            &peaks,
+            118_i64 << 16,
+            &mut flat_reference,
+            &[TONE_REFERENCE as u8; N_TONE_ADJUST],
         );
-
-        // A flat curve *does* change it: it undoes the default's tilt, so the
-        // harmonics above 600 Hz gain relative to those below.
-        let mut flattened = [0i32; MAX_HARMONIC];
-        peaks_to_harmspect(&peaks, 118_i64 << 16, &mut flattened, &flat);
-        assert_ne!(
-            flattened, with_default,
-            "a different curve must reshape the spectrum"
-        );
+        // 118 Hz harmonics 1..=5 sit below the default curve's 600 Hz point (height 170).
+        assert_eq!(with_default[1..=5], flat_reference[1..=5]);
+        // Harmonic 17 and up sit past 2 kHz, where the default curve is 110.
+        let high = 17..MAX_HARMONIC;
+        assert!(high.clone().any(|h| flat_reference[h] > 0));
+        assert!(high.clone().all(|h| with_default[h] <= flat_reference[h]));
+        assert!(high
+            .into_iter()
+            .any(|h| with_default[h] < flat_reference[h]));
     }
 }

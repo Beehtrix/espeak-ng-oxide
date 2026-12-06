@@ -113,7 +113,7 @@ pub struct ClauseCodes {
     pub eof: bool,
     /// The voice id to switch to once this clause is generated.
     pub voice_after: Option<String>,
-    /// The message-wide counts C reads while generating the clause; `None` for plain text.
+    /// The message-wide counts C reads while generating the clause; `None` for a clause built from bare phoneme codes.
     pub counters: Option<ClauseCounters>,
 }
 

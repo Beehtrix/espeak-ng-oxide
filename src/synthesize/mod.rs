@@ -25,26 +25,6 @@
 //!     ▼
 //! PcmBuffer  (Vec<i16>, 22 050 Hz, mono)
 //! ```
-//
-// Status: IMPLEMENTED (cascade formant synthesizer)
-//
-// ## Pipeline
-//
-// ```text
-//   IPA string
-//       │  parse_ipa()          (engine.rs)
-//       ▼
-//   Vec<Segment>  (phoneme + timing + stress)
-//       │  synthesize_segments()  (engine.rs)
-//       ▼
-//   Vec<f64>  (raw samples, un-normalised)
-//       │  f64_to_i16()          (engine.rs)
-//       ▼
-//   PcmBuffer (i16, 22 050 Hz, mono)
-// ```
-//
-// ## Formant Synthesis
-//
 pub mod bytecode;
 pub mod cgen;
 pub mod engine;
@@ -70,12 +50,7 @@ const LENGTHEN_MS: u16 = 50;
 /// `-z` (`no_final_pause`).
 const END_SILENCE_MS: f64 = 300.0;
 
-// ---------------------------------------------------------------------------
-// Frame – formant parameters for one time slice
-// Mirrors `frame_t` from synthesize.h (64 bytes in C)
-// ---------------------------------------------------------------------------
-
-/// One frame of formant parameters.
+/// One frame of formant parameters, mirroring `frame_t` from `synthesize.h`.
 ///
 /// The C struct is 64 bytes with hand-packed `unsigned char` arrays.
 /// We use named fields and let Rust handle packing.  When reading binary
@@ -116,12 +91,7 @@ impl Frame {
     pub const C_SIZE: usize = 64;
 }
 
-// ---------------------------------------------------------------------------
-// Resonator – digital filter for one formant
-// Mirrors `RESONATOR` struct from synthesize.h
-// ---------------------------------------------------------------------------
-
-/// A second-order IIR resonator (one formant).
+/// A second-order IIR resonator (one formant), mirroring `RESONATOR` from `synthesize.h`.
 ///
 /// Direct port of the `RESONATOR` C struct + the `Resonator()` macro.
 ///
@@ -841,10 +811,9 @@ impl Synthesizer {
         phdata: &crate::phoneme::PhonemeData,
         sink: &mut dyn FnMut(&[i16], bool) -> bool,
     ) -> Result<()> {
-        // `render` hands the trailing clause back rather than emitting it, so
-        // the sink sees exactly one `is_final` chunk — even for empty input,
-        // where there is no clause boundary at all.  A sink that asked to stop
-        // gets no further calls, final chunk included.
+        // `render` returns the trailing clause so the sink sees exactly one
+        // `is_final` chunk, even for empty input. A sink that asked to stop
+        // gets no further calls, the final chunk included.
         let mut stopped = false;
         let (tail, _, _) = {
             let mut watch = |chunk: &[i16], is_final: bool| -> bool {
@@ -919,10 +888,9 @@ impl Synthesizer {
         // ── Pass 2: synthesize ─────────────────────────────────────────────
         let mut output_i16: Vec<i16> = Vec::new();
         let mut wavephase: i32 = i32::MAX;
-        // Consecutive formant phonemes are accumulated into a "run" and rendered
-        // together (`synthesize_frames_seq`) so their frames interpolate
-        // continuously across phoneme boundaries; a WAV consonant or any silence
-        // flushes the run.  `run_amps`/`run_pitch` are parallel to `run_frames`.
+        // Consecutive formant phonemes render as one run so frames interpolate
+        // across phoneme boundaries; a WAV consonant or silence flushes it.
+        // `run_amps` and `run_pitch` parallel `run_frames`.
         let mut run_frames: Vec<phondata::SpectFrame> = Vec::new();
         let mut run_amps: Vec<f64> = Vec::new();
         let mut run_pitch: Vec<f64> = Vec::new();
@@ -932,10 +900,9 @@ impl Synthesizer {
         // (syllable anchors for SmoothSpect).
         let mut run_centres: Vec<usize> = Vec::new();
 
-        // Clause intonation (`intonation.rs`, a port of `CalcPitches`): build the
-        // syllable table — one entry per vowel, carrying its stress — and let the
-        // tune assign each syllable a pitch span and contour.  This replaces the
-        // old approximation (one falling declination over the whole utterance).
+        // Clause intonation (`intonation.rs`, port of `CalcPitches`): one syllable
+        // entry per vowel with its stress; the tune assigns each a pitch span and
+        // contour.
         let total_phonemes = annotated
             .iter()
             .filter(|a| matches!(a, AnnCode::Phoneme(_)))
@@ -972,15 +939,10 @@ impl Synthesizer {
             ((ms / 1000.0) * 22050.0 * speed_factor * embed) as usize
         };
 
-        // Inter-word gap and end-of-utterance trailing silence.  eSpeak NG
-        // appends a fixed ~0.30 s of silence at the end of every clause; the
-        // Rust engine previously emitted none, making short utterances end
-        // abruptly.  Tuned against the C reference via the wav-analysis harness.
         const WORD_GAP_MS: f64 = 10.0;
-        // eSpeak lengthens the final word of a clause (and reduces the rest).
-        // We don't model per-syllable final lengthening, but our base lengths
-        // already match the *lengthened* value, so shorten non-final words to
-        // approximate it.  Tuned against the C reference.
+        // Base lengths already match the lengthened final word, so shorten
+        // non-final words. This approximates, not models, C's per-syllable
+        // final lengthening.
         const NONFINAL_LEN: f64 = 0.85;
         let total_words = annotated
             .iter()
@@ -1011,11 +973,9 @@ impl Synthesizer {
         for ann in &annotated {
             match ann {
                 AnnCode::Embedded(cmd) => {
-                    // The command carries an absolute (or `±` relative) value in
-                    // the same units as the `-s`/`-p`/`-a` parameters, so track
-                    // the running value and express it against the utterance's
-                    // own — and clamp to the parameter ranges, or `\x01 20S`
-                    // would stretch the audio 8× where C stops at 2.2×.
+                    // Values use the `-s`/`-p`/`-a` units: track the running value
+                    // and clamp to the parameter range, or `\x01 20S` stretches
+                    // the audio 8× where C stops at 2.2×.
                     let next = |cur: i32| -> i32 {
                         let v = cmd.value.max(0);
                         match cmd.relative {
@@ -1066,11 +1026,9 @@ impl Synthesizer {
                     output_i16.extend(std::iter::repeat_n(0i16, n));
                 }
                 AnnCode::ClauseBoundary(ms) => {
-                    // Acoustically identical to the old `Pause(200)` clause gap
-                    // (so the audio is byte-for-byte unchanged, incl. `word_idx`
-                    // which drives non-final lengthening).  Only the *marks* are
-                    // new: the following clause starts a new sentence and a new
-                    // word.
+                    // Same audio as a `Pause(200)` clause gap, including `word_idx`
+                    // for non-final lengthening; the next clause starts a new
+                    // sentence and word mark.
                     flush_run(
                         &mut run_frames,
                         &mut run_amps,
@@ -1086,10 +1044,8 @@ impl Synthesizer {
                     let start = flushed + output_i16.len();
                     sentence_marks.push(start);
                     word_marks.push(start);
-                    // A clause is complete: stream it now rather than holding
-                    // the whole utterance in memory.  The echo post-pass rings
-                    // across clause boundaries, so a voice with echo is never
-                    // split — it emits one final chunk instead.
+                    // Stream each finished clause. Echo rings across clause
+                    // boundaries, so a voice with echo emits one final chunk.
                     if let Some(sink) = sink.as_mut().filter(|_| self.voice.echo_amp == 0) {
                         if sink(&output_i16, false) {
                             stopped = true;
@@ -1152,11 +1108,9 @@ impl Synthesizer {
                             self.voice.pitch_range_units,
                         );
                     }
-                    // A vowel *glides* through its syllable's pitch envelope —
-                    // C advances `wdata.pitch` every STEPSIZE samples.  Holding
-                    // one value per syllable gave a stepped contour where the
-                    // oracle's falls smoothly (97→117→105→95→85 Hz over a
-                    // sentence, against flat plateaus here).
+                    // A vowel glides through its syllable's pitch envelope: C advances
+                    // `wdata.pitch` every STEPSIZE samples, and one value per
+                    // syllable gives a stepped contour.
                     let glide = syllable;
                     // `+variant` pitch flutter (no-op unless a variant set it).
                     let ph_pitch = carried_pitch.max(25.0)
@@ -1430,11 +1384,9 @@ fn annotate_codes(
         }
     };
 
-    // Markers are not phonemes.  Drop them all before the look-ahead window is
-    // built — a marker left in place is a spurious `code == 0` between two real
-    // phonemes, which breaks their coarticulation.  Embedded commands are kept
-    // aside, keyed by the index of the code they precede, so they can be
-    // re-inserted in order.
+    // Drop markers before building the look-ahead window: a marker left in place
+    // is a spurious `code == 0` that breaks coarticulation. Embedded commands
+    // stay aside, keyed by the code they precede, for re-insertion.
     let mut pending_embedded: Vec<(usize, crate::translate::EmbeddedCmd)> = Vec::new();
     // The flat (code, is_boundary) list is what the look-ahead walks.
     let flat: Vec<(u8, bool)> = {
@@ -1676,10 +1628,7 @@ fn compute_prepause(
 // synthesize_phoneme_info — pass 2 workhorse
 // ---------------------------------------------------------------------------
 
-// ---------------------------------------------------------------------------
-// Coarticulation — vowel/consonant formant transitions (GAPS §36, Stages 3–5)
-// Ports FormantTransition2 / AdjustFormants / set_frame_rms from synthesize.c.
-// ---------------------------------------------------------------------------
+// Coarticulation (GAPS §36): ports FormantTransition2, AdjustFormants and set_frame_rms from synthesize.c.
 
 /// Unpacked `vowel_transition` (C `FormantTransition2` `data1`/`data2`).
 struct Transition {
@@ -1945,11 +1894,9 @@ fn flush_run(
         run_centres.clear();
         return;
     }
-    // C `SmoothSpect` (formant-rate limiting) anchored **per syllable**: a run
-    // can span several syllables, so split it at the midpoints between adjacent
-    // vowel centres and smooth each syllable outward from its own centre.  This
-    // caps chirpy within-syllable jumps without flattening the inter-syllable
-    // transitions (which a single-centre run-wide pass did, regressing ASR).
+    // C `SmoothSpect` anchored per syllable: split the run at the midpoints
+    // between vowel centres and smooth outward from each centre. A single
+    // run-wide pass flattens inter-syllable transitions.
     if !run_centres.is_empty() {
         let n = run_frames.len();
         let k = run_centres.len();
@@ -1971,15 +1918,9 @@ fn flush_run(
             }
         }
     }
-    // Route through the Klatt cascade only when the *voice* asks for it, as C
-    // does (`wcmd_spect = WCMD_KLATT` iff `voice->klattv[0]`).
-    //
-    // `FRFLAG_KLATT` on a frame is **not** that signal: it only means the frame
-    // carries the extra parallel-resonator parameters, and every shipped `en`
-    // frame has it.  Routing on the flag sent the standard voices through the
-    // Klatt engine; against the C oracle that cost 1.4 dB of spectral-envelope
-    // accuracy on average across an eight-sentence sweep (4.19 → 2.79 dB RMS,
-    // correlation 0.938 → 0.945), and 9.6 dB on "hello world" alone.
+    // Klatt only when the voice asks (C: `voice->klattv[0]`). `FRFLAG_KLATT` just
+    // marks extra parallel-resonator parameters and every shipped `en` frame has
+    // it, so routing on it sends standard voices through Klatt and diverges from C.
     let raw = if voice.klatt {
         let speed_factor = 100.0 / voice.speed_percent.max(1) as f64;
         let scale: Vec<f64> = (0..run_frames.len())
@@ -2017,10 +1958,9 @@ fn synthesize_phoneme_info(
         Some(p) => p,
         None => return PhonemeRender::Pcm(Vec::new()),
     };
-    // Context-aware interpretation (ports InterpretPhoneme): evaluate the
-    // phoneme's conditional program against its neighbours so consonants whose
-    // FMT is chosen by `IF prevPh(..)/nextPh(..)` branches (e.g. `l`) get the
-    // correct formant sequence instead of the first one the bytecode lists.
+    // Ports InterpretPhoneme: evaluate the conditional program against the
+    // neighbours so `IF prevPh/nextPh` consonants (e.g. `l`) pick the right FMT
+    // instead of the first one listed.
     let nb = bytecode::Neighbours {
         prev: info.prev_code,
         this: info.code,
@@ -2108,28 +2048,18 @@ fn synthesize_phoneme_info(
         return PhonemeRender::Pcm(Vec::new());
     }
 
-    // ── Coarticulation (GAPS §36) ─────────────────────────────────────────
-    // A vowel's onset glide is a *separate* SPECT_SEQ (`pd_VWLSTART`, the C
-    // `which=1` pass) that must be rendered ahead of the body (`pd_FMT`,
-    // `which=2`).  We extract `vwlstart_addr` but previously ignored it, so
-    // vowels had flat formants (no onset transition — the main reason speech
-    // was unintelligible).  The exit is bent toward the next phoneme's
-    // VOWELOUT locus.
-    // Number of onset (which=1) frames prepended below; they keep their own
-    // (ms-based) duration and are excluded from the body length normalisation.
+    // A vowel's onset glide is a separate SPECT_SEQ (`pd_VWLSTART`, C `which=1`)
+    // rendered ahead of the body (`pd_FMT`, `which=2`).
+    // Onset frames keep their own ms-based duration, outside body normalisation.
     let mut onset_count = 0usize;
-    // Trailing exit (VWLEND / `fmt2_addr`) frames: appended after the body and,
-    // like C `LookupSpect`, kept OUT of the body length normalisation (they keep
-    // their own durations).  0 for the `use_vowelin` exit (that path leaves the
-    // single appended frame as the sequence's final target frame).
+    // Trailing exit (VWLEND / `fmt2_addr`) frames follow the body and, like C
+    // `LookupSpect`, stay out of its length normalisation. 0 for the
+    // `use_vowelin` exit.
     let mut tail_count = 0usize;
     if info.ph_type == 2 {
-        // FRFLAG_VOWEL_CENTRE split (C `LookupSpect`): a vowel's own FMT sequence
-        // often embeds onset frames *before* a centre-marked frame.  The body
-        // (`which=2`) begins at that centre; the pre-centre frames are the
-        // vowel's intrinsic onset (`which=1`), used only when no external
-        // VowelStart applies.  Without this split the vowel body kept its
-        // pre-centre frames and started on the wrong formants.
+        // FRFLAG_VOWEL_CENTRE split (C `LookupSpect`): the body starts at the
+        // centre frame; earlier frames are the intrinsic onset, used only when no
+        // external VowelStart applies.
         let seq_break = seq
             .frames
             .iter()
@@ -2147,11 +2077,9 @@ fn synthesize_phoneme_info(
             seq.frames.drain(..seq_break); // body = frames[seq_break..]
         }
 
-        // Interpret the previous phoneme with THIS vowel as its `next`, so a
-        // consonant's `NextVowelStarts` switch — often hidden inside a CALLed
-        // procedure (e.g. `l`'s `CALL vowelstart_l`) that the linear scanner
-        // cannot follow — resolves to the onset glide it specifies for this
-        // vowel's category.  Mirrors the vowel branch of Synthesize().
+        // Interpret the previous phoneme with this vowel as `next`: its
+        // `NextVowelStarts` switch can hide in a CALLed procedure the linear
+        // scanner cannot follow. Mirrors the vowel branch of Synthesize().
         let prev_extract = if info.prev_code != 0 {
             phdata.get(info.prev_code).map(|prev| {
                 let prev_nb = bytecode::Neighbours {
@@ -2169,10 +2097,8 @@ fn synthesize_phoneme_info(
             None
         };
 
-        // (a) Onset SPECT_SEQ (C DoSpect2 which=1): use the vowel's *own*
-        // VowelStart unless it is a "for-next-phoneme" glide (pd_FORNEXTPH);
-        // otherwise use the previous consonant's VowelStart, but only when that
-        // consonant marked it pd_FORNEXTPH (i.e. it is meant for this vowel).
+        // (a) Onset (C DoSpect2 which=1): the vowel's own VowelStart unless it is
+        // pd_FORNEXTPH; else the previous consonant's, only if it set pd_FORNEXTPH.
         let onset_addr = if extract.vwlstart_addr.is_some() && !extract.pd_fornextph {
             extract.vwlstart_addr
         } else {
@@ -2216,14 +2142,9 @@ fn synthesize_phoneme_info(
             }
         }
 
-        // (c) Exit (C DoSpect2 which=2): prefer a VWLEND SPECT_SEQ — the vowel's
-        // own, or the next consonant's `PrevVowelEndings` glide (selected by this
-        // vowel's end_type, resolved by interpreting the next phoneme with this
-        // vowel as its `prev`).  Per C `LookupSpect`, the VWLEND's first frame
-        // only sets the length of the vowel's last body frame; the remaining
-        // frames are appended as a `tail` kept OUT of the body length
-        // normalisation.  With no VWLEND, fall back to bending the tail toward
-        // the next phoneme's VOWELOUT locus (`use_vowelin`).
+        // (c) Exit (C DoSpect2 which=2): a VWLEND SPECT_SEQ sets the last body
+        // frame's length and its rest form a `tail` outside normalisation (C
+        // `LookupSpect`). Without one, bend toward VOWELOUT (`use_vowelin`).
         if !seq.frames.is_empty() && info.next_code != 0 {
             let next_extract = phdata.get(info.next_code).map(|next| {
                 let next_nb = bytecode::Neighbours {
@@ -2274,10 +2195,9 @@ fn synthesize_phoneme_info(
     if info.ph_type == 2
     /* phVOWEL */
     {
-        // A `length <n>` (or `LengthAdd <n>`) instruction inside the phoneme's
-        // program overrides its declared `std_length` for this context — C seeds
-        // `pd_param[i_SET_LENGTH]` with `std_length` and lets the program change
-        // it.  German uses this on most of its vowels.
+        // A `length <n>` in the program overrides `std_length` (C seeds
+        // `pd_param[i_SET_LENGTH]` with it; German vowels); `LengthAdd <n>`
+        // adjusts the result through `add_length`.
         let std_length = extract
             .set_length
             .unwrap_or(info.std_length)
@@ -2347,12 +2267,9 @@ fn synthesize_phoneme_info(
             }
         }
     } else {
-        // Consonant / sonorant (nasal, liquid, voiced stop/fricative): the
-        // SPECT_SEQ `length` field is in milliseconds (C `DoSpect2`:
-        // `len = frame_length * samplerate / 1000`).  Our `dur_samples`
-        // multiplies by STEPSIZE (64), so convert ms → STEPSIZE units first:
-        // factor = (samplerate/1000) / 64 ≈ 0.345.  (Vowels are rescaled to an
-        // explicit target above, so this only affects consonants/sonorants.)
+        // Consonant/sonorant SPECT_SEQ `length` is in ms (C `DoSpect2`), while
+        // `dur_samples` multiplies by STEPSIZE (64): convert with
+        // (samplerate/1000) / 64 ≈ 0.345. Vowels use an explicit target above.
         let ms_to_stepsize = (SAMPLERATE as f64 / 1000.0) / 64.0;
         for fr in &mut seq.frames {
             let new_len =
@@ -2368,14 +2285,9 @@ fn synthesize_phoneme_info(
         seq.frames.insert(mid, extra);
     }
 
-    // ── Harmonic synthesis ────────────────────────────────────────────────
-    // Amplitude mirrors C wavegen.c:
-    //   wdata.amplitude = stress_amp * general_amplitude / 16
-    //   For primary stress: wdata.amplitude = 22 * 55 / 16 = 75
-    //   Reference: wdata.amplitude_ref = 75 (primary), amplitude_fmt = 100
-    //   => wdata.amplitude * amplitude_fmt = 75 * 100 = 7500 (primary)
-    // amp_factor is normalized: 1.0 = primary stress = 7500 units.
-    // wavegen_segment uses: amp_scale = global_amp * 7500 * amp_factor
+    // C wavegen.c: amplitude = stress_amp * general_amplitude / 16 (75 for primary
+    // stress), times amplitude_fmt 100 = 7500. `amp_factor` is that over 7500, and
+    // `wavegen_segment` scales by `global_amp * 7500 * amp_factor`.
     let stress_amp = setlengths::STRESS_AMPS_EN
         .get(info.stress_level as usize)
         .copied()
@@ -2541,34 +2453,46 @@ mod tests {
     }
 
     #[test]
-    fn klatt_frame_run_auto_selects_cascade() {
-        // A run of FRFLAG_KLATT frames must render through the Klatt cascade even
-        // without the global `VoiceParams.klatt` flag, and still produce audio.
-        let fr = phondata::SpectFrame {
-            frflags: phondata::FRFLAG_KLATT,
-            ffreq: [120, 730, 1090, 2440, 3400, 4000, 4500],
-            length: 20,
-            rms: 40,
-            ..Default::default()
+    fn only_the_voice_selects_the_klatt_renderer_for_a_klatt_flagged_run() {
+        let render = |klatt: bool| {
+            let mut fr = phondata::SpectFrame {
+                frflags: phondata::FRFLAG_KLATT,
+                ffreq: [0, 400, 1400, 2400, 3300, 4300, 5300],
+                fheight: [0, 100, 80, 60, 45, 30, 15, 0],
+                fwidth: [40, 55, 70, 90, 110, 130],
+                fright: [40, 55, 70],
+                length: 40,
+                rms: 50,
+                ..Default::default()
+            };
+            fr.klattp[0] = 50;
+            let mut out = Vec::new();
+            let mut phase = i32::MAX;
+            flush_run(
+                &mut vec![fr; 4],
+                &mut vec![1.0; 4],
+                &mut vec![120.0; 4],
+                &mut Vec::new(),
+                &mut Vec::new(),
+                &mut out,
+                &VoiceParams {
+                    klatt,
+                    ..VoiceParams::default()
+                },
+                &mut phase,
+            );
+            out
         };
-        let mut frames = vec![fr; 4];
-        let mut amps = vec![1.0; 4];
-        let mut pitch = vec![120.0; 4];
-        let mut centres = Vec::new();
-        let mut out = Vec::new();
-        let mut phase = i32::MAX;
-        let voice = VoiceParams::default(); // klatt = false → relies on auto-select
-        flush_run(
-            &mut frames,
-            &mut amps,
-            &mut pitch,
-            &mut Vec::new(),
-            &mut centres,
-            &mut out,
-            &voice,
-            &mut phase,
+        let (formant, cascade) = (render(false), render(true));
+        assert!(
+            formant.iter().any(|&s| s != 0),
+            "the formant renderer was silent"
         );
-        assert!(!out.is_empty(), "Klatt-flagged run produced no audio");
+        assert!(
+            cascade.iter().any(|&s| s != 0),
+            "the cascade renderer was silent"
+        );
+        assert_ne!(formant, cascade, "both settings ran the same renderer");
     }
 
     #[test]

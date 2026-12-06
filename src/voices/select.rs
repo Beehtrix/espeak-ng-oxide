@@ -171,7 +171,10 @@ fn language_parts(language: &str) -> (Vec<u8>, i32) {
 
 /// `SetVoiceScores`: the voices that match the request, best first.
 fn scored<'a>(list: &[&'a VoiceEntry], req: &VoiceRequest, language: &str) -> Vec<&'a VoiceEntry> {
-    let candidates = list.iter().filter(|v| !v.file.starts_with("mb/"));
+    let with_mbrola = req.identifier.is_some_and(|i| i.starts_with("mb/"));
+    let candidates = list
+        .iter()
+        .filter(|v| with_mbrola || !v.file.starts_with("mb/"));
     if language.starts_with("all") {
         return candidates.copied().collect();
     }

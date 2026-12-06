@@ -127,6 +127,7 @@ pub struct Trace {
 extern "C" {
     fn fputs(s: *const c_char, stream: *mut CFile) -> c_int;
     fn fdopen(fd: c_int, mode: *const c_char) -> *mut CFile;
+    fn fflush(stream: *mut CFile) -> c_int;
 }
 
 fn stderr_stream() -> *mut CFile {
@@ -145,6 +146,10 @@ fn print_line(trace: &Trace, line: &str) {
         let out = CString::new(format!("{line}\n").replace('\0', "")).unwrap_or_default();
         // SAFETY: `stream` is the caller's open `FILE*` (or stderr) and `out` is NUL-terminated.
         unsafe { fputs(out.as_ptr(), stream) };
+        if trace.stream == 0 {
+            // SAFETY: `stream` is the `fdopen(2, "w")` FILE cached by `stderr_stream`, never closed.
+            unsafe { fflush(stream) };
+        }
     }
 }
 

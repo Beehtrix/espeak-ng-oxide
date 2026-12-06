@@ -149,6 +149,32 @@ static void compile(char **argv) {
 	printf("status=%x\n", (unsigned)espeak_ng_CompileDictionary(source, name, NULL, 0, NULL));
 }
 
+/* traceabort <voice> <text> : trace to stderr, then die without exit handlers */
+static void traceabort(char **argv) {
+	espeak_SetVoiceByName(argv[0]);
+	espeak_SetPhonemeTrace(1, NULL);
+	espeak_Synth(argv[1], strlen(argv[1]) + 1, 0, POS_CHARACTER, 0, espeakCHARS_UTF8, NULL, NULL);
+	abort();
+}
+
+/* props <name|-> <lang|-> <gender> <age> <variant> [identifier] : status, then the voice selected */
+static void props(int argc, char **argv) {
+	espeak_VOICE spec;
+	memset(&spec, 0, sizeof spec);
+	spec.name = strcmp(argv[0], "-") ? argv[0] : NULL;
+	spec.identifier = argc > 5 ? argv[5] : NULL;
+	spec.languages = strcmp(argv[1], "-") ? argv[1] : NULL;
+	spec.gender = (unsigned char)atoi(argv[2]);
+	spec.age = (unsigned char)atoi(argv[3]);
+	spec.variant = (unsigned char)atoi(argv[4]);
+	int status = (int)espeak_SetVoiceByProperties(&spec);
+	espeak_VOICE *cur = espeak_GetCurrentVoice();
+	if (status || !cur)
+		printf("status=%d\n", status);
+	else
+		printf("status=0 %s|%s|%d|%d\n", cur->name, cur->identifier, cur->gender, cur->age);
+}
+
 int main(int argc, char **argv) {
 	if (argc < 3 || espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS, 0, getenv("ESPEAK_DATA_PATH"), 0) < 0)
 		return 2;
@@ -168,6 +194,10 @@ int main(int argc, char **argv) {
 		mark(argv + 2);
 	else if (!strcmp(argv[1], "compile") && argc == 5)
 		compile(argv + 2);
+	else if (!strcmp(argv[1], "traceabort") && argc == 4)
+		traceabort(argv + 2);
+	else if (!strcmp(argv[1], "props") && (argc == 7 || argc == 8))
+		props(argc - 2, argv + 2);
 	else
 		return 2;
 	espeak_Terminate();

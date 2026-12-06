@@ -202,8 +202,11 @@ pub unsafe fn wide_list(p: *const WChar) -> Option<Vec<char>> {
 /// The selection criteria of an `espeak_VOICE` passed by the caller.
 pub struct VoiceCriteria {
     pub name: Option<String>,
+    pub identifier: Option<String>,
     pub language: Option<String>,
-    pub variant: usize,
+    pub gender: u8,
+    pub age: u8,
+    pub variant: u8,
 }
 
 /// # Safety
@@ -213,8 +216,11 @@ pub unsafe fn voice_criteria(spec: *const crate::types::EspeakVoice) -> Option<V
     let s = spec.as_ref()?;
     Some(VoiceCriteria {
         name: c_string(s.name),
+        identifier: c_string(s.identifier),
         language: c_string(s.languages),
-        variant: usize::from(s.variant),
+        gender: s.gender,
+        age: s.age,
+        variant: s.variant,
     })
 }
 

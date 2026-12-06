@@ -94,6 +94,92 @@ fn selecting_a_voice_file_without_a_gender_line_keeps_the_gender() {
     );
 }
 
+// C writes trace lines to the unbuffered `stderr`, so they survive an abort.
+#[test]
+fn trace_lines_reach_stderr_before_an_abort() {
+    if !have_data() {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    }
+    let out = Command::new(probe())
+        .args(["traceabort", "en", "hello world"])
+        .env("ESPEAK_DATA_PATH", data_root())
+        .output()
+        .expect("run probe");
+    assert!(!out.status.success(), "the probe aborts");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("h@l'oU"), "no trace lines on stderr: {err:?}");
+}
+
+// ------------------------------------------------------ SetVoiceByProperties
+
+#[test]
+fn properties_rank_voices_by_gender_age_and_variant_like_c() {
+    let cases: [([&str; 5], &str); 12] = [
+        (
+            ["-", "en", "0", "0", "0"],
+            "status=0 English (Great Britain)|gmw/en|0|0\n",
+        ),
+        (
+            ["-", "en", "1", "0", "0"],
+            "status=0 English (Great Britain)|gmw/en|0|0\n",
+        ),
+        (
+            ["-", "en", "2", "0", "0"],
+            "status=0 English (Great Britain)|gmw/en+f2|2|0\n",
+        ),
+        (
+            ["-", "en", "2", "0", "2"],
+            "status=0 English (Great Britain)|gmw/en+f4|2|0\n",
+        ),
+        (
+            ["-", "en", "0", "8", "0"],
+            "status=0 English (Great Britain)|gmw/en+f2|2|0\n",
+        ),
+        (
+            ["-", "en", "0", "70", "0"],
+            "status=0 English (Great Britain)|gmw/en+m1|1|70\n",
+        ),
+        (
+            ["-", "fr", "2", "0", "0"],
+            "status=0 French (France)|roa/fr+f2|2|0\n",
+        ),
+        (
+            ["-", "de", "2", "30", "3"],
+            "status=0 German|gmw/de+f1|2|70\n",
+        ),
+        (
+            ["en", "-", "2", "0", "0"],
+            "status=0 English (Great Britain)|gmw/en+f2|2|0\n",
+        ),
+        (
+            ["-", "en-us", "2", "0", "0"],
+            "status=0 English (America)|gmw/en-US+f2|2|0\n",
+        ),
+        (
+            ["-", "en-gb", "1", "0", "1"],
+            "status=0 English (Great Britain)|gmw/en+m2|1|0\n",
+        ),
+        (["-", "zz", "0", "0", "0"], "status=2\n"),
+    ];
+    for (spec, want) in cases {
+        let args = ["props", spec[0], spec[1], spec[2], spec[3], spec[4]];
+        assert_probe(&args, want);
+    }
+}
+
+#[test]
+fn an_mbrola_identifier_keeps_mbrola_voices_among_the_candidates() {
+    assert_probe(
+        &["props", "english-mb-en1", "-", "1", "0", "0", "mb/mb-en1"],
+        "status=0 english-mb-en1|mb/mb-en1|1|0\n",
+    );
+    assert_probe(
+        &["props", "english-mb-en1", "-", "1", "0", "0"],
+        "status=0 English (Great Britain)|gmw/en|0|0\n",
+    );
+}
+
 // ------------------------------------------------------ TextToPhonemes
 
 const WIDE_WANT: &str = "[w,0n] term=41014 next=6\n\
