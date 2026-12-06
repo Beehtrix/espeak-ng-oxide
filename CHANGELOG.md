@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `Zizmor` workflow audits the GitHub Actions workflows on every PR, forks included, and fails on findings.
 - The workflows pin `dtolnay/rust-toolchain` to `v1`; the previous commit had left the action's history and could be garbage-collected.
 - `set_phoneme_input` on `EspeakNg`, `AsyncSynth` and `Translator` makes translation take `[[ ]]` as phoneme input (#104).
+- The command-line page documents `--compile`, `-X` and how to edit and test pronunciation rules (#94).
 
 ### Fixed
 
