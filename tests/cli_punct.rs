@@ -60,6 +60,14 @@ fn other_marks_use_their_own_names() {
 }
 
 #[test]
+fn a_non_ascii_listed_mark_is_not_named() {
+    assert_eq!(
+        spoken(&["-v", "ur", "-m", "--punct=\u{2026}", "-x", "\u{2026} a"]),
+        "(en)'eI(ur)\n"
+    );
+}
+
+#[test]
 /// Guards against regression; the behaviour already held before the punct fix.
 fn without_the_option_marks_are_not_named() {
     assert_eq!(spoken(&["-x", "one, two"]), "w'0n\nt'u:\n");

@@ -276,6 +276,19 @@ const SEGMENTED_DIFFERENTLY: [&str; 3] = [
     "multi_say_as_date",
 ];
 
+#[test]
+fn the_pauses_of_a_clause_with_only_a_command_are_placed_after_its_text() {
+    let Some(mut e) = engine("en") else { return };
+    e.set_phoneme_events(true, false);
+    let (_, _, events) = e.synth_with_events("\u{1}+5P").expect("synth");
+    let got: Vec<u32> = events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Phoneme(_)))
+        .map(|e| e.text_position)
+        .collect();
+    assert_eq!(got, [6, 6]);
+}
+
 /// Cases whose audio length equals C's must give C's word and sentence events.  The rest
 /// differ in audio or word segmentation and stay in `known_diff.txt`.
 #[test]

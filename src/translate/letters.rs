@@ -334,9 +334,10 @@ pub(super) fn push_stream(
     bytes: &[u8],
     voice: &str,
     tail: &mut Option<StreamTail>,
-) {
+) -> Option<usize> {
     let items = decode(bytes);
     let mut current = voice.to_string();
+    let mut dropped = None;
     if tail.is_none() {
         *tail = closing_marker(codes, voice);
     }
@@ -344,6 +345,7 @@ pub(super) fn push_stream(
         let only_gaps = codes[t.at + 1..].iter().all(word_gap);
         if only_gaps && opens_with_switch(&items) {
             codes.remove(t.at);
+            dropped = Some(t.at);
             current = t.before;
         }
     }
@@ -366,6 +368,7 @@ pub(super) fn push_stream(
             }
         }
     }
+    dropped
 }
 
 /// What `TranslateLetter` makes of a letter.

@@ -91,14 +91,13 @@ fn inline_stress_mark_is_rendered() {
 }
 
 #[test]
-fn unknown_mnemonics_are_skipped_not_spelled() {
+fn an_unknown_mnemonic_ends_its_word() {
     let Some(t) = en() else {
         return;
     };
-    // Digits/garbage that don't match a mnemonic must be dropped, not spoken
-    // as numbers or letters.  A lone valid phoneme still comes through.
-    let out = t.text_to_ipa("[[$$$k$$$]]").unwrap();
-    assert_eq!(out, "k", "expected only /k/, got {out:?}");
+    // C `EncodePhonemes` stops a word at the first unknown mnemonic.
+    assert_eq!(t.text_to_ipa("[[$$$k$$$]]").unwrap(), "");
+    assert_eq!(t.text_to_ipa("[[k$$ t]]").unwrap(), "k t");
 }
 
 #[test]

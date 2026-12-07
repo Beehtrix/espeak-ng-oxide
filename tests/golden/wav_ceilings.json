@@ -208,7 +208,7 @@
     "wav": 1
   },
   "grc": {
-    "events": 6,
+    "events": 5,
     "wav": 5
   },
   "gu": {
@@ -368,8 +368,8 @@
     "wav": 3
   },
   "mt": {
-    "events": 2,
-    "wav": 2
+    "events": 1,
+    "wav": 1
   },
   "mto": {
     "events": 5,
@@ -412,8 +412,8 @@
     "wav": 2
   },
   "pap": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "piqd": {
     "events": 5,
@@ -448,7 +448,7 @@
     "wav": 0
   },
   "py": {
-    "events": 3,
+    "events": 1,
     "wav": 1
   },
   "qdb": {
@@ -549,7 +549,7 @@
   },
   "tk": {
     "events": 3,
-    "wav": 2
+    "wav": 1
   },
   "tn": {
     "events": 3,

@@ -82,6 +82,33 @@ fn emphasis_pauses_before_its_words() {
     ]);
 }
 
+/// An emphasis tag between a bracket and a quote does not add the quote's pause again.
+#[test]
+fn emphasis_tags_between_a_bracket_and_a_quote_keep_one_pause() {
+    check(&[
+        (
+            "(<emphasis level=\"strong\">'</emphasis> b",
+            "bˈiː",
+            "_:_:b'i:",
+        ),
+        (
+            "[<emphasis level=\"strong\">'</emphasis> b",
+            "bˈiː",
+            "_:_:b'i:",
+        ),
+        (
+            "(<emphasis level=\"strong\">-</emphasis> b",
+            "bˈiː",
+            "_:_:b'i:",
+        ),
+        (
+            ")<emphasis level=\"moderate\"></emphasis>'a",
+            "ˈeɪ",
+            "_:_:'eI",
+        ),
+    ]);
+}
+
 fn run_raw(flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", flag, "-m", text])

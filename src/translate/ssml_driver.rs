@@ -98,16 +98,25 @@ impl MessageCounts {
 }
 
 /// `sourceix` of the clause's closing pauses, which carry a mark after the last word.
-/// `TranslateClause` leaves `source_index` one past the clause text's NUL.  A clause with no
-/// word but an embedded command adds the empty `words[0]`, whose dummy phoneme (`sourceix` 0)
-/// carries the command instead, so the closing pause is not asked.
+/// `TranslateClause` leaves `source_index` one past the clause text's NUL.  A mark in a
+/// clause with no word sits on the dummy phoneme of the empty `words[0]` (`sourceix` 0),
+/// which the closing pause stands in for here.
 fn closing_pause_ix(source: &SourceClause, codes: &[PhonemeCode]) -> u16 {
     let has_word = codes.iter().any(|c| !c.is_boundary && c.marker.is_none());
-    if has_word || !source.text.contains('\u{1}') {
+    if has_word || !carries_a_mark(&source.text) {
         ((source.text.len() + 1) & 0x7ff) as u16
     } else {
         0
     }
+}
+
+/// Whether the clause text holds the reader's embedded `<mark>` command.
+fn carries_a_mark(text: &str) -> bool {
+    text.split('\u{1}').skip(1).any(|command| {
+        command
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .starts_with('M')
+    })
 }
 
 /// Character of the [`Token::ClauseBoundary`] that ends a clause the reader or the length
@@ -426,9 +435,8 @@ impl Translator {
         };
         let no_tonic = u32::from(terminator.intonation()) == u32::from(INTONATION_NONE);
         let say_as = carry.say_as;
-        let mut codes = self.translate_clause(&clause.text, no_tonic, carry, &clause.charix)?;
         let cut = self.cut_clause_words(&clause.text, &clause.charix, say_as.mode, say_as.digits());
-        super::c_words::apply_cut_words(&mut codes, &cut);
+        let mut codes = self.translate_clause(&clause.text, no_tonic, carry, &cut)?;
         mark_sourceless_words(&mut codes, &cut);
         let abbreviated = clause.terminator.dot_after_last_word()
             && codes
@@ -537,8 +545,7 @@ impl Translator {
         tie: Option<char>,
     ) -> Result<String> {
         let loaded = self.loaded_data()?;
-        let codes =
-            super::lower_stress_before_emphasis(&without_sourceless_gaps(codes), &loaded.phdata);
+        let codes = self.lowered_codes(codes, &loaded.phdata);
         let ipa = super::phoneme_ipa::codes_to_ipa_opts(
             &codes,
             &loaded.phdata,
@@ -558,8 +565,7 @@ impl Translator {
         tie: Option<char>,
     ) -> Result<String> {
         let loaded = self.loaded_data()?;
-        let codes =
-            super::lower_stress_before_emphasis(&without_sourceless_gaps(codes), &loaded.phdata);
+        let codes = self.lowered_codes(codes, &loaded.phdata);
         let x = crate::phoneme_text::format_mnemonics(
             &codes,
             &loaded.phdata,
@@ -569,6 +575,18 @@ impl Translator {
             &self.options.lang,
         );
         Ok(x.trim_end_matches('\n').replace('\n', " "))
+    }
+
+    fn lowered_codes(
+        &self,
+        codes: &[PhonemeCode],
+        phdata: &crate::phoneme::PhonemeData,
+    ) -> Vec<PhonemeCode> {
+        let codes = without_sourceless_gaps(codes);
+        if crate::dictionary::rules::tone_language(&self.options.lang) {
+            return codes.to_vec();
+        }
+        super::lower_stress_before_emphasis(&codes, phdata, &self.data_dir, &self.options.lang)
     }
 }
 
@@ -734,23 +752,43 @@ impl ReaderLang for ClauseLang<'_> {
         let Some(c) = char::from_u32(c) else {
             return String::new();
         };
-        let named = match only {
-            true => self.lookup_special(&c.to_string()),
-            false => self
-                .0
-                .char_name_phonemes(c)
-                .and_then(|ph| self.0.phoneme_mode_text(&ph)),
-        };
-        named.unwrap_or_default()
+        if only {
+            return self.lookup_special(&c.to_string()).unwrap_or_default();
+        }
+        let own = self
+            .0
+            .char_name_phonemes(c)
+            .filter(|ph| ph.first() != Some(&crate::phoneme::PHON_SWITCH));
+        own.and_then(|ph| self.0.phoneme_mode_text(&ph))
+            .or_else(|| self.0.english_char_name(c))
+            .unwrap_or_else(|| format!("[{}(X1)(X1)(X1)]]", super::PHONEME_TEXT_MARK))
     }
 }
 
 impl Translator {
     /// C `DecodeWithPhonemeMode`: phonemes as text the translator reads back verbatim.
     fn phoneme_mode_text(&self, phonemes: &[u8]) -> Option<String> {
+        let text = self.decoded_name(phonemes)?;
+        Some(format!("[{}{text}]]", super::PHONEME_TEXT_MARK))
+    }
+
+    fn decoded_name(&self, phonemes: &[u8]) -> Option<String> {
         let loaded = self.loaded_data().ok()?;
         let decoded = crate::dictionary::decode_phonemes(phonemes, &loaded.phdata);
-        let text = decoded.strip_prefix("* ").unwrap_or(&decoded);
-        Some(format!("[{}{text}]]", super::PHONEME_TEXT_MARK))
+        Some(decoded.strip_prefix("* ").unwrap_or(&decoded).to_string())
+    }
+
+    /// C `LookupCharName`'s second try: the English name, between switches to English and back.
+    fn english_char_name(&self, c: char) -> Option<String> {
+        let own = super::primary_bcp47_subtag(&self.options.lang);
+        if own == "en" {
+            return None;
+        }
+        let english = Translator::new("en", Some(&self.data_dir)).ok()?;
+        let name = english.decoded_name(&english.listed_char_name_phonemes(c)?)?;
+        Some(format!(
+            "[{}_^_en {name} _^_{own}]]",
+            super::PHONEME_TEXT_MARK
+        ))
     }
 }

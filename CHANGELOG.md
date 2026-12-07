@@ -67,6 +67,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
 - The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
 - `-m` and `translate_next_clause` (`espeak_TextToPhonemes`) end a clause at a dot before a lower-case word in the languages C does (`ka`, `mto`, `xex`) instead of reading on or naming the dot. Plain-text event positions in those languages follow the same clauses (#104).
+- Phoneme events for the pauses of a clause that holds only an embedded command report the position after the clause text, as C does, instead of 0 (#104).
+- A `?` or `‘` directly behind an embedded command is no longer read as an apostrophe through the command's letter, as in C (#104).
+- A `-` behind an embedded command keeps the command's pause, and one that opens a clause before a digit reads as "minus", as in C (#104).
+- A number behind a dash or bracket that opens a clause is no longer preceded by a word break when a blank stands between them, as in C (#104).
+- An emphasized letter that is read by name, such as a Chinese character in an English voice, no longer takes the emphasis stress or lowers the word before it, as in C (#104).
+- An emphasized symbol that is read by name, such as `+` or `#`, has the short pause before it that C gives every emphasized word (#104).
+- An emphasized word that is read in another language now keeps its emphasis stress and pause, a symbol glued behind an emphasized word or number has a pause of its own, as does an emphasized symbol named by another language, and the pause falls between two words read in the same other language, as in C (#104).
+- A tone language no longer lowers the stress before an emphasized word, as in C (#129).
+- An emphasized symbol that another language names, such as `~` in an Amharic voice, no longer lowers the word before it, as in C (#130).
+- A silent character behind a clause-opening bracket or dash no longer leaves a word break before a number, as in C (#137).
+- Reader path: brackets glued to an opening dash, or to an announced bracket, share one pause as in C, instead of dropping or adding one (#134).
+- Reader path: a silent word under emphasis, such as a quote or bracket, gets C's short pause before it (#131).
+- Reader path: an emphasized word, or a symbol read as words such as `+`, from another language lowers the stress of the word before it, as in C (#130).
+- Reader path: a silent character or bracket counts as a word, as in C: the pause behind it is kept, the word before it is not at the clause end, and a language switch closes on its own word (#143).
+- Reader path: quote and dash pauses with no word between them keep the longest instead of adding up, and a number behind a clause-opening silent character has no word break, as in C (#143).
+- A letter written against a number is read by the rules that look for the digit, as in C: `3a dog` keeps its letter name, and `5s` and `2000s` end in `z` instead of "ess". Also changes plain-text output (#144).
+- Reader path: a word the rules abandon and respell letter by letter drops the pause of a bracket, quote or dash before it, as in C (#145).
+- A quote inside a dictionary's replacement text pauses the next word, as in C: `mt km x` (#159).
+- Reader path: a bracket or quote glued after an apostrophe pauses on its own, as in C: `x ') c` (#161).
+- Reader path: a clause of silent marks ends its line after its pauses, as in C: `a,\n(')`.
+- Phonemes typed in `[[ ]]`, and the punctuation names the SSML reader writes that way, keep their unstressed vowels, as in C: Portuguese no longer reads the announced name of `)` with reduced vowels (#104).
 - Phoneme events raised before a synthesis call's first word keep the source position the previous call on the same engine ended at. C's `Generate` carries it the same way, but across the whole process (#104).
 - With phoneme input on, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).
 - A hanzi spelled out with SSML `say-as` on `cmn` and `yue` no longer has its pinyin or jyutping replacement text decoded as phoneme codes; a few, such as `雄` and `兒` on `cmn`, still differ from C. Phoneme programs that test for the first or second vowel count the phonemes as earlier programs left them, as C does (#104).
@@ -74,9 +95,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-m`, start-position speaking and `translate_message` keep only 10 ms after a text that ends in a clause of nothing but `_`, and count a sentence for a clause holding only a non-ASCII space such as U+2009, as C does (#104).
 - A spaced or doubled dash adds no second pause while an earlier bracket or dash pause still waits for a word, so `a --- --- b`, `a ---- ---- b` and `a (- -- b` pause as C does. Also changes plain-text output (#104).
 - A dash between blanks pauses only when a space is on both sides, so `a -\n b`, `a -\tb` and `a ---\n- b` pause as C does. Blanks after a newline count as that newline. A dash next to a blank line keeps its pause in plain text, where C ends a clause instead. Also changes plain-text output (#104).
+- An embedded command between two brackets or quotes, as in ``` ` <cmd>{ ```, adds no extra short pause, as in C. Also changes plain-text output (#104).
 - `-m`, start-position speaking and `translate_message` report word and sentence events as C does for a word that opens with an inserted phoneme (`ru` `рот`, `=`) and for the later parts of some multi-word entries after leading marks, such as `pl` `- . =` (#104).
 - A two-word announced name is one word of phoneme text, as C writes it, so its second part is reported one character on (#104).
 - An announced punctuation name keeps its word length after an announced bracket (`>b`), and one with no source position keeps the position of the clause before in phoneme events, as C does (#104).
+- `-m`, start-position speaking and `translate_message` take word event positions and lengths from the words C cuts from the clause (`CalcWordLength`), including words whose letters a voice replaces (`hr`) and spelled words (#104).
+- U+0085 counts as a space, as in C. A few plain-text inputs holding it report some word positions further from C until plain text moves to the same clause path (#104).
+- `-m`, start-position speaking and `translate_message` report a word event for every letter of a word spelled out in another language (`mt` `שלום`), not only the first (#104).
+- With `--punct` or `--capitals`, `-m`, start-position speaking and `translate_message` say each mark and capital once, and name a mark the language lacks in English, as C does; phoneme input after `_^_<lang>` is read from that language's phoneme table (#104).
+- `--punct=<list>` on the command line no longer matches non-ASCII marks and reads at most 99 bytes, as C does (#104).
+- An unknown mnemonic ends a `[[ ]]` word's phonemes, as in C, instead of being skipped, so a mark with no name in any language is silent under `--punct`. Also changes plain-text phoneme input and dictionary compilation (#104).
+- The same paths keep the word event after a number whose reading ends in a pause (`ja` `3 b`) and for a switched word whose stress mandarin tone sandhi drops (`cmn` `好 x`) (#104).
 
 ### Changed
 

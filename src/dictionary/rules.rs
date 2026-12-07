@@ -1261,6 +1261,13 @@ pub fn word_hit_uncovered_bracket(word: &str) -> bool {
     UNCOVERED_BRACKET_WORDS.with(|s| s.borrow().contains(word))
 }
 
+/// Records `word` if translating its replacement part `part` hit an uncovered bracket.
+pub fn inherit_uncovered_bracket(part: &str, word: &str) {
+    if RECORDING.with(std::cell::Cell::get) && word_hit_uncovered_bracket(part) {
+        UNCOVERED_BRACKET_WORDS.with(|s| s.borrow_mut().insert(word.to_string()));
+    }
+}
+
 /// Forgets the words recorded so far.
 pub fn clear_uncovered_brackets() {
     UNCOVERED_BRACKET_WORDS.with(|s| s.borrow_mut().clear());

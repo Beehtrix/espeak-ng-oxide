@@ -187,10 +187,17 @@ fn drop_stress(out: Vec<PhonemeCode>, vowels: &HashSet<usize>) -> Vec<PhonemeCod
         .filter(|&&v| v > 0 && matches!(out[v - 1].code, 3..=7) && out[v - 1].marker.is_none())
         .map(|v| v - 1)
         .collect();
+    let mut word_start = None;
     out.into_iter()
         .enumerate()
-        .filter(|(i, _)| !stress_before.contains(i))
-        .map(|(_, c)| c)
+        .filter_map(|(i, mut c)| {
+            if stress_before.contains(&i) {
+                word_start = c.source;
+                return None;
+            }
+            c.source = c.source.or(word_start.take());
+            Some(c)
+        })
         .collect()
 }
 

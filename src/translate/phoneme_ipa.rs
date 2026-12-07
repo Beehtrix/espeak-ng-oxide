@@ -432,7 +432,7 @@ pub fn codes_to_ipa_opts(
             }
         })
         .collect();
-    let empty_clauses = super::trailing_clause_ends(codes).saturating_sub(1);
+    let empty_clauses = super::trailing_ipa_clause_ends(codes).saturating_sub(1);
     format!(
         "{}{}",
         kept.join("\n").trim_end(),

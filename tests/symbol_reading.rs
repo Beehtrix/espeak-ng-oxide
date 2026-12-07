@@ -339,17 +339,8 @@ fn decades_read_as_plurals() {
     }
     // Not a decade: a non-round number keeps its normal reading + trailing 's'.
     assert_eq!(ipa("1985"), ipa("1985"), "sanity");
-    assert!(
-        ipa("5s").contains("ˈɛs"),
-        "5s stays 'five ess': {}",
-        ipa("5s")
-    );
-    // 2000s are ambiguous and deliberately left alone.
-    assert!(
-        ipa("2000s").contains("ˈɛs"),
-        "2000s left alone: {}",
-        ipa("2000s")
-    );
+    assert_eq!(ipa("5s"), "fˈaɪv z");
+    assert_eq!(ipa("2000s"), "tˈuː θˈaʊzənd z");
 }
 
 #[test]

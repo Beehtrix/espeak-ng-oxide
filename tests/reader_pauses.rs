@@ -150,3 +150,26 @@ fn symbols_around_an_embedded_command_keep_their_word_positions() {
         .collect();
     assert_eq!(words, [(1, 3), (1, 3)]);
 }
+
+// A clause of nothing but silent marks keeps its pauses inside the clause, so the line break
+// that ends it comes after them.
+#[test]
+fn a_clause_of_silent_marks_ends_after_its_pauses() {
+    let rows = [
+        ("en", "a.\n(\u{2019})", "'eI\n_:_:\n", "\u{2c8}e\u{26a}\n\n"),
+        ("en", ".\n(\u{2019})", "\n_:_:\n", "\n\n"),
+        ("ru", ".\n(\u{2019})", "\n_:_:\n", "\n\n"),
+        ("en", "a,\n(')", "'eI\n_:_:\n", "\u{2c8}e\u{26a}\n\n"),
+    ];
+    let bad: Vec<String> = rows
+        .iter()
+        .flat_map(|&(voice, text, x, ipa)| {
+            [("-x", x), ("--ipa", ipa)].map(|(flag, want)| {
+                let got = cli(&["-v", voice, "-q", flag, "--", text]);
+                (got != want).then(|| format!("{voice} {flag} {text:?}: {got:?}, want {want:?}"))
+            })
+        })
+        .flatten()
+        .collect();
+    assert!(bad.is_empty(), "{bad:#?}");
+}
