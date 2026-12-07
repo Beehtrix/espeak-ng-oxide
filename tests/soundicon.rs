@@ -76,6 +76,22 @@ fn punctuation_soundicon_is_spliced_in() {
 }
 
 #[test]
+fn an_isolated_render_carries_state_between_its_text_runs() {
+    let Some(mut eng) = repo_data::load(|dir| EspeakNg::with_data_dir("hu", dir)) else {
+        return;
+    };
+    let icon = write_icon("espeak_rs_it_isolated.wav");
+    eng.add_soundicon('#', &icon).expect("register icon");
+    let (isolated, _) = eng
+        .with_isolated_state(|| eng.synth("ggy # ggy"))
+        .expect("isolated synth");
+    reset(&eng);
+    let (first_call, _) = eng.synth("ggy # ggy").expect("synth");
+    assert_eq!(isolated, first_call);
+    let _ = std::fs::remove_file(&icon);
+}
+
+#[test]
 fn no_soundicon_registered_is_unchanged() {
     let Some(eng) = engine() else { return };
     // Fast path must be byte-identical to the plain pipeline.

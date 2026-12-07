@@ -39,9 +39,60 @@
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
+use crate::synthesize::cgen::SynthGlobals;
+
+/// What `EspeakNg::with_isolated_state` gives this thread's calls.
+enum Isolation {
+    Off,
+    Between,
+    Rendering(SynthGlobals),
+}
+
 thread_local! {
-    /// The fresh state `EspeakNg::with_isolated_state` gives this thread's calls.
-    static ISOLATED: std::cell::RefCell<Option<crate::synthesize::cgen::SynthGlobals>> = const { std::cell::RefCell::new(None) };
+    static ISOLATED: std::cell::RefCell<Isolation> = const { std::cell::RefCell::new(Isolation::Off) };
+}
+
+struct Restore(Isolation);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let previous = std::mem::replace(&mut self.0, Isolation::Off);
+        ISOLATED.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+/// Runs `f` so that renders it starts get fresh state. Changes nothing outside a render.
+fn outside_render<R>(f: impl FnOnce() -> R) -> R {
+    let _restore = ISOLATED.with(|slot| {
+        let mut state = slot.borrow_mut();
+        matches!(*state, Isolation::Rendering(_))
+            .then(|| Restore(std::mem::replace(&mut *state, Isolation::Between)))
+    });
+    f()
+}
+
+/// Holds one fresh state for a whole top-level render inside `with_isolated_state`.
+struct RenderScope(bool);
+
+impl RenderScope {
+    fn enter() -> Self {
+        ISOLATED.with(|slot| {
+            let mut state = slot.borrow_mut();
+            let between = matches!(*state, Isolation::Between);
+            if between {
+                *state = Isolation::Rendering(SynthGlobals::default());
+            }
+            Self(between)
+        })
+    }
+}
+
+impl Drop for RenderScope {
+    fn drop(&mut self) {
+        if self.0 {
+            ISOLATED.with(|slot| *slot.borrow_mut() = Isolation::Between);
+        }
+    }
 }
 
 use crate::error::{Error, Result};
@@ -526,7 +577,9 @@ impl EspeakNg {
     /// asks it instead of loading the file: status 0 reports a `Play` event and
     /// silences the fallback text.
     pub fn set_uri_callback(&mut self, callback: Option<UriHook>) {
-        self.uri_callback = callback;
+        self.uri_callback = callback.map(|hook| -> UriHook {
+            Box::new(move |uri, base| outside_render(|| hook(uri, base)))
+        });
     }
 
     /// Base directory for resolving relative sound-icon paths
@@ -665,16 +718,7 @@ impl EspeakNg {
     /// [`tokio_synth`](crate::tokio_synth) entry points use this; sequential
     /// [`synth`](Self::synth) calls keep C's carry-over.
     pub fn with_isolated_state<R>(&self, f: impl FnOnce() -> R) -> R {
-        struct Restore(Option<crate::synthesize::cgen::SynthGlobals>);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                ISOLATED.with(|slot| *slot.borrow_mut() = self.0.take());
-            }
-        }
-        let _restore = Restore(
-            ISOLATED
-                .with(|slot| slot.replace(Some(crate::synthesize::cgen::SynthGlobals::default()))),
-        );
+        let _restore = Restore(ISOLATED.with(|slot| slot.replace(Isolation::Between)));
         f()
     }
 
@@ -785,6 +829,7 @@ impl EspeakNg {
     /// # Ok::<(), espeak_ng::Error>(())
     /// ```
     pub fn synth(&self, text: &str) -> Result<(PcmBuffer, u32)> {
+        let _scope = RenderScope::enter();
         let rate = self.sample_rate();
 
         // Fast path: no punctuation sound icons → single utterance; markup `<audio>` clips
@@ -889,19 +934,27 @@ impl EspeakNg {
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
         let head = self.pending_rate_event(rate);
-        let (mut chunks, raw) = self.synth_markup_chunks(text)?;
+        let mut held: Vec<i16> = Vec::new();
+        let mut stopped = false;
+        let parts = self.render_markup_into(text, WHOLE_MARKUP, None, None, &mut |pcm, last| {
+            if last {
+                held = pcm.to_vec();
+            } else {
+                stopped = callback(pcm, false, &[]);
+            }
+            stopped
+        })?;
+        if stopped {
+            return Ok(rate);
+        }
         let events = final_events(
             head,
-            raw.iter()
+            parts
+                .named
+                .iter()
                 .map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)),
         );
-        let last = chunks.pop().unwrap_or_default();
-        for chunk in &chunks {
-            if callback(chunk, false, &[]) {
-                return Ok(rate);
-            }
-        }
-        callback(&last, true, &events);
+        callback(&held, true, &events);
         Ok(rate)
     }
 
@@ -955,8 +1008,25 @@ impl EspeakNg {
         let head = self.pending_rate_event(rate);
         let synth =
             Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
-        let (mut chunks, raw) =
-            synth.synthesize_clauses_chunked(&clauses, &phdata, &voices, &icons)?;
+        let mut held: Vec<i16> = Vec::new();
+        let mut stopped = false;
+        let raw = synth.synthesize_clauses_each(
+            &clauses,
+            &phdata,
+            &voices,
+            &icons,
+            &mut |pcm, last| {
+                if last {
+                    held = pcm.to_vec();
+                } else {
+                    stopped = callback(pcm, false, &[]);
+                }
+                stopped
+            },
+        )?;
+        if stopped {
+            return Ok(());
+        }
         let events = final_events(
             head,
             raw.iter().map(|e| {
@@ -967,10 +1037,7 @@ impl EspeakNg {
                 marker_event(e, name, 1.0, rate)
             }),
         );
-        let last = chunks.pop().unwrap_or_default();
-        if !chunks.iter().any(|chunk| callback(chunk, false, &[])) {
-            callback(&last, true, &events);
-        }
+        callback(&held, true, &events);
         Ok(())
     }
 
@@ -1015,10 +1082,12 @@ impl EspeakNg {
 
     /// The state this thread's calls carry: the engine's own, or the fresh set of
     /// [`with_isolated_state`](Self::with_isolated_state).
-    fn call_globals(&self) -> crate::synthesize::cgen::SynthGlobals {
-        ISOLATED
-            .with(|slot| slot.borrow().clone())
-            .unwrap_or_else(|| self.globals.clone())
+    fn call_globals(&self) -> SynthGlobals {
+        ISOLATED.with(|slot| match &*slot.borrow() {
+            Isolation::Off => self.globals.clone(),
+            Isolation::Between => SynthGlobals::default(),
+            Isolation::Rendering(globals) => globals.clone(),
+        })
     }
 
     /// The audio and the generator's events, a mark's name resolved from the clause reader.
@@ -1045,6 +1114,7 @@ impl EspeakNg {
         text: &str,
         trace: Option<PhonemeTrace>,
     ) -> Result<MarkupSynthesis> {
+        let _scope = RenderScope::enter();
         self.clause_synthesis(text, WHOLE_MARKUP, trace)
     }
 
@@ -1060,6 +1130,7 @@ impl EspeakNg {
         start: &StartAt,
         trace: Option<PhonemeTrace>,
     ) -> Result<MarkupSynthesis> {
+        let _scope = RenderScope::enter();
         let reading = Reading {
             ssml: self.markup,
             start: Some(start),
@@ -1104,6 +1175,7 @@ impl EspeakNg {
         clause: usize,
         samples: Option<usize>,
     ) -> Result<()> {
+        let _scope = RenderScope::enter();
         let reading = Reading {
             ssml: self.markup,
             start: Some(start),
@@ -1124,6 +1196,7 @@ impl EspeakNg {
         clause: usize,
         samples: Option<usize>,
     ) -> Result<()> {
+        let _scope = RenderScope::enter();
         if self.markup && self.soundicons.is_empty() {
             self.render_markup(text, WHOLE_MARKUP, None, Some((clause, samples)))?;
             return Ok(());
@@ -1171,6 +1244,23 @@ impl EspeakNg {
         trace: Option<PhonemeTrace>,
         stop: Option<(usize, Option<usize>)>,
     ) -> Result<MarkupParts> {
+        let mut chunks = Vec::new();
+        let mut parts = self.render_markup_into(text, reading, trace, stop, &mut |pcm, _| {
+            chunks.push(pcm.to_vec());
+            false
+        })?;
+        parts.chunks = chunks;
+        Ok(parts)
+    }
+
+    fn render_markup_into(
+        &self,
+        text: &str,
+        reading: Reading<'_>,
+        trace: Option<PhonemeTrace>,
+        stop: Option<(usize, Option<usize>)>,
+        sink: &mut dyn FnMut(&[i16], bool) -> bool,
+    ) -> Result<MarkupParts> {
         let installed = self.installed_voices();
         let mut translator = self.make_translator(&installed)?;
         if let Some(t) = trace.as_ref().filter(|t| t.ipa) {
@@ -1199,8 +1289,8 @@ impl EspeakNg {
                     .map(|p| (id.to_string(), p))
             })
             .collect();
-        let (pcm, raw) =
-            synth.synthesize_clauses_chunked(&doc.clause_codes(), &phdata, &voices, &icons)?;
+        let raw =
+            synth.synthesize_clauses_each(&doc.clause_codes(), &phdata, &voices, &icons, sink)?;
         let named = raw.into_iter().map(|e| {
             use crate::synthesize::cgen::MarkerKind;
             let name = matches!(e.marker.kind, MarkerKind::Mark | MarkerKind::Play).then(|| {
@@ -1216,7 +1306,7 @@ impl EspeakNg {
             None => Vec::new(),
         };
         Ok(MarkupParts {
-            chunks: pcm,
+            chunks: Vec::new(),
             named: named.collect(),
             lines,
             uri_clauses: doc.uri_clauses.clone(),
@@ -1264,6 +1354,7 @@ impl EspeakNg {
     /// the input for word starts and pairing by index, so it can drift where a
     /// source token expands to several spoken words (numbers, abbreviations).
     pub fn synth_with_events(&self, text: &str) -> Result<(PcmBuffer, u32, Vec<SynthEvent>)> {
+        let _scope = RenderScope::enter();
         let rate = self.sample_rate();
 
         // Icon splicing reorders audio; word-level timing isn't tracked through it, so
@@ -1368,6 +1459,10 @@ impl EspeakNg {
     where
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
+        let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool, events: &[SynthEvent]| {
+            outside_render(|| callback(pcm, last, events))
+        };
         let rate = self.sample_rate();
         let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
 
@@ -1440,6 +1535,8 @@ impl EspeakNg {
     where
         F: FnMut(&[i16], bool) -> bool,
     {
+        let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool| outside_render(|| callback(pcm, last));
         let rate = self.sample_rate();
         let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
 
@@ -1497,6 +1594,10 @@ impl EspeakNg {
         S: AsRef<str>,
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
+        let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool, events: &[SynthEvent]| {
+            outside_render(|| callback(pcm, last, events))
+        };
         let rate = self.sample_rate();
         let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
         if self.markup && self.soundicons.is_empty() && !post_fx {
@@ -2215,6 +2316,33 @@ impl Builder {
 mod tests {
     use super::*;
     use crate::test_data;
+
+    #[test]
+    fn markup_streaming_stops_at_the_clause_the_callback_refuses() {
+        let Some(mut e) = test_data::engine("en") else {
+            return;
+        };
+        e.set_markup(true);
+        let text = "<speak>One two. Three four. Five six. Seven eight.</speak>";
+        let mut calls = 0;
+        e.synth_streaming_with_events(text, |_, _, _| {
+            calls += 1;
+            true
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        let (mut chunks, mut finals, mut events_on_last) = (0, 0, false);
+        e.synth_streaming_with_events(text, |_, last, events| {
+            chunks += 1;
+            finals += usize::from(last);
+            events_on_last |= last && !events.is_empty();
+            false
+        })
+        .unwrap();
+        assert!(chunks > 2);
+        assert_eq!(finals, 1);
+        assert!(events_on_last);
+    }
 
     #[test]
     fn builder_default_values() {

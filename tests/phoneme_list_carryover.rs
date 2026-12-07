@@ -8,6 +8,8 @@
 
 mod repo_data;
 
+use std::sync::{Arc, Mutex};
+
 use espeak_ng::{EspeakNg, EventKind, Parameter};
 
 fn fnv(pcm: &[i16]) -> u64 {
@@ -67,6 +69,75 @@ fn english_calls_carry_the_closing_pause() {
             ("hello", 9334, 0xd4eb_a10a_631b_1f50),
         ],
     );
+}
+
+#[test]
+fn each_render_in_one_isolated_scope_matches_a_first_c_call() {
+    let Some(e) = engine("hu") else { return };
+    let renders = e.with_isolated_state(|| {
+        [(); 2].map(|()| {
+            let (pcm, _) = e.synth("ggy").expect("synth");
+            (pcm.len(), fnv(&pcm))
+        })
+    });
+    assert_eq!(renders, [(2248, 0x9241_82db_5d6d_fe43); 2]);
+}
+
+fn render(e: &EspeakNg) -> (usize, u64) {
+    let (pcm, _) = e.synth("ggy").expect("nested synth");
+    (pcm.len(), fnv(&pcm))
+}
+
+#[test]
+fn a_render_from_an_isolated_streaming_callback_starts_fresh() {
+    let Some(e) = engine("hu") else { return };
+    let mut nested = Vec::new();
+    let mut on_chunk = |last: bool| {
+        if last {
+            nested.push(render(&e));
+        }
+        false
+    };
+    e.with_isolated_state(|| {
+        e.synth_streaming_with_events("ggy", |_, last, _| on_chunk(last))
+            .expect("with events");
+        e.synth_streaming("ggy", |_, last| on_chunk(last))
+            .expect("plain");
+        e.synth_streaming_texts_with_events(&["ggy"], |_, last, _| on_chunk(last))
+            .expect("texts");
+    });
+    assert_eq!(nested, [(2248, 0x9241_82db_5d6d_fe43); 3]);
+}
+
+#[test]
+fn renders_from_an_isolated_uri_callback_start_fresh() {
+    let Some(mut e) = engine("hu") else { return };
+    let Some(other) = engine("hu") else { return };
+    let nested = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&nested);
+    e.set_markup(true);
+    e.set_uri_callback(Some(Box::new(move |_, _| {
+        let renders = [render(&other), render(&other)];
+        seen.lock().expect("lock").extend(renders);
+        1
+    })));
+    e.with_isolated_state(|| e.synth("<speak><audio src=\"x\">ggy</audio></speak>"))
+        .expect("synth");
+    assert_eq!(
+        *nested.lock().expect("lock"),
+        [(2248, 0x9241_82db_5d6d_fe43); 2]
+    );
+}
+
+/// C value: probe scenario `multi hu 0x10 !9261 <speak>…</speak> ggy`, a stop in clause one.
+#[test]
+fn a_refused_ssml_clause_leaves_cs_state_after_a_callback_stop() {
+    let Some(mut e) = engine("hu") else { return };
+    e.set_markup(true);
+    e.synth_streaming_with_events("<speak>ggy! jó napot! ggy!</speak>", |_, _, _| true)
+        .expect("streamed synth");
+    let (pcm, _) = e.synth("ggy").expect("synth");
+    assert_eq!((pcm.len(), fnv(&pcm)), (2265, 0x95df_707b_504a_bf3b));
 }
 
 #[test]

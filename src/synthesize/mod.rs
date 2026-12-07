@@ -579,24 +579,42 @@ impl Synthesizer {
         voices: &std::collections::HashMap<String, VoiceParams>,
         icons: &[Vec<i16>],
     ) -> Result<(Vec<PcmBuffer>, Vec<cgen::RawEvent>)> {
-        let Some(dir) = self.voice.data_dir.clone() else {
-            return self
-                .synthesize_clauses_with_events(clauses, phdata, voices, icons)
-                .map(|(pcm, ev)| (vec![pcm], ev));
-        };
         let mut chunks = Vec::new();
-        let events = cgen::render_clauses(
+        let events =
+            self.synthesize_clauses_each(clauses, phdata, voices, icons, &mut |pcm, _| {
+                chunks.push(pcm.to_vec());
+                false
+            })?;
+        Ok((chunks, events))
+    }
+
+    /// As [`synthesize_clauses_chunked`](Self::synthesize_clauses_chunked), handing each clause's
+    /// audio and whether it is the last to `sink` as it is rendered.  `sink` returns `true` to end
+    /// the rendering after that clause; the events reached so far are returned.
+    /// Without a data directory the clauses render as one stream: `sink` receives the combined
+    /// audio once, with `true`, and its return value has no effect.
+    pub fn synthesize_clauses_each(
+        &self,
+        clauses: &[cgen::phlist::ClauseCodes],
+        phdata: &crate::phoneme::PhonemeData,
+        voices: &std::collections::HashMap<String, VoiceParams>,
+        icons: &[Vec<i16>],
+        sink: &mut dyn FnMut(&[i16], bool) -> bool,
+    ) -> Result<Vec<cgen::RawEvent>> {
+        let Some(dir) = self.voice.data_dir.clone() else {
+            let (pcm, events) =
+                self.synthesize_clauses_with_events(clauses, phdata, voices, icons)?;
+            sink(&pcm, true);
+            return Ok(events);
+        };
+        Ok(cgen::render_clauses(
             clauses,
             phdata,
             &dir,
             &self.voice,
             self.extras(voices, icons),
-            &mut |pcm, _| {
-                chunks.push(pcm.to_vec());
-                false
-            },
-        );
-        Ok((chunks, events))
+            sink,
+        ))
     }
 
     /// Build the MBROLA phoneme list for a clause (`MbrolaTranslate`'s input).
