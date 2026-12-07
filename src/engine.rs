@@ -462,7 +462,8 @@ impl EspeakNg {
     }
 
     /// Set a post-synthesis libsonic **pitch** scale (`1.0` = off): the final PCM
-    /// is pitch-shifted by `factor` (`>1` higher) at unchanged duration.  Note
+    /// is pitch-shifted by `factor` (`>1` higher).  The duration is approximately
+    /// unchanged; see [`change_pitch`](crate::synthesize::tempo::change_pitch).  Note
     /// this resamples, so formants shift too (an effect voice).  Returns `self`.
     pub fn with_post_pitch(mut self, factor: f64) -> Self {
         self.post_pitch = factor;
@@ -794,11 +795,11 @@ impl EspeakNg {
             } else {
                 self.synth_text(text)?
             };
-            return Ok((self.apply_post_fx(pcm), rate));
+            return Ok((self.apply_post_fx(pcm)?, rate));
         }
 
         let (out, _) = self.synth_spliced(text, rate)?;
-        Ok((self.apply_post_fx(out), rate))
+        Ok((self.apply_post_fx(out)?, rate))
     }
 
     /// Split into speakable runs and punctuation sound-icon events, then render each:
@@ -865,18 +866,19 @@ impl EspeakNg {
 
     /// Apply the post-synthesis libsonic tempo/pitch scaling to a rendered PCM
     /// buffer.  A no-op (returns the buffer unchanged) when both factors are
-    /// `1.0`, so the default path is byte-identical.
-    fn apply_post_fx(&self, pcm: PcmBuffer) -> PcmBuffer {
+    /// `1.0`, so the default path is byte-identical.  Fails when the engine's sample rate
+    /// is outside the range `libsonic` accepts.
+    fn apply_post_fx(&self, pcm: PcmBuffer) -> Result<PcmBuffer> {
         let rate = self.sample_rate();
         let pcm = if (self.post_tempo - 1.0).abs() > 1e-3 {
-            crate::synthesize::tempo::change_tempo(&pcm, self.post_tempo, rate)
+            crate::synthesize::tempo::change_tempo(&pcm, self.post_tempo, rate)?
         } else {
             pcm
         };
         if (self.post_pitch - 1.0).abs() > 1e-3 {
             crate::synthesize::tempo::change_pitch(&pcm, self.post_pitch, rate)
         } else {
-            pcm
+            Ok(pcm)
         }
     }
 
@@ -987,7 +989,7 @@ impl EspeakNg {
         let head = self.pending_rate_event(rate);
         let (pcm, raw) = self.synth_markup_raw(text)?;
         let raw_len = pcm.len();
-        let samples = self.apply_post_fx(pcm);
+        let samples = self.apply_post_fx(pcm)?;
         let scale = if raw_len == 0 {
             1.0
         } else {
@@ -1274,7 +1276,7 @@ impl EspeakNg {
             let mut events = self.pending_rate_event(rate);
             let (raw, marks) = self.synth_spliced(text, rate)?;
             let raw_len = raw.len();
-            let samples = self.apply_post_fx(raw);
+            let samples = self.apply_post_fx(raw)?;
             let scale = if raw_len == 0 {
                 1.0
             } else {
@@ -1298,7 +1300,7 @@ impl EspeakNg {
         // applies this pass, so without it the event path also returned audio
         // that differed from `synth()` for the same text.
         let raw_len = samples.len();
-        let samples = self.apply_post_fx(samples);
+        let samples = self.apply_post_fx(samples)?;
         let scale = if raw_len == 0 {
             1.0
         } else {

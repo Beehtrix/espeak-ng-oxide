@@ -72,18 +72,18 @@ fn any_syllable_stress_gets_a_pitch() {
 }
 
 #[test]
-fn a_sample_rate_too_low_for_a_pitch_period_leaves_the_audio_unchanged() {
+fn a_sample_rate_outside_the_supported_range_is_an_error() {
     let pcm = vec![100i16; 64];
 
-    assert_eq!(change_tempo(&pcm, 2.0, 64), pcm);
-    assert_eq!(change_tempo(&pcm, 2.0, 0), pcm);
+    assert!(change_tempo(&pcm, 2.0, 64).is_err());
+    assert!(change_tempo(&pcm, 2.0, 0).is_err());
 }
 
 #[test]
 fn a_near_zero_speed_does_not_panic() {
     let pcm = vec![100i16; 4000];
 
-    let out = change_tempo(&pcm, 1e-300, 22_050);
+    let out = change_tempo(&pcm, 1e-300, 22_050).expect("22.05 kHz is supported");
 
     assert!(out.len() >= pcm.len());
 }

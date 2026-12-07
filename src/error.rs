@@ -113,6 +113,10 @@ pub enum Error {
         /// Human-readable description of the error.
         detail: String,
     },
+
+    /// The post-synthesis tempo or pitch stage rejected the stream dimensions.
+    #[error("tempo/pitch stage: {0}")]
+    PostFx(#[from] libsonic::SonicError),
 }
 
 /// Convenience `Result` alias used throughout the crate.
