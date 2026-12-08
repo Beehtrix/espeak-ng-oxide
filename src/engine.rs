@@ -1090,6 +1090,7 @@ impl EspeakNg {
         let mut names: Vec<String> = Vec::new();
         let mut flags = None;
         let mut clause_switched: Vec<bool> = Vec::new();
+        let mut clause_tone_flags: Vec<Option<i32>> = Vec::new();
         let catalog = OnceCell::new();
         let mut voices: std::collections::HashMap<String, VoiceParams> =
             std::collections::HashMap::new();
@@ -1102,6 +1103,7 @@ impl EspeakNg {
             )?;
             flags = doc.tone_flags.or(flags);
             clause_switched.extend((0..doc.clauses.len()).map(|k| doc.voice_switched_through(k)));
+            clause_tone_flags.extend((0..doc.clauses.len()).map(|k| doc.tone_flags_through(k)));
             voices.extend(
                 doc.clauses
                     .iter()
@@ -1154,8 +1156,13 @@ impl EspeakNg {
                 stopped
             },
         )?;
-        // C leaves the flags the input's voices loaded, even when the callback stops the call.
-        self.keep_markup_tone_flags(flags);
+        // C reads the inputs clause by clause, so a call the callback stops leaves only the flags
+        // of the voices it reached; a call that finished leaves the last input's flags.
+        let kept = match stopped_at {
+            Some(clause) => clause_tone_flags.get(clause).copied().flatten(),
+            None => flags,
+        };
+        self.keep_markup_tone_flags(kept);
         let switched = match stopped_at {
             Some(clause) => clause_switched.get(clause).copied().unwrap_or(false),
             None => clause_switched.iter().any(|&switched| switched),
