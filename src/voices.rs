@@ -1147,6 +1147,14 @@ fn variant_tone_points<'a>(rest: impl Iterator<Item = &'a str>) -> [i32; 12] {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_klatt_kopen_of_i32_min_saturates_instead_of_panicking() {
+        // An unrelated voice file can declare `klatt ... i32::MIN`; subtracting 40 in debug
+        // builds used to panic the whole engine construction.
+        let values = super::klatt_values(["0", "0", "0", "0", "0", "-2147483648"].into_iter());
+        assert_eq!(values[5], i32::MIN);
+    }
+
     use super::*;
     use crate::test_data;
 
