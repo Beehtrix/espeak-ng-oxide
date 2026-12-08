@@ -141,7 +141,7 @@ fn klatt_values<'a>(rest: impl Iterator<Item = &'a str>) -> [i32; 8] {
     for (slot, n) in v.iter_mut().zip(read_ints(rest, 8)) {
         *slot = n;
     }
-    v[5] -= 40;
+    v[5] = v[5].saturating_sub(40);
     v
 }
 
@@ -740,8 +740,9 @@ pub fn voice_pitch(data_dir: &Path, lang: &str) -> Option<(i32, i32)> {
         .and_then(|v| v.pitch)
 }
 
-/// The text of a voice's file and of its variant file, as `LoadVoice` reads them; empty when
-/// the voice file cannot be read.
+/// The text of a voice's file and of its variant file, as `LoadVoice` reads them. Empty when
+/// neither can be read; when only the variant is readable its text is returned alone, because a
+/// `+variant` is named by the spec and needs no catalog entry.
 pub fn voice_file_texts(
     data_dir: &Path,
     entry: Option<&VoiceEntry>,

@@ -320,6 +320,9 @@ struct Carried {
     /// `option_tone_flags` as the `intonation` keyword of a voice selected inside the text of a
     /// call left it; `None` when no call did since the flags were last set.
     tone_flags: Option<i32>,
+    /// A `<voice>` in a call's markup replaced the translator, so C's new translator has no
+    /// intonation group and the one `SetParameter(INTONATION)` set for the previous voice is gone.
+    group_dropped: bool,
     /// `Generate`'s `static int sourceix`, held per engine rather than per process.
     sourceix: u32,
 }
@@ -332,6 +335,7 @@ impl Default for Carried {
             voice_changed: true,
             volume_set: false,
             tone_flags: None,
+            group_dropped: false,
             sourceix: 0,
         }
     }
@@ -391,6 +395,22 @@ impl SynthGlobals {
     /// The flags a call left, handed on to whoever keeps the engine's settings.
     pub fn take_tone_flags(&self) -> Option<i32> {
         self.lock().tone_flags.take()
+    }
+
+    /// A call's markup selected a `<voice>`: C's `DoVoiceChange` gives the next call a new
+    /// translator, which carries no intonation group set for the previous voice.
+    pub fn drop_intonation_group(&self) {
+        self.lock().group_dropped = true;
+    }
+
+    /// Whether a markup voice change since the last `SetParameter(INTONATION)` dropped the group.
+    pub fn intonation_group_dropped(&self) -> bool {
+        self.lock().group_dropped
+    }
+
+    /// `SetParameter(INTONATION)` set a group again, so the drop no longer applies.
+    pub fn restore_intonation_group(&self) {
+        self.lock().group_dropped = false;
     }
 
     /// Whether the next call starts with a voice change, without consuming it.
