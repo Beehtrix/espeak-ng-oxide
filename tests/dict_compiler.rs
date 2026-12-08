@@ -218,6 +218,7 @@ fn compiled_dictionary_speaks() {
     std::fs::write(dir.join("en_list"), "hello\th@l'oU\n").unwrap();
 
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+        .current_dir(&dir)
         .arg("--compile=en")
         .arg("--path")
         .arg(&dir)

@@ -17,6 +17,7 @@ use crate::phoneme::{
     PH_NASAL, PH_NOPAUSE, PH_PAUSE, PH_PREVOICE, PH_STOP, PH_TRILL, PH_VFRICATIVE, PH_VOWEL,
     PH_VSTOP,
 };
+use crate::soundicon::IconBudget;
 use crate::synthesize::bytecode::{self, Neighbours};
 use crate::synthesize::phondata::{
     SpectFrame, SpectSeq, FRAME_T2_SIZE, FRAME_T_SIZE, FRFLAG_KLATT,
@@ -153,6 +154,7 @@ pub struct Generator<'a> {
     embedded_s2: i32,
     icons: Vec<IconClip>,
     icon_base: usize,
+    icon_budget: IconBudget,
     counters: Option<ClauseCounters>,
     word_count: u32,
     sentence_pending: bool,
@@ -202,6 +204,7 @@ impl<'a> Generator<'a> {
             embedded_s2,
             icons: Vec::new(),
             icon_base: phdata.phondata.len(),
+            icon_budget: IconBudget::default(),
             counters: None,
             word_count: 0,
             sentence_pending: false,
@@ -224,6 +227,13 @@ impl<'a> Generator<'a> {
     /// The sound icons `EMBED_I` plays, addressed past the end of this table's phoneme data.
     pub fn with_icons(mut self, icons: &[IconClip]) -> Self {
         self.icons = icons.to_vec();
+        self
+    }
+
+    /// How much sound-icon audio may still be queued; a clip that doesn't fit is skipped.
+    #[must_use]
+    pub fn with_icon_budget(mut self, budget: &IconBudget) -> Self {
+        self.icon_budget = budget.clone();
         self
     }
 
@@ -1401,7 +1411,8 @@ impl<'a> Generator<'a> {
             .ok()
             .and_then(|ix| self.icons.get(ix))
             .copied()
-            .filter(|c| c.len > 0);
+            .filter(|c| c.len > 0)
+            .filter(|c| self.icon_budget.take(c.len as usize));
         if let Some(c) = clip {
             self.do_pause(10, 0);
             self.push(Wcmd::Wave {

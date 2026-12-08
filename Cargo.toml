@@ -96,7 +96,7 @@ tokio-runtime = ["dep:tokio"]
 # Enables the oracle module: links libespeak-ng and exposes a thin FFI wrapper
 # used by integration tests and benchmarks to compare Rust output against C.
 # This requires libespeak-ng to be installed (pkg-config: espeak-ng).
-c-oracle = ["dep:libc"]
+c-oracle = []
 
 # Downloads espeak-ng 1.52.0 source from GitHub, builds it with CMake, and
 # makes the resulting binary and data directory available to the benchmarks
@@ -259,7 +259,6 @@ bundled-data-yue = ["dep:espeak-ng-data-phonemes", "dep:espeak-ng-data-dict-yue"
 bitflags  = "2.11.0"
 thiserror = "2.0.0"
 libsonic  = "0.1.1"
-libc      = { version = "0.2", optional = true }
 rayon     = { version = "1.11", optional = true }
 tokio     = { version = "1", features = ["rt", "rt-multi-thread", "sync"], default-features = false, optional = true }
 
@@ -391,6 +390,10 @@ espeak-ng-data-dict-vi = { version = "0.3.0", package = "espeak-ng-oxide-data-di
 espeak-ng-data-dict-xex = { version = "0.3.0", package = "espeak-ng-oxide-data-dict-xex", path = "data-crates/espeak-ng-data-dict-xex", optional = true }
 espeak-ng-data-dict-yue = { version = "0.3.0", package = "espeak-ng-oxide-data-dict-yue", path = "data-crates/espeak-ng-data-dict-yue", optional = true }
 # END generated per-language dependencies
+
+# `O_NONBLOCK` for opening sound-icon files.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # ---------------------------------------------------------------------------
 # Dev / benchmark dependencies

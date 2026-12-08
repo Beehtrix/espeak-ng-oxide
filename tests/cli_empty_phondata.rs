@@ -54,6 +54,23 @@ fn assert_synthesis_names_phondata(dir: &DataDir) {
 }
 
 #[test]
+fn a_failed_synthesis_leaves_the_wave_file_alone() {
+    let dir =
+        DataDir::with_phondata("kept-wave", |path| std::fs::write(path, [])).expect("data dir");
+    let wave = dir.0.join("out.wav");
+    std::fs::write(&wave, b"previous take").expect("seed");
+    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+        .arg(format!("--path={}", dir.0.display()))
+        .arg("-w")
+        .arg(&wave)
+        .arg("hello")
+        .output()
+        .expect("spawn");
+    assert!(!out.status.success());
+    assert_eq!(std::fs::read(&wave).expect("read"), b"previous take");
+}
+
+#[test]
 fn synthesis_with_empty_phondata_fails_and_names_the_file() {
     let dir = DataDir::with_phondata("empty-phondata", |path| std::fs::write(path, []))
         .expect("data dir");

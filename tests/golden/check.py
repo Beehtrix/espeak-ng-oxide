@@ -7,7 +7,9 @@ language exceeds its ceiling in tests/golden/ceilings.json.
 
     python3 -I tests/golden/check.py [--binary PATH] [--data DIR] [--out DIR]
                                      [--write-ceilings [--allow-raise]] [--show N]
+                                     [--shard I/N]
 
+--shard checks part I of N; the N parts together cover every language.
 --write-ceilings rewrites ceilings.json with the measured counts. It refuses to
 raise a ceiling unless --allow-raise is given, for a baseline recaptured from a
 newer C that legitimately differs more.
@@ -52,7 +54,7 @@ def capture(lang):
     path = os.path.join(HERE, "corpus", lang + ".txt")
     with open(path, encoding="utf-8") as f:
         lines = f.read().splitlines()
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(max(8, os.cpu_count() or 1)) as ex:
         return list(ex.map(one, [(lang, line) for line in lines]))
 
 
@@ -66,8 +68,43 @@ def count_diffs(base, rows):
     return len(diffs) + abs(len(base) - len(rows)), diffs
 
 
+def parse_shard(text):
+    """(index, count) of "index/count" with 1 <= index <= count, or ValueError."""
+    index, count = (int(part) for part in text.split("/"))
+    if not 1 <= index <= count:
+        raise ValueError(f"shard {text} is out of range")
+    return index, count
+
+
+def shard_langs(sizes, index, count):
+    """The languages of shard `index`: largest corpus first into the lightest shard."""
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    for lang in sorted(sizes, key=lambda name: (-sizes[name], name)):
+        lightest = loads.index(min(loads))
+        shards[lightest].append(lang)
+        loads[lightest] += sizes[lang]
+    return sorted(shards[index - 1])
+
+
+def corpus_size(lang):
+    with open(os.path.join(HERE, "corpus", lang + ".txt"), "rb") as f:
+        return f.read().count(b"\n")
+
+
+def selected_langs():
+    found = sorted(fn[:-4] for fn in os.listdir(os.path.join(HERE, "corpus")) if fn.endswith(".txt"))
+    shard = arg("--shard", None)
+    if shard is None:
+        return found
+    return shard_langs({lang: corpus_size(lang) for lang in found}, *parse_shard(shard))
+
+
 def main():
-    langs = sorted(fn[:-4] for fn in os.listdir(os.path.join(HERE, "corpus")) if fn.endswith(".txt"))
+    if "--shard" in sys.argv and "--write-ceilings" in sys.argv:
+        print("--write-ceilings needs every language; drop --shard", file=sys.stderr)
+        return 2
+    langs = selected_langs()
     measured = {}
     for lang in langs:
         rows = capture(lang)

@@ -14,7 +14,7 @@ use espeak_ng::voices::{
     find_catalog_voice, list_catalog, listed_voices, load_variant, load_voice_file, resolve_voice,
     variant_file_name, voice_file_entry, VoiceEntry,
 };
-use espeak_ng::{EspeakNg, VoiceSpec};
+use espeak_ng::{EspeakNg, MarkupSynthesis, VoiceSpec};
 
 use crate::blocks::{buffer_samples, build, Block, Ev};
 use crate::ptr::VoiceCriteria;
@@ -43,50 +43,63 @@ fn known_voice(data: &std::path::Path, name: &str) -> bool {
 
 /// `espeak_SetVoiceByName`: true when the voice exists and is now selected.
 pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
-    let data = settings.data_dir.clone();
     let (base, variant) = split_voice_variant(name);
-    let entry = voice_file_entry(&data, base);
-    let spec = VoiceSpec::by_name(name);
-    if entry.is_none() && !known_voice(&data, base) {
+    let entry = voice_file_entry(&settings.data_dir, base);
+    if entry.is_none() && !known_voice(&settings.data_dir, base) {
         return false;
     }
-    let spelled = match (&entry, spec.language.as_deref()) {
-        (Some(_), _) => name.to_string(),
-        (None, Some(lang)) => match &spec.variant {
+    let spelled = spelled_name(name, entry.is_some());
+    let Some(voice) = resolve_voice(&spelled, &settings.data_dir) else {
+        return false;
+    };
+    // C's new translator drops the intonation group set for the previous voice, and an
+    // `intonation` keyword in the selected voice's files overwrites `option_tone_flags`.
+    let before = (
+        settings.voice.clone(),
+        settings.current.clone(),
+        settings.voice_file.clone(),
+    );
+    settings.voice = voice;
+    adopt_entry(settings, entry, base, variant);
+    if settings.voice_changed() {
+        true
+    } else {
+        // The voice's files could not be read, so C's selection fails and the previous voice
+        // stays selected.
+        settings.voice = before.0;
+        settings.current = before.1;
+        settings.voice_file = before.2;
+        false
+    }
+}
+
+/// The name to resolve: as given for a voice file, else its language with any variant.
+fn spelled_name(name: &str, is_voice_file: bool) -> String {
+    let spec = VoiceSpec::by_name(name);
+    match (is_voice_file, spec.language.as_deref()) {
+        (false, Some(lang)) => match &spec.variant {
             Some(v) => format!("{lang}+{v}"),
             None => lang.to_string(),
         },
-        (None, None) => name.to_string(),
-    };
-    match resolve_voice(&spelled, &data) {
-        Some(v) => {
-            let before = (
-                settings.voice.clone(),
-                settings.current.clone(),
-                settings.voice_file.clone(),
-            );
-            settings.voice = v;
-            settings.current = reported_voice(
-                &data,
-                entry.clone(),
-                base,
-                variant,
-                settings.current.as_ref(),
-            );
-            settings.voice_file = entry;
-            if settings.voice_changed() {
-                true
-            } else {
-                // The voice's files could not be read, so C's selection fails and the previous
-                // voice stays selected.
-                settings.voice = before.0;
-                settings.current = before.1;
-                settings.voice_file = before.2;
-                false
-            }
-        }
-        None => false,
+        _ => name.to_string(),
     }
+}
+
+/// Records the selected voice's file and what `espeak_GetCurrentVoice` reports.
+fn adopt_entry(
+    settings: &mut Settings,
+    entry: Option<VoiceEntry>,
+    base: &str,
+    variant: Option<&str>,
+) {
+    settings.current = reported_voice(
+        &settings.data_dir,
+        entry.clone(),
+        base,
+        variant,
+        settings.current.as_ref(),
+    );
+    settings.voice_file = entry;
 }
 
 /// The voice file's entry, else the catalog's, or `None` without either; C appends the
@@ -307,8 +320,13 @@ pub fn render(job: &Job, known: &[i32], trace: Option<i32>) -> espeak_ng::Result
     let log = UriLog::default();
     let engine = engine_for(job, known, &log)?;
     if job.flags & SSML != 0 || job.start.is_some() {
-        return render_clauses(job, &engine, trace, &log);
+        render_clauses(job, &engine, trace, &log)
+    } else {
+        render_plain(job, &engine)
     }
+}
+
+fn render_plain(job: &Job, engine: &EspeakNg) -> espeak_ng::Result<Rendered> {
     let mut chunks: Vec<Vec<i16>> = Vec::new();
     let mut events = Vec::new();
     let rate = engine.synth_streaming_with_events(&job.text, |chunk, _final, ev| {
@@ -335,17 +353,25 @@ fn blocks_from(skipped: usize, chunks: &[Vec<i16>], events: &[Ev], size: usize) 
     parts
 }
 
+fn speak_clauses(
+    job: &Job,
+    engine: &EspeakNg,
+    trace: Option<i32>,
+) -> espeak_ng::Result<MarkupSynthesis> {
+    let format = trace.map(trace_format);
+    match &job.start {
+        Some(start) => engine.synth_clauses_from(&job.text, start, format),
+        None => engine.synth_markup_clauses(&job.text, format),
+    }
+}
+
 fn render_clauses(
     job: &Job,
     engine: &EspeakNg,
     trace: Option<i32>,
     log: &UriLog,
 ) -> espeak_ng::Result<Rendered> {
-    let format = trace.map(trace_format);
-    let done = match &job.start {
-        Some(start) => engine.synth_clauses_from(&job.text, start, format)?,
-        None => engine.synth_markup_clauses(&job.text, format)?,
-    };
+    let done = speak_clauses(job, engine, trace)?;
     let size = buffer_samples(job.buflength_ms, engine.sample_rate());
     let events: Vec<Ev> = done.events.iter().map(Ev::from).collect();
     let clauses = blocks_from(done.skipped_clauses, &done.chunks, &events, size);

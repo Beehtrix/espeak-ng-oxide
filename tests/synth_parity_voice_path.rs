@@ -28,6 +28,8 @@ const VOICES: &[(&str, &str)] = &[
         "name kwbr\nlanguage en\nbreath 10 20 30 10 5 0 0 0\nbreathw 150 300 500 500 500\ntone 200 150 1000 220 3000 100 6000 90\n",
     ),
     ("ps2", "name kwps2\nlanguage en\npitch 100 160\nspeed 120\nintonation 2\n"),
+    ("clar1", "name kwclar1\nlanguage en\nclarity -1\n"),
+    ("clar2", "name kwclar2\nlanguage en\nclarity -2\n"),
 ];
 
 const TEXT: &str = "The quick brown fox jumps over the lazy dog.";
@@ -50,8 +52,8 @@ fn link_entries(from: &Path, to: &Path, skip: &str) {
     }
 }
 
-fn scratch_data() -> PathBuf {
-    let root = std::env::temp_dir().join(format!("espeak-rs-vpath-{}", std::process::id()));
+fn scratch_data(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("espeak-rs-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
     let ours = root.join("espeak-ng-data");
@@ -75,7 +77,7 @@ fn voice_named_by_path_matches_c_byte_for_byte() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let root = scratch_data();
+    let root = scratch_data("vpath");
     let bad: Vec<String> = CASES
         .iter()
         .filter_map(|&(voice, n, hash)| {
@@ -86,4 +88,17 @@ fn voice_named_by_path_matches_c_byte_for_byte() {
         .collect();
     let _ = std::fs::remove_dir_all(&root);
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
+}
+
+/// C `PeaksToHarmspect` reads outside its peak array below -1, so it gives no expected value.
+#[test]
+fn clarity_below_minus_one_renders_as_minus_one() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let root = scratch_data("clarity");
+    let (below, floor) = (render(&root, "kw/clar2"), render(&root, "kw/clar1"));
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(floor.iter().any(|&byte| byte != 0), "silent render");
+    assert!(below == floor, "clarity -2 differs from clarity -1");
 }

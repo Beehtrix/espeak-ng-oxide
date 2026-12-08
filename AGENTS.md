@@ -26,6 +26,8 @@ Pure Rust port of eSpeak NG. C `espeak-ng` is the oracle; match its output byte 
 - `cargo test --release --no-fail-fast -p espeak-ng-oxide` and `cargo test --locked --release -p espeak-ng-oxide-capi`
 - Behaviour changes: `python3 -I tests/golden/check.py` and `tests/golden/wav_events.py` (see `tests/golden/README.md`). Ceilings only go down.
 - Behaviour changes also run `python3 -I tests/parity/parity.py run --base origin/main --new HEAD --gates` (see `tests/parity/README.md`); use `--new .` for uncommitted changes. Any `regression` fails the change.
+- Use `--ceilings` in place of `--gates` only when all of these hold: the tree is clean; `HEAD` is pushed; `HEAD` contains `origin/main` after a fetch (pull request runs test the merge with the base); `gh run list --commit "$(git rev-parse HEAD)"` shows `CI`, `golden` and `Rust Lint` completed with `success`; and the change touches nothing under `data-crates/` (CI runs neither their tests nor their clippy). The parity rows always run: the `parity` workflow is not yet a required check.
+- A parity run with `--gates` can take over 30 minutes: run it in the background with output to a log, and continue an interrupted one with `--resume <id>` instead of starting over.
 - Behaviour tests compare rendered output (sample counts or bytes) with the C oracle across call sequences, not getters. They fail on synthesis errors or empty output and share no engine state with other tests.
 - Never edit a test to make it pass.
 

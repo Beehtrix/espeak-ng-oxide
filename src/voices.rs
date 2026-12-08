@@ -92,7 +92,7 @@ pub struct VoiceEntry {
     pub stress_amp: Vec<i32>,
     /// `speed <percent>` — scales the words-per-minute rate.
     pub speed: Option<i32>,
-    /// `clarity <n>` — harmonic peaks (`n_harmonic_peaks = 1 + min(n, 4)`);
+    /// `clarity <n>` — harmonic peaks (`n_harmonic_peaks = 1 + clamp(n, -1, 4)`);
     /// above 4 also selects the squarer peak shape.
     pub clarity: Option<i32>,
     /// `klatt <source> …` — `voice->klattv` after C's `Kopen -= 40` adjustment;

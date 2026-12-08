@@ -2,7 +2,7 @@
 //! change plain data; user callbacks run with it released.
 
 use std::ffi::{c_int, CString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -46,12 +46,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn c_path(path: &Path) -> CString {
+    CString::new(path.to_string_lossy().replace('\0', "")).unwrap_or_default()
+}
+
 impl State {
     pub fn new(settings: Settings) -> Self {
-        let info_path =
-            CString::new(settings.data_dir.to_string_lossy().replace('\0', "")).unwrap_or_default();
         State {
-            info_path,
+            info_path: c_path(&settings.data_dir),
             settings,
             output_mode: ENOUTPUT_MODE_SYNCHRONOUS,
             buflength_ms: 0,

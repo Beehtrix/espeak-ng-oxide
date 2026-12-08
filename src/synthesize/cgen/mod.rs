@@ -19,6 +19,7 @@ pub mod wavegen;
 use std::path::Path;
 
 use crate::phoneme::PhonemeData;
+use crate::soundicon::IconBudget;
 use crate::synthesize::intonation::{parse_tunes, Tune};
 use crate::synthesize::VoiceParams;
 use crate::translate::PhonemeCode;
@@ -279,8 +280,10 @@ pub struct Renderer<'a> {
     pending_wvoice: Option<WVoice>,
     wave_flag: bool,
     sourceix: u32,
-    icon_bytes: Vec<u8>,
+    /// The phoneme data with the sound icons' samples after it; empty without icons.
+    icon_wave_data: Vec<u8>,
     icon_clips: Vec<generate::IconClip>,
+    icon_budget: IconBudget,
     voice: WVoice,
     tr: LangSynth,
     tunes: Vec<Tune>,
@@ -357,7 +360,8 @@ impl SynthGlobals {
 
     /// Sets the shared state back to what `snapshot` copied, for a call that renders again.
     pub fn restore(&self, snapshot: &Self) {
-        *self.lock() = snapshot.lock().clone();
+        let copy = snapshot.lock().clone();
+        *self.lock() = copy;
     }
 
     /// A voice was selected (`espeak_SetVoiceByName` and its relatives); the next call
@@ -461,8 +465,9 @@ impl<'a> Renderer<'a> {
             pending_wvoice: None,
             wave_flag: false,
             sourceix: 0,
-            icon_bytes: Vec::new(),
+            icon_wave_data: Vec::new(),
             icon_clips: Vec::new(),
+            icon_budget: IconBudget::default(),
             voice,
             tr,
             tunes,
@@ -573,11 +578,17 @@ impl<'a> Renderer<'a> {
 
     /// The sound-icon table (`soundicon_tab`): 16-bit clips `EMBED_I` plays by index.
     pub fn set_icons(&mut self, clips: &[Vec<i16>]) {
-        self.icon_bytes = clips
-            .iter()
-            .flatten()
-            .flat_map(|s| s.to_le_bytes())
-            .collect();
+        self.icon_wave_data = if clips.is_empty() {
+            Vec::new()
+        } else {
+            let samples = clips.iter().flatten().flat_map(|s| s.to_le_bytes());
+            self.phdata
+                .phondata
+                .iter()
+                .copied()
+                .chain(samples)
+                .collect()
+        };
         let mut offset = 0;
         self.icon_clips = clips
             .iter()
@@ -721,6 +732,7 @@ impl<'a> Renderer<'a> {
         let mut g =
             generate::Generator::new(phdata, &self.voice, &self.tr, self.speed, self.wpm_s2)
                 .with_icons(&self.icon_clips)
+                .with_icon_budget(&self.icon_budget)
                 .with_wave_flag(self.wave_flag)
                 .with_counters(clause.counters)
                 .with_phoneme_events(self.phoneme_events)
@@ -739,12 +751,10 @@ impl<'a> Renderer<'a> {
                 sample: base + pos,
             })
         };
-        let with_icons: Vec<u8>;
-        let wave_data: &[u8] = if self.icon_bytes.is_empty() {
+        let wave_data: &[u8] = if self.icon_wave_data.is_empty() {
             &phdata.phondata
         } else {
-            with_icons = [phdata.phondata.as_slice(), self.icon_bytes.as_slice()].concat();
-            &with_icons
+            &self.icon_wave_data
         };
         if let Some(samples) = self.stop_in.take() {
             self.wavegen.stop_after(samples);
@@ -812,6 +822,8 @@ fn switched_tables(
 pub struct ClauseExtras<'a> {
     pub voices: &'a std::collections::HashMap<String, VoiceParams>,
     pub icons: &'a [Vec<i16>],
+    /// How much of `icons` the call may still play.
+    pub icon_budget: IconBudget,
     pub globals: &'a SynthGlobals,
     /// The caller's callback stopped inside clause `.0` after `.1` samples (all of the clause
     /// when `None`): later clauses are never read, as `SpeakNextClause(2)` leaves C.
@@ -836,12 +848,14 @@ pub fn render_clauses(
     let ClauseExtras {
         voices,
         icons,
+        icon_budget,
         globals,
         stop,
         unspoken,
     } = extras;
     let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
     r.set_icons(icons);
+    r.icon_budget = icon_budget;
     let all: Vec<PhonemeCode> = clauses
         .iter()
         .flat_map(|c| c.codes.iter().cloned())
@@ -895,6 +909,18 @@ mod tests {
     use super::*;
     use crate::synthesize::Synthesizer;
     use crate::test_data;
+
+    #[test]
+    fn restoring_globals_from_themselves_returns() {
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let globals = SynthGlobals::default();
+            globals.restore(&globals.clone());
+            done.send(()).ok();
+        });
+        let wait = std::time::Duration::from_secs(5);
+        assert!(finished.recv_timeout(wait).is_ok());
+    }
 
     #[test]
     fn a_huge_relative_embedded_value_stops_at_the_limit() {

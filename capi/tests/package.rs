@@ -1,6 +1,7 @@
 //! `scripts/package.sh` must install a library a C program can find through
-//! pkg-config, with the SONAME `libespeak-ng.so.1`.
-#![cfg(target_os = "linux")]
+//! pkg-config, with the SONAME `libespeak-ng.so.1` (macOS: the install name
+//! of `libespeak-ng.1.dylib`).
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod common;
 
@@ -53,11 +54,36 @@ fn installed_package_links_through_pkg_config() {
         .output()
         .unwrap();
     assert!(String::from_utf8_lossy(&run.stdout).starts_with("1.53"));
+    assert_library_name(&prefix.join("lib"));
+}
+
+#[cfg(target_os = "linux")]
+fn assert_library_name(lib: &std::path::Path) {
     let soname = Command::new("readelf")
         .arg("-d")
-        .arg(prefix.join("lib/libespeak-ng.so.1"))
+        .arg(lib.join("libespeak-ng.so.1"))
         .output();
     if let Ok(o) = soname {
         assert!(String::from_utf8_lossy(&o.stdout).contains("libespeak-ng.so.1"));
     }
+}
+
+#[cfg(target_os = "macos")]
+fn assert_library_name(lib: &std::path::Path) {
+    let installed = lib.join("libespeak-ng.1.dylib");
+    let out = Command::new("otool")
+        .arg("-D")
+        .arg(&installed)
+        .output()
+        .expect("otool");
+    assert!(out.status.success(), "{out:?}");
+    let name = String::from_utf8_lossy(&out.stdout).into_owned();
+    let expected = installed.display().to_string();
+    // The first line of `otool -D` repeats the file it was asked about.
+    assert_eq!(
+        name.lines().skip(1).collect::<Vec<_>>(),
+        [expected],
+        "{name}"
+    );
+    assert!(lib.join("libespeak-ng.dylib").exists());
 }

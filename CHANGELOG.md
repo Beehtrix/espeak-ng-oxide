@@ -9,9 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `parity` workflow compares every pull request that changes more than documentation with its base, and `main` with its state of a week earlier every night (#185). `parity.py run --shard I/N` and `check.py --shard I/N` split the rows and the golden languages over runners.
+- CI runs the Linux library tests under `cargo-nextest` with lightly optimised debug builds, splits the golden ratchet over four runners and saves build caches only from `main`.
 - `Synthesizer::synthesize_clauses_each` hands each clause's audio to a callback as it renders and stops when the callback returns true. Without a data directory it renders everything first and calls the callback once (#27).
 - `tests/sonic_oracle.rs` (ignored; set `SONIC_SRC` to a directory holding `sonic.c` and `sonic.h`; needs a C compiler) compares `change_tempo` and `change_pitch` in `synthesize::tempo` with C Sonic on length, fundamental frequency and level.
 - `tests/parity/parity.py` builds two versions of the port, runs seeded and known inputs through both and through C espeak-ng, and reports what the newer version breaks.
+- `parity.py run --ceilings` checks the ceilings against `--base` without the other gates, for commits CI has already tested. With `cargo-nextest` installed, `--gates` runs the tests under it, and `tests/golden/check.py` runs one job per core (at least 8) (#184).
 - `scripts/publish.sh --max-runtime SECS` stops before a publish overruns the budget and exits 75. `release.yaml` publishes through five chained `publish-crates.yaml` chunks, so the first release of 126 new crates fits the 6-hour job cap (#75).
 - Every data crate ships a `README.md`, so its crates.io page has content. `scripts/generate_dict_crates.py` writes them for the generated crates.
 - Documentation site at <https://zirekhq.github.io>, built from `docs/` (Antora component `espeak-ng-oxide`). The `Notify docs site` workflow rebuilds it on `docs/**` changes and on release; `espeak-ng-oxide` logo.
@@ -30,8 +33,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 - **Breaking:** `synthesize::VoiceParams`, `synthesize::MarkupSynthesis` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
 
+### Security
+
+- Sound icons and SSML `<audio src>` read only regular files of at most 16 MiB with a sample rate of 4 to 384 kHz, and one table holds at most 32 Mi decoded samples. A refused clip is treated like a missing one, so the text inside the tag is spoken. One render plays at most 32 Mi sound-icon samples; an `<audio>` or punctuation icon that no longer fits is skipped, without the `<audio>` fallback text. One render also stops opening sound files after reading 256 MiB. `synth_streaming_texts` with punctuation icons or post-processing renders each text on its own; with markup alone all texts form one render. A WAV with an oversized chunk length no longer hangs or panics on 32-bit targets. The public `ClauseExtras` struct gains an `icon_budget` field. On Unix the library now depends on the `libc` crate in every build.
+
 ### Fixed
 
+- `espeak-ng-rs --compile` reads the rule sources from the current directory, as C does, instead of the data directory (#97).
+- `espeak-ng-rs --help` no longer claims that `--compile-debug` adds line numbers (#168).
+- `espeak-ng-rs --load -v <path>` loads a path longer than 39 characters; C cuts it there (#47).
+- `espeak-ng-rs -w` creates the file at the first write, so a failed synthesis leaves an existing file unchanged, and writes to a named pipe instead of failing on the header seek (#34).
+- **Breaking:** `getopt::parse` takes `OsString` words and returns `OsString` arguments and positionals, so `espeak-ng-rs` opens file names that are not UTF-8 (#34).
+- A vowel frame stretched past 255 steps keeps its length instead of wrapping (#18).
+- **Breaking:** `compile_spect_seq`, `compile_wav_sample`, `SpectFrame::to_bytes_t` and `SpectFrame::to_bytes_t2` return a `Result` and reject input their fields cannot hold, and `SpectFrame::length` is a `u16` (#18).
+- A voice file with `clarity` below -1 renders as `clarity -1` instead of panicking; C reads outside its peak array there (#17).
+- `SynthGlobals::restore` from a clone of itself returns instead of deadlocking (#17).
 - Each render inside `with_isolated_state` starts from fresh synthesizer state, so two calls in one closure return the same audio as one call each (#28).
 - `synth_streaming_with_events`, `synth_streaming_texts` and `synth_streaming_texts_with_events` deliver SSML clause by clause and stop rendering at the clause the callback refuses, instead of rendering the whole document first. With sound icons or post tempo or pitch they still render first, as does `synth_streaming` with markup (#27).
 - Corrupt formant data wraps in the harmonic synthesizer as C's `int` arithmetic does, instead of panicking in debug builds (#45).

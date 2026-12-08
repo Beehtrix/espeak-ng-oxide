@@ -98,6 +98,7 @@ impl Drop for RenderScope {
 
 use crate::error::{Error, Result};
 use crate::phoneme::PhonemeData;
+use crate::soundicon::IconBudget;
 use crate::synthesize::{PcmBuffer, Synthesizer, VoiceParams};
 use crate::translate::start::{Reading, StartAt};
 use crate::translate::{default_data_dir, normalize_voice_tag, Translator};
@@ -967,7 +968,8 @@ impl EspeakNg {
     /// post-fx pass, and at their position in `text`.
     fn synth_spliced(&self, text: &str, rate: u32) -> Result<(PcmBuffer, Vec<SynthEvent>)> {
         use crate::synthesize::cgen::MarkerKind;
-        let mut table = self.soundicons.clone();
+        let budget = IconBudget::default();
+        let mut table = self.soundicons.for_render(&budget);
         let base = self.soundicon_base_dir();
         let pieces = crate::soundicon::split_pieces(text, &mut table, &base, self.markup);
         let pause = rate as usize / 100;
@@ -987,9 +989,12 @@ impl EspeakNg {
                     }
                     let start = out.len() as u64;
                     let mut s = if self.markup {
-                        let (pcm, raw) = self.synth_markup_raw(&t)?;
+                        let parts = self.render_markup(&t, WHOLE_MARKUP, None, None, &budget)?;
+                        let pcm = parts.chunks.concat();
                         marks.extend(
-                            raw.iter()
+                            parts
+                                .named
+                                .iter()
                                 .filter(|(e, _)| e.marker.kind == MarkerKind::Mark)
                                 .map(|(e, name)| {
                                     let mut ev = marker_event(e, name.as_deref(), 1.0, rate);
@@ -1014,8 +1019,10 @@ impl EspeakNg {
                 }
                 crate::soundicon::Piece::Icon(idx) => {
                     chars_before += 1;
-                    out.extend(std::iter::repeat_n(0i16, pause));
-                    out.extend(crate::soundicon::scale_icon_samples(table.samples(idx)));
+                    if budget.take(table.samples(idx).len()) {
+                        out.extend(std::iter::repeat_n(0i16, pause));
+                        out.extend(crate::soundicon::scale_icon_samples(table.samples(idx)));
+                    }
                 }
             }
         }
@@ -1049,14 +1056,16 @@ impl EspeakNg {
         let head = self.pending_rate_event(rate);
         let mut held: Vec<i16> = Vec::new();
         let mut stopped = false;
-        let parts = self.render_markup_into(text, WHOLE_MARKUP, None, None, &mut |pcm, last| {
+        let budget = IconBudget::default();
+        let mut sink = |pcm: &[i16], last: bool| {
             if last {
                 held = pcm.to_vec();
             } else {
                 stopped = callback(pcm, false, &[]);
             }
             stopped
-        })?;
+        };
+        let parts = self.render_markup_into(text, WHOLE_MARKUP, None, None, &budget, &mut sink)?;
         if stopped {
             return Ok(rate);
         }
@@ -1082,7 +1091,8 @@ impl EspeakNg {
         let mut translator = self.make_translator(&installed)?;
         let phdata = self.load_selected_phdata()?;
         let settings = self.ssml_settings();
-        let table = std::cell::RefCell::new(self.soundicons.clone());
+        let budget = IconBudget::default();
+        let table = std::cell::RefCell::new(self.soundicons.for_render(&budget));
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
         let uri_hook = self.uri_hook();
@@ -1131,8 +1141,9 @@ impl EspeakNg {
             .map(|ix| table.borrow().samples(ix).to_vec())
             .collect();
         let head = self.pending_rate_event(rate);
-        let synth =
-            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
+            .with_globals(&self.call_globals())
+            .with_icon_budget(&budget);
         let mut held: Vec<i16> = Vec::new();
         let mut stopped = false;
         let mut delivered = 0usize;
@@ -1244,7 +1255,7 @@ impl EspeakNg {
 
     /// As `synth_markup_raw`, the audio kept as one chunk per clause.
     fn synth_markup_chunks(&self, text: &str) -> Result<(Vec<PcmBuffer>, Vec<NamedEvent>)> {
-        let parts = self.render_markup(text, WHOLE_MARKUP, None, None)?;
+        let parts = self.render_markup(text, WHOLE_MARKUP, None, None, &IconBudget::default())?;
         Ok((parts.chunks, parts.named))
     }
 
@@ -1292,7 +1303,7 @@ impl EspeakNg {
     ) -> Result<MarkupSynthesis> {
         let rate = self.sample_rate();
         let head = self.pending_rate_event(rate);
-        let parts = self.render_markup(text, reading, trace, None)?;
+        let parts = self.render_markup(text, reading, trace, None, &IconBudget::default())?;
         let events = final_events(
             head,
             parts
@@ -1330,7 +1341,8 @@ impl EspeakNg {
             ssml: self.markup,
             start: Some(start),
         };
-        self.render_markup(text, reading, None, Some((clause, samples)))?;
+        let stop = Some((clause, samples));
+        self.render_markup(text, reading, None, stop, &IconBudget::default())?;
         Ok(())
     }
 
@@ -1348,7 +1360,8 @@ impl EspeakNg {
     ) -> Result<()> {
         let _scope = RenderScope::enter();
         if self.markup && self.soundicons.is_empty() {
-            self.render_markup(text, WHOLE_MARKUP, None, Some((clause, samples)))?;
+            let stop = Some((clause, samples));
+            self.render_markup(text, WHOLE_MARKUP, None, stop, &IconBudget::default())?;
             return Ok(());
         }
         if self.markup || !self.soundicons.is_empty() {
@@ -1393,12 +1406,15 @@ impl EspeakNg {
         reading: Reading<'_>,
         trace: Option<PhonemeTrace>,
         stop: Option<(usize, Option<usize>)>,
+        icon_budget: &IconBudget,
     ) -> Result<MarkupParts> {
         let mut chunks = Vec::new();
-        let mut parts = self.render_markup_into(text, reading, trace, stop, &mut |pcm, _| {
+        let mut collect = |pcm: &[i16], _| {
             chunks.push(pcm.to_vec());
             false
-        })?;
+        };
+        let mut parts =
+            self.render_markup_into(text, reading, trace, stop, icon_budget, &mut collect)?;
         parts.chunks = chunks;
         Ok(parts)
     }
@@ -1409,6 +1425,7 @@ impl EspeakNg {
         reading: Reading<'_>,
         trace: Option<PhonemeTrace>,
         stop: Option<(usize, Option<usize>)>,
+        icon_budget: &IconBudget,
         sink: &mut dyn FnMut(&[i16], bool) -> bool,
     ) -> Result<MarkupParts> {
         let installed = self.installed_voices();
@@ -1419,7 +1436,7 @@ impl EspeakNg {
         }
         let phdata = self.load_selected_phdata()?;
         let settings = self.ssml_settings();
-        let table = std::cell::RefCell::new(self.soundicons.clone());
+        let table = std::cell::RefCell::new(self.soundicons.for_render(icon_budget));
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
         let uri_hook = self.uri_hook();
@@ -1428,7 +1445,9 @@ impl EspeakNg {
             .map(|ix| table.borrow().samples(ix).to_vec())
             .collect();
         let skipped = doc.skipped_clauses();
-        let synth = self.call_synthesizer(skipped, stop, &installed);
+        let synth = self
+            .call_synthesizer(skipped, stop, &installed)
+            .with_icon_budget(icon_budget);
         let catalog = OnceCell::new();
         let voices: std::collections::HashMap<String, VoiceParams> = doc
             .clauses
@@ -2475,8 +2494,9 @@ impl Builder {
 
     /// Override the espeak-ng data directory.
     ///
-    /// Defaults to `ESPEAK_DATA_PATH` environment variable, then
-    /// `/usr/share/espeak-ng-data`.
+    /// Defaults to [`default_data_dir`](crate::translate::default_data_dir):
+    /// `ESPEAK_DATA_PATH`, `$HOME/espeak-ng-data`, `espeak-ng-data/` beside the
+    /// executable or in the current directory, then `/usr/share/espeak-ng-data`.
     pub fn data_dir(mut self, path: &Path) -> Self {
         self.data_dir = Some(path.to_path_buf());
         self

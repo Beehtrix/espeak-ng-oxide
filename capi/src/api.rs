@@ -11,19 +11,20 @@ use std::sync::OnceLock;
 use espeak_ng::dictionary::compile_files::CompileError;
 use espeak_ng::translate::start::StartAt;
 
-use crate::delivery::{deliver, Flow, Target, Trace};
-use crate::ops::{self, Job};
+use crate::ops;
 use crate::ptr::{
     c_string, read_ptr, text_arg, text_window, voice_criteria, wide_list, write_out, write_ptr,
+    Window,
 };
 use crate::settings::Settings;
 use crate::state::{self, with_state, State, CANCEL};
+use crate::synth::{synthesize, Request};
 use crate::types::{
     CFile, EspeakVoice, PhonemeCallback, SynthCallback, UriCallback, WChar, AUDIO_OUTPUT_RETRIEVAL,
     AUDIO_OUTPUT_SYNCHRONOUS, EE_INTERNAL_ERROR, EE_NOT_FOUND, EE_OK, ENOUTPUT_MODE_SPEAK_AUDIO,
     ENOUTPUT_MODE_SYNCHRONOUS, ENS_AUDIO_ERROR, ENS_COMPILE_ERROR, ENS_NOT_INITIALIZED,
     ENS_NOT_SUPPORTED, ENS_OK, ENS_UNKNOWN_TEXT_ENCODING, ENS_VOICE_NOT_FOUND, N_SPEECH_PARAM,
-    PARAM_DEFAULTS, PHONEMES, SSML,
+    PARAM_DEFAULTS, SSML,
 };
 use crate::voicetab::VoiceTable;
 
@@ -47,13 +48,6 @@ fn bool_status(ok: bool, failure: c_int) -> c_int {
     }
 }
 
-fn error_status(e: &espeak_ng::Error) -> c_int {
-    match e {
-        espeak_ng::Error::VoiceNotFound(_) => ENS_VOICE_NOT_FOUND,
-        _ => ENS_NOT_SUPPORTED,
-    }
-}
-
 fn start(path: Option<PathBuf>, mode: c_int, buflength: c_int) -> c_int {
     let Some(dir) = ops::resolve_data_dir(path) else {
         return ENS_NOT_INITIALIZED;
@@ -68,6 +62,20 @@ fn start(path: Option<PathBuf>, mode: c_int, buflength: c_int) -> c_int {
 
 // ---------------------------------------------------------------- init
 
+/// `espeak_Initialize` once its path is read: the sample rate, or `EE_INTERNAL_ERROR`.
+fn initialize(output: c_int, buflength: c_int, path: Option<PathBuf>, options: c_int) -> c_int {
+    let mode = match output {
+        AUDIO_OUTPUT_RETRIEVAL => 0,
+        AUDIO_OUTPUT_SYNCHRONOUS => ENOUTPUT_MODE_SYNCHRONOUS,
+        _ => return EE_INTERNAL_ERROR,
+    };
+    if start(path, mode, buflength) != ENS_OK {
+        return EE_INTERNAL_ERROR;
+    }
+    with_state(|s| s.settings.set_initialize_options(options));
+    ops::SAMPLE_RATE
+}
+
 /// # Safety
 /// `path` is null or a NUL-terminated string.
 #[no_mangle]
@@ -78,19 +86,8 @@ pub unsafe extern "C" fn espeak_Initialize(
     options: c_int,
 ) -> c_int {
     guard(EE_INTERNAL_ERROR, || {
-        let mode = match output {
-            AUDIO_OUTPUT_RETRIEVAL => 0,
-            AUDIO_OUTPUT_SYNCHRONOUS => ENOUTPUT_MODE_SYNCHRONOUS,
-            _ => return EE_INTERNAL_ERROR,
-        };
         let path = c_string(path).map(PathBuf::from);
-        match start(path, mode, buflength) {
-            ENS_OK => {
-                with_state(|s| s.settings.set_initialize_options(options));
-                ops::SAMPLE_RATE
-            }
-            _ => EE_INTERNAL_ERROR,
-        }
+        initialize(output, buflength, path, options)
     })
 }
 
@@ -173,132 +170,6 @@ pub extern "C" fn espeak_SetPhonemeCallback(cb: Option<PhonemeCallback>) {
 
 // ----------------------------------------------------------- synthesis
 
-struct Request {
-    text: String,
-    flags: c_uint,
-    start: Option<StartAt>,
-}
-
-fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_int {
-    let snapshot = with_state(|s| {
-        let retrieval = !s.synchronous();
-        let uid = if retrieval { s.next_uid } else { 0 };
-        s.next_uid += u32::from(retrieval);
-        s.settings.phoneme_input = req.flags & PHONEMES != 0;
-        (
-            s.settings.clone(),
-            s.buflength_ms,
-            uid,
-            retrieval,
-            (s.phoneme_trace, s.trace_stream),
-        )
-    });
-    let Some((settings, buflength_ms, uid, retrieval, (trace_mode, trace_stream))) = snapshot
-    else {
-        return ENS_NOT_INITIALIZED;
-    };
-    let lookup = settings.clone();
-    // SAFETY: `uid_out` is null or the caller's writable unsigned int.
-    unsafe { write_out(uid_out, uid) };
-    CANCEL.store(false, Ordering::SeqCst);
-    let req_flags = req.flags;
-    let job = Job {
-        settings,
-        text: req.text,
-        flags: req.flags,
-        start: req.start,
-        buflength_ms,
-    };
-    let callbacks = state::callbacks();
-    let plain_text = req_flags & SSML == 0;
-    let target = callbacks.synth.map(|callback| Target {
-        callback,
-        uid,
-        user_data,
-        retrieval,
-        plain_text,
-    });
-    let print = trace_mode & 0xf != 0;
-    let wants_lines = print || callbacks.phoneme.is_some();
-    let mut known: Vec<i32> = Vec::new();
-    let mut from = 0;
-    let globals = crate::settings::process_globals();
-    let pre_call = globals.snapshot();
-    loop {
-        globals.restore(&pre_call);
-        #[cfg(test)]
-        state::fault::visit();
-        let rendered = match ops::render(&job, &known, wants_lines.then_some(trace_mode)) {
-            Ok(r) => r,
-            Err(e) => return error_status(&e),
-        };
-        #[cfg(test)]
-        state::fault::visit();
-        let lines = match &rendered.markup {
-            Some(markup) => markup.lines.clone(),
-            None if wants_lines => ops::phoneme_lines(&lookup, &job.text, trace_mode),
-            None => Vec::new(),
-        };
-        let replaced = match plain_text && print {
-            true => ops::replace_lines(&lookup, &job.text, trace_mode),
-            false => Vec::new(),
-        };
-        let trace = Trace {
-            lines,
-            replaced,
-            print,
-            stream: trace_stream,
-            callback: callbacks.phoneme,
-        };
-        let mut before = |k: usize| answer_uri_calls(&rendered, &mut known, k, callbacks.uri);
-        match deliver(
-            target.as_ref(),
-            &rendered.clauses,
-            &trace,
-            from,
-            &mut before,
-        ) {
-            Flow::Done => {
-                with_state(|s| ops::keep_tone_flags(&mut s.settings, &rendered));
-                return ENS_OK;
-            }
-            Flow::Stopped { clause, samples } => {
-                let total: usize = rendered
-                    .clauses
-                    .get(clause)
-                    .map_or(0, |b| b.iter().map(|x| x.samples.len()).sum());
-                globals.restore(&pre_call);
-                ops::settle_after_stop(&job, &known, clause, (samples < total).then_some(samples));
-                with_state(|s| ops::keep_tone_flags_through(&mut s.settings, &rendered, clause));
-                return ENS_OK;
-            }
-            Flow::Restart(k) => from = k,
-        }
-    }
-}
-
-/// Call the URI callback for the `<audio>` tags the reader met in clauses up to `k`, as C does
-/// while it reads a clause.  The rendering assumed the callback accepts each one; true when one
-/// refused, which means the clauses from `k` on must be rendered again.
-fn answer_uri_calls(
-    rendered: &ops::Rendered,
-    known: &mut Vec<i32>,
-    k: usize,
-    uri: Option<UriCallback>,
-) -> bool {
-    let (Some(markup), Some(callback)) = (&rendered.markup, uri) else {
-        return false;
-    };
-    while let Some(call) = markup.uri_calls.get(known.len()).filter(|c| c.clause <= k) {
-        let reply = ops::call_uri(callback, &call.uri, call.base.as_deref());
-        known.push(reply);
-        if reply != 0 {
-            return true;
-        }
-    }
-    false
-}
-
 /// # Safety
 /// As `espeak_Synth`, with `uid_out` as its `unique_identifier`.
 unsafe fn synth_text(
@@ -379,15 +250,8 @@ unsafe fn synth_mark(
             return ENS_UNKNOWN_TEXT_ENCODING;
         };
         let start = c_string(index_mark).map(StartAt::Mark);
-        synthesize(
-            Request {
-                text,
-                flags: flags | SSML,
-                start,
-            },
-            uid_out,
-            user_data,
-        )
+        let flags = flags | SSML;
+        synthesize(Request { text, flags, start }, uid_out, user_data)
     })
 }
 
@@ -427,35 +291,36 @@ pub unsafe extern "C" fn espeak_ng_SynthesizeMark(
     synth_mark(text, index_mark, flags, unique_identifier, user_data)
 }
 
-fn speak_character(code: u32) -> c_int {
+/// Speaks `text` for a call that takes no identifier or user data.
+fn speak(text: String, flags: c_uint) -> c_int {
     let req = Request {
-        text: ops::character_markup(code),
-        flags: SSML,
+        text,
+        flags,
         start: None,
     };
-    synthesize(req, ptr::null_mut(), ptr::null_mut())
+    // SAFETY: a null identifier is never written.
+    unsafe { synthesize(req, ptr::null_mut(), ptr::null_mut()) }
+}
+
+fn speak_character(code: u32) -> c_int {
+    speak(ops::character_markup(code), SSML)
+}
+
+/// A one-character name is spoken as a character, a longer one as plain text.
+fn speak_name(name: String) -> c_int {
+    let mut chars = name.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => speak_character(c as u32),
+        _ => speak(name, 0),
+    }
 }
 
 /// # Safety
 /// `key` is null or NUL-terminated.
 unsafe fn speak_key(key: *const c_char) -> c_int {
     guard(ENS_NOT_SUPPORTED, || match c_string(key) {
+        Some(name) => speak_name(name),
         None => ENS_UNKNOWN_TEXT_ENCODING,
-        Some(k) => {
-            let mut chars = k.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) => speak_character(c as u32),
-                _ => synthesize(
-                    Request {
-                        text: k,
-                        flags: 0,
-                        start: None,
-                    },
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                ),
-            }
-        }
     })
 }
 
@@ -733,6 +598,29 @@ pub extern "C" fn espeak_GetCurrentVoice() -> *mut EspeakVoice {
 
 // ------------------------------------------------------------ phonemes
 
+/// One clause's answer: the phoneme string, how far the text moves on, and the terminator.
+type ClauseAnswer = (*const c_char, Option<usize>, c_int);
+
+/// The clause at `at`; `None` when the library is not initialized or the clause fails.
+fn next_phonemes(at: usize, mode: c_int, read: &dyn Fn(usize) -> Window) -> Option<ClauseAnswer> {
+    with_state(|s| {
+        let heard = s.walk.next_clause(&s.settings, at, mode, read).ok()?;
+        s.text_out = CString::new(heard.phonemes.replace('\0', "")).unwrap_or_default();
+        Some((s.text_out.as_ptr(), heard.advance, heard.terminator))
+    })
+    .flatten()
+}
+
+/// # Safety
+/// `textptr` is null or points to a writable text pointer slot, which receives `p` moved on by
+/// `advance` bytes, or null without an `advance`.
+unsafe fn move_text(textptr: *const *const c_void, p: *const c_void, advance: Option<usize>) {
+    let next = advance.map_or(ptr::null(), |bytes| {
+        p.cast::<u8>().wrapping_add(bytes).cast()
+    });
+    write_ptr(textptr.cast_mut(), next);
+}
+
 /// # Safety
 /// As `espeak_TextToPhonemesWithTerminator`.
 unsafe fn text_to_phonemes(
@@ -747,22 +635,8 @@ unsafe fn text_to_phonemes(
         };
         // SAFETY: the caller's text is NUL-terminated and of the width `textmode` names.
         let read = |units: usize| unsafe { text_window(p, textmode as c_uint, units) };
-        let found = with_state(|s| {
-            let heard = s
-                .walk
-                .next_clause(&s.settings, p as usize, phonememode, &read)
-                .ok()?;
-            s.text_out = CString::new(heard.phonemes.replace('\0', "")).unwrap_or_default();
-            Some((s.text_out.as_ptr(), heard.advance, heard.terminator))
-        })
-        .flatten();
-        let advance = found.and_then(|(_, advance, _)| advance);
-        write_ptr(
-            textptr.cast_mut(),
-            advance.map_or(ptr::null(), |bytes| {
-                p.cast::<u8>().wrapping_add(bytes).cast()
-            }),
-        );
+        let found = next_phonemes(p as usize, phonememode, &read);
+        move_text(textptr, p, found.and_then(|(_, advance, _)| advance));
         let Some((out, _, term)) = found else {
             return ptr::null();
         };
@@ -899,35 +773,55 @@ pub unsafe extern "C" fn espeak_ng_ClearErrorContext(context: *mut *mut c_void) 
     write_out(context, ptr::null_mut());
 }
 
+const STATUS_MESSAGES: &[(c_int, &str)] = &[
+    (0x100001FF, "Compile error"),
+    (0x100002FF, "Wrong version of espeak-ng-data"),
+    (0x100003FF, "The FIFO buffer is full"),
+    (
+        ENS_NOT_INITIALIZED,
+        "The espeak-ng library has not been initialized",
+    ),
+    (ENS_AUDIO_ERROR, "Cannot initialize the audio device"),
+    (
+        ENS_VOICE_NOT_FOUND,
+        "The specified espeak-ng voice does not exist",
+    ),
+    (0x100007FF, "Could not load the mbrola.dll file"),
+    (0x100008FF, "Could not load the specified mbrola voice file"),
+    (0x100009FF, "The event buffer is full"),
+    (
+        ENS_NOT_SUPPORTED,
+        "The requested functionality has not been built into espeak-ng",
+    ),
+    (0x10000BFF, "The phoneme file is not in a supported format"),
+    (
+        0x10000CFF,
+        "The spectral file does not contain any frame data",
+    ),
+    (
+        0x10000DFF,
+        "The phoneme manifest file does not contain any phonemes",
+    ),
+    (0x10000FFF, "The phoneme feature is not recognised"),
+    (
+        ENS_UNKNOWN_TEXT_ENCODING,
+        "The text encoding is not supported",
+    ),
+];
+
+fn errno_message(errno: c_int) -> String {
+    let text = std::io::Error::from_raw_os_error(errno).to_string();
+    text.split(" (os error")
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
 fn status_message(status: c_int) -> String {
-    let fixed = match status {
-        0x100001FF => "Compile error",
-        0x100002FF => "Wrong version of espeak-ng-data",
-        0x100003FF => "The FIFO buffer is full",
-        ENS_NOT_INITIALIZED => "The espeak-ng library has not been initialized",
-        ENS_AUDIO_ERROR => "Cannot initialize the audio device",
-        ENS_VOICE_NOT_FOUND => "The specified espeak-ng voice does not exist",
-        0x100007FF => "Could not load the mbrola.dll file",
-        0x100008FF => "Could not load the specified mbrola voice file",
-        0x100009FF => "The event buffer is full",
-        ENS_NOT_SUPPORTED => "The requested functionality has not been built into espeak-ng",
-        0x10000BFF => "The phoneme file is not in a supported format",
-        0x10000CFF => "The spectral file does not contain any frame data",
-        0x10000DFF => "The phoneme manifest file does not contain any phonemes",
-        0x10000FFF => "The phoneme feature is not recognised",
-        ENS_UNKNOWN_TEXT_ENCODING => "The text encoding is not supported",
-        _ => "",
-    };
-    match (fixed, status) {
-        ("", 0..=255) => {
-            let text = std::io::Error::from_raw_os_error(status).to_string();
-            text.split(" (os error")
-                .next()
-                .unwrap_or_default()
-                .to_string()
-        }
-        ("", _) => format!("Unspecified error 0x{status:x}"),
-        _ => fixed.to_string(),
+    match STATUS_MESSAGES.iter().find(|(code, _)| *code == status) {
+        Some((_, message)) => message.to_string(),
+        None if (0..=255).contains(&status) => errno_message(status),
+        None => format!("Unspecified error 0x{status:x}"),
     }
 }
 

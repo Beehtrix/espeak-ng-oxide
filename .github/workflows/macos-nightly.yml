@@ -37,3 +37,8 @@ jobs:
 
       - name: Tests
         run: cargo test --locked --release --no-fail-fast -p espeak-ng-oxide
+
+      - name: Packaging test
+        run: |
+          pkg-config --version
+          cargo test --locked --release -p espeak-ng-oxide-capi --test package

@@ -883,7 +883,7 @@ pub fn i32_to_i16(samples: &[i32]) -> Vec<i16> {
 mod tests {
     use super::*;
 
-    fn voiced_frame(f1: i16, f2: i16, f3: i16, len: u8) -> SpectFrame {
+    fn voiced_frame(f1: i16, f2: i16, f3: i16, len: u16) -> SpectFrame {
         let mut f = SpectFrame::default();
         f.ffreq[1] = f1;
         f.ffreq[2] = f2;

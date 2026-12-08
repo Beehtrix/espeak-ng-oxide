@@ -171,6 +171,17 @@ impl Settings {
         // `Settings` carries the flags a call's markup left, so the engine's copy in the shared
         // state must not shadow what `espeak_SetParameter` or a voice selection sets later.
         process_globals().take_tone_flags();
+        self.set_speech_params(&mut engine);
+        engine.set_punctuation_list(self.punct_chars());
+        engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
+        engine.set_phoneme_events(
+            self.phoneme_events & PHONEME_EVENTS != 0,
+            self.phoneme_events & PHONEME_IPA != 0,
+        );
+        Ok(engine)
+    }
+
+    fn set_speech_params(&self, engine: &mut EspeakNg) {
         let p = &self.params;
         engine.set_parameter(Parameter::Rate, p[PARAM_RATE]);
         engine.set_parameter(Parameter::Volume, p[PARAM_VOLUME]);
@@ -179,13 +190,6 @@ impl Settings {
         engine.set_parameter(Parameter::Capitals, p[PARAM_CAPITALS]);
         engine.set_parameter(Parameter::WordGap, p[PARAM_WORDGAP]);
         engine.set_parameter(Parameter::SsmlBreak, p[PARAM_SSML_BREAK]);
-        engine.set_punctuation_list(self.punct_chars());
-        engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
-        engine.set_phoneme_events(
-            self.phoneme_events & PHONEME_EVENTS != 0,
-            self.phoneme_events & PHONEME_IPA != 0,
-        );
-        Ok(engine)
     }
 
     fn punct_chars(&self) -> Option<Vec<char>> {

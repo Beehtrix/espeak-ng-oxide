@@ -1,0 +1,156 @@
+name: parity
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Commit to compare with. Default is the merge base with main, or on main the commit of a week ago.
+        type: string
+        default: ""
+  schedule:
+    - cron: "41 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parity-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: parity plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      compare: ${{ steps.plan.outputs.compare }}
+      base: ${{ steps.plan.outputs.base }}
+      new: ${{ steps.plan.outputs.new }}
+      seeds: ${{ steps.plan.outputs.seeds }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the commits, the seeds and whether to compare
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          GIVEN_BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          # Not a release tag: no tag pushed so far has the `capi` crate the comparison builds.
+          week_ago() { git rev-list -1 --first-parent --before="7 days ago" HEAD; }
+          compare=true
+          seeds=9101,9202
+          case "$EVENT" in
+            pull_request)
+              new="$PR_HEAD"
+              base=$(git merge-base "$PR_BASE" "$PR_HEAD")
+              git diff -z --no-renames --name-only "$base" "$new" > "$RUNNER_TEMP/paths"
+              compare=$(python3 -I tests/parity/ci.py < "$RUNNER_TEMP/paths")
+              ;;
+            schedule)
+              new=$(git rev-parse HEAD)
+              base=$(week_ago)
+              seeds="${GITHUB_RUN_ID}1,${GITHUB_RUN_ID}2"
+              ;;
+            *)
+              new=$(git rev-parse HEAD)
+              base="$GIVEN_BASE"
+              if [ -z "$base" ]; then
+                base=$(git merge-base origin/main HEAD)
+                if [ "$base" = "$new" ]; then base=$(week_ago); fi
+              fi
+              ;;
+          esac
+          base=$(git rev-parse --verify "$base^{commit}")
+          {
+            echo "compare=$compare"
+            echo "base=$base"
+            echo "new=$new"
+            echo "seeds=$seeds"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  rows:
+    name: parity rows (${{ matrix.shard }}/4)
+    needs: plan
+    if: needs.plan.outputs.compare == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config cmake build-essential
+      - name: Restore the C reference build
+        id: reference
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/espeak-parity/c
+          key: parity-c-${{ runner.os }}-${{ hashFiles('tests/parity/parity.py') }}
+      - name: Clone C espeak-ng
+        if: steps.reference.outputs.cache-hit != 'true'
+        run: git clone https://github.com/espeak-ng/espeak-ng.git "$RUNNER_TEMP/espeak-ng"
+      - name: Compare with C
+        env:
+          ESPEAK_C_REPO: ${{ runner.temp }}/espeak-ng
+          BASE: ${{ needs.plan.outputs.base }}
+          NEW: ${{ needs.plan.outputs.new }}
+          SEEDS: ${{ needs.plan.outputs.seeds }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          set -o pipefail
+          python3 -I tests/parity/parity.py run --base "$BASE" --new "$NEW" --seeds "$SEEDS" \
+            --shard "$SHARD/$SHARDS" --jobs "$(nproc)" --ceilings 2>&1 | tee "$RUNNER_TEMP/parity.log"
+      - name: Save the C reference build
+        if: github.ref == 'refs/heads/main' && matrix.shard == 1 && steps.reference.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/espeak-parity/c
+          key: ${{ steps.reference.outputs.cache-primary-key }}
+      - name: Upload the report
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parity-report-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/parity.log
+            ~/.cache/espeak-parity/reports/*/report.json
+            ~/.cache/espeak-parity/reports/*/run.json
+          if-no-files-found: warn
+
+  result:
+    name: parity
+    needs: [plan, rows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Report one result for every shard
+        env:
+          PLAN: ${{ needs.plan.result }}
+          COMPARE: ${{ needs.plan.outputs.compare }}
+          ROWS: ${{ needs.rows.result }}
+        run: |
+          echo "plan=$PLAN compare=$COMPARE rows=$ROWS"
+          [ "$PLAN" = success ] || exit 1
+          if [ "$COMPARE" = false ]; then exit 0; fi
+          [ "$ROWS" = success ]

@@ -5,6 +5,12 @@
 
 mod repo_data;
 
+use std::collections::HashMap;
+
+use espeak_ng::phoneme::PhonemeData;
+use espeak_ng::synthesize::{Synthesizer, VoiceParams};
+use espeak_ng::translate::ssml_driver::SsmlSettings;
+use espeak_ng::translate::Translator;
 use espeak_ng::EspeakNg;
 
 /// The engine carries C's `phoneme_list` and wave-generator state from call to call, so each
@@ -51,6 +57,145 @@ fn write_icon(name: &str) -> std::path::PathBuf {
 
 fn engine() -> Option<EspeakNg> {
     repo_data::load(|dir| EspeakNg::with_data_dir("en", dir))
+}
+
+const LONG_CLIP: usize = 4 << 20;
+
+fn write_huge_icon(name: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("{}-{name}", std::process::id()));
+    std::fs::write(&path, make_wav(&vec![1000i16; LONG_CLIP])).unwrap();
+    path
+}
+
+#[test]
+fn replaying_an_audio_tag_is_bounded() {
+    let Some(mut eng) = engine() else { return };
+    let icon = write_huge_icon("espeak_rs_it_replay_tag.wav");
+    eng.set_markup(true);
+
+    let text = format!("<audio src=\"{}\"/> ", icon.display()).repeat(12);
+    let (pcm, _) = eng.synth(&text).expect("synth");
+
+    assert!(pcm.len() > 8 * LONG_CLIP, "{}", pcm.len());
+    assert!(pcm.len() < 9 * LONG_CLIP, "{}", pcm.len());
+    let _ = std::fs::remove_file(&icon);
+}
+
+#[test]
+fn streamed_markup_texts_share_the_bound() {
+    let Some(mut eng) = engine() else { return };
+    let icon = write_huge_icon("espeak_rs_it_replay_stream.wav");
+    eng.set_markup(true);
+    let tags = format!("<audio src=\"{}\"/> ", icon.display()).repeat(6);
+    let mut heard = 0;
+
+    eng.synth_streaming_texts(&[&tags, &tags], |chunk, _| {
+        heard += chunk.len();
+        false
+    })
+    .expect("stream");
+
+    assert!(heard > 8 * LONG_CLIP, "{heard}");
+    assert!(heard < 9 * LONG_CLIP, "{heard}");
+    let _ = std::fs::remove_file(&icon);
+}
+
+#[test]
+fn replaying_a_punctuation_icon_is_bounded() {
+    let Some(mut eng) = engine() else { return };
+    let icon = write_huge_icon("espeak_rs_it_replay_punct.wav");
+    eng.add_soundicon('#', &icon).expect("register icon");
+
+    let (pcm, _) = eng.synth(&"# ".repeat(12)).expect("synth");
+
+    assert!(pcm.len() > 8 * LONG_CLIP, "{}", pcm.len());
+    assert!(pcm.len() < 9 * LONG_CLIP, "{}", pcm.len());
+    let _ = std::fs::remove_file(&icon);
+}
+
+#[test]
+fn audio_tags_and_punctuation_icons_share_the_bound() {
+    let Some(mut eng) = engine() else { return };
+    let icon = write_huge_icon("espeak_rs_it_replay_mixed.wav");
+    eng.add_soundicon('#', &icon).expect("register icon");
+    eng.set_markup(true);
+
+    let text = format!("<audio src=\"{}\"/> # ", icon.display()).repeat(6);
+    let (pcm, _) = eng.synth(&text).expect("synth");
+
+    assert!(pcm.len() > 8 * LONG_CLIP, "{}", pcm.len());
+    assert!(pcm.len() < 9 * LONG_CLIP, "{}", pcm.len());
+    let _ = std::fs::remove_file(&icon);
+}
+
+#[test]
+fn spliced_pieces_share_one_read_limit() {
+    let Some(mut eng) = engine() else { return };
+    const CLIP: usize = 2 << 20;
+    let dir = std::env::temp_dir();
+    let junk = dir.join(format!("{}-junk.wav", std::process::id()));
+    std::fs::File::create(&junk)
+        .unwrap()
+        .set_len(16 << 20)
+        .unwrap();
+    let good = dir.join(format!("{}-after-junk.wav", std::process::id()));
+    std::fs::write(&good, make_wav(&vec![1000i16; CLIP])).unwrap();
+    eng.add_soundicon('#', write_icon("espeak_rs_it_limit.wav"))
+        .expect("register icon");
+    eng.set_markup(true);
+    let spoken = |junk_pieces: usize| {
+        let text = format!(
+            r#"{}<audio src="{}"/>"#,
+            format!(r#"<audio src="{}"/> # "#, junk.display()).repeat(junk_pieces),
+            good.display()
+        );
+        eng.synth(&text).expect("synth").0.len()
+    };
+
+    let (few, many) = (spoken(1), spoken(16));
+
+    assert!(few > CLIP, "{few}");
+    assert!(many < CLIP, "{many}");
+    let _ = std::fs::remove_file(&junk);
+    let _ = std::fs::remove_file(&good);
+}
+
+#[test]
+fn a_reused_synthesizer_plays_its_icons_on_every_call() {
+    let Some((translator, phdata, voice)) = repo_data::load(|dir| {
+        let voice = VoiceParams {
+            data_dir: Some(dir.to_path_buf()),
+            ..VoiceParams::default()
+        };
+        Ok::<_, espeak_ng::Error>((
+            Translator::new("en", Some(dir))?,
+            PhonemeData::load(dir)?,
+            voice,
+        ))
+    }) else {
+        return;
+    };
+    let doc = translator
+        .translate_ssml_with_sounds(
+            r#"<speak><audio src="a.wav"/></speak>"#,
+            SsmlSettings::default(),
+            &|_| Some(0),
+        )
+        .expect("translate");
+    let clauses = doc.clause_codes();
+    let icons = vec![vec![1000i16; 5 * LONG_CLIP]];
+    let synth = Synthesizer::new(voice);
+    let render = || {
+        synth
+            .synthesize_clauses_with_voices(&clauses, &phdata, &HashMap::new(), &icons)
+            .expect("synth")
+            .len()
+    };
+
+    let (first, second) = (render(), render());
+
+    assert!(first > 5 * LONG_CLIP, "{first}");
+    assert!(second > 5 * LONG_CLIP, "{second}");
 }
 
 #[test]

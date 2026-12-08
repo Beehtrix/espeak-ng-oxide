@@ -59,26 +59,26 @@ fn name_id(name: &str, names: &mut Vec<CString>) -> EventId {
     }
 }
 
+/// The C form of `ev`; `None` for a kind the callback does not get.
+fn c_event(t: &Target, ev: &Ev, names: &mut Vec<CString>) -> Option<EspeakEvent> {
+    Some(match &ev.kind {
+        EventKind::SampleRate(r) => event(t, EVENT_SAMPLERATE, ev, number(*r)),
+        EventKind::Sentence(n) => event(t, EVENT_SENTENCE, ev, number(*n)),
+        EventKind::Word(n) => event(t, EVENT_WORD, ev, number(*n)),
+        EventKind::End(n) => event(t, EVENT_END, ev, number(*n)),
+        EventKind::Mark(_) if t.plain_text => {
+            event(t, EVENT_MARK, ev, EventId { name: ptr::null() })
+        }
+        EventKind::Mark(name) => event(t, EVENT_MARK, ev, name_id(name, names)),
+        EventKind::Play(uri) => event(t, EVENT_PLAY, ev, name_id(uri, names)),
+        EventKind::Phoneme(name) => event(t, EVENT_PHONEME, ev, phoneme_id(name)),
+        _ => return None,
+    })
+}
+
 /// C events for one block; `names` keeps mark and play names alive for the call.
 fn c_events(t: &Target, evs: &[Ev], names: &mut Vec<CString>) -> Vec<EspeakEvent> {
-    let mut out: Vec<EspeakEvent> = evs
-        .iter()
-        .filter_map(|ev| {
-            Some(match &ev.kind {
-                EventKind::SampleRate(r) => event(t, EVENT_SAMPLERATE, ev, number(*r)),
-                EventKind::Sentence(n) => event(t, EVENT_SENTENCE, ev, number(*n)),
-                EventKind::Word(n) => event(t, EVENT_WORD, ev, number(*n)),
-                EventKind::End(n) => event(t, EVENT_END, ev, number(*n)),
-                EventKind::Mark(_) if t.plain_text => {
-                    event(t, EVENT_MARK, ev, EventId { name: ptr::null() })
-                }
-                EventKind::Mark(name) => event(t, EVENT_MARK, ev, name_id(name, names)),
-                EventKind::Play(uri) => event(t, EVENT_PLAY, ev, name_id(uri, names)),
-                EventKind::Phoneme(name) => event(t, EVENT_PHONEME, ev, phoneme_id(name)),
-                _ => return None,
-            })
-        })
-        .collect();
+    let mut out: Vec<EspeakEvent> = evs.iter().filter_map(|ev| c_event(t, ev, names)).collect();
     out.push(event(t, EVENT_LIST_TERMINATED, &Ev::zero(), number(0)));
     out
 }
@@ -194,6 +194,51 @@ pub enum Flow {
     Restart(usize),
 }
 
+/// Hands clause `k`'s blocks over; `Some` when the callback or `espeak_Cancel` stopped there.
+fn deliver_clause(t: &Target, k: usize, blocks: &[Block]) -> Option<Flow> {
+    let stopped = |samples| Some(Flow::Stopped { clause: k, samples });
+    let mut sent = 0;
+    for block in blocks {
+        if CANCEL.load(Ordering::SeqCst) {
+            return stopped(sent);
+        }
+        sent += block.samples.len();
+        if deliver_block(t, block) {
+            return stopped(sent);
+        }
+    }
+    None
+}
+
+/// The clauses from `from` on; `Some` when delivery ended before the last one went out.
+fn deliver_from(
+    target: Option<&Target>,
+    clauses: &[Vec<Block>],
+    trace: &Trace,
+    from: usize,
+    before: &mut dyn FnMut(usize) -> bool,
+) -> Option<Flow> {
+    for (k, blocks) in clauses.iter().enumerate().skip(from) {
+        if before(k) {
+            return Some(Flow::Restart(k));
+        }
+        lines_before(trace, k, clauses.len()).for_each(|index| emit_clause(trace, index));
+        if let Some(stopped) = target.and_then(|t| deliver_clause(t, k, blocks)) {
+            return Some(stopped);
+        }
+    }
+    None
+}
+
+/// The calls that close a request: end of data, and for retrieval the terminated message.
+fn end_of_data(t: &Target) {
+    let mut end = c_events(t, &[], &mut Vec::new());
+    call(t, None, &mut end);
+    if t.retrieval {
+        terminated(t);
+    }
+}
+
 /// Deliver the clauses from `from` on: `before(k)` runs while the reader is in clause `k`,
 /// then the clause's trace line and blocks go out; the end-of-data call closes a request
 /// that has a synth callback (`target`).  `before` returns true to restart at `k`.
@@ -204,28 +249,8 @@ pub fn deliver(
     from: usize,
     before: &mut dyn FnMut(usize) -> bool,
 ) -> Flow {
-    for (k, blocks) in clauses.iter().enumerate().skip(from) {
-        if before(k) {
-            return Flow::Restart(k);
-        }
-        lines_before(trace, k, clauses.len()).for_each(|index| emit_clause(trace, index));
-        let Some(t) = target else { continue };
-        let mut sent = 0;
-        for block in blocks {
-            if CANCEL.load(Ordering::SeqCst) {
-                return Flow::Stopped {
-                    clause: k,
-                    samples: sent,
-                };
-            }
-            sent += block.samples.len();
-            if deliver_block(t, block) {
-                return Flow::Stopped {
-                    clause: k,
-                    samples: sent,
-                };
-            }
-        }
+    if let Some(ended) = deliver_from(target, clauses, trace, from, before) {
+        return ended;
     }
     if clauses.is_empty() {
         (0..trace.lines.len()).for_each(|index| emit_clause(trace, index));
@@ -233,12 +258,6 @@ pub fn deliver(
     if before(clauses.len()) {
         return Flow::Restart(clauses.len());
     }
-    if let Some(t) = target {
-        let mut end = c_events(t, &[], &mut Vec::new());
-        call(t, None, &mut end);
-        if t.retrieval {
-            terminated(t);
-        }
-    }
+    target.into_iter().for_each(end_of_data);
     Flow::Done
 }

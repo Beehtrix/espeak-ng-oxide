@@ -17,7 +17,7 @@ Both paths check every regular file in the `src/` tree of `f0fb11a8` first. Late
 
 ## Run
 
-    python3 -I tests/parity/parity.py run --base <ref|dir> --new <ref|dir> [--perf] [--gates]
+    python3 -I tests/parity/parity.py run --base <ref|dir> --new <ref|dir> [--perf] [--gates|--ceilings]
 
 `--base` and `--new` take a commit or a source directory; use a directory to test uncommitted work. A commit is extracted to the cache and built there.
 
@@ -26,16 +26,30 @@ Both paths check every regular file in the `src/` tree of `f0fb11a8` first. Late
 | `--seeds 9101,9202` | Input sets. The same seed gives the same inputs; use new seeds to hunt further. |
 | `--rows`, `--lib-rows` | Command line and library rows per seed (6000 each). |
 | `--langs en,cmn` | Restrict the voices. |
+| `--shard 2/4` | Run only part 2 of 4 of the rows, known cases included. The 4 parts together run every row once. |
 | `--shrink 15` | Regressions to reduce to a minimal text, per field. |
 | `--resume <id>` | Continue a saved run by its id, with the arguments it was started with. Finished rows, timings and gates are reused; only unfinished rows rerun. An argument that conflicts with the saved one is refused. A ref is pinned to its commit when the run starts; a directory edited since then is refused unless you add `--force`. A forced run is marked in `runs`, and its verdict reads "forced resume, not guaranteed", because rows finished before the edit came from the old tree. |
 | `--fresh` | Delete the saved C and `base` outputs of these builds before running. It deletes once per run, so `--resume` keeps what the run has saved since. |
 | `--perf` | Time each shape in `rows.py` at 40,000 and 160,000 repeats (`-x` only). |
-| `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. A ceiling key that `--new` dropped or renamed is reported; a newly added one is not compared. |
+| `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. A ceiling key that `--new` dropped or renamed is reported; a newly added one is not compared. With `cargo-nextest` installed, the tests run under it, except those of `espeak-ng-oxide-capi` (gate `capi-tests`, still `cargo test`) and the doctests (gate `doctests`). |
+| `--ceilings` | Only the ceiling comparison of `--gates`, for a commit whose CI already passed (conditions in [`AGENTS.md`](../../AGENTS.md)). |
 
 Exit status: 0 clean, 1 findings, 2 setup failure. Each run is saved under an id in `~/.cache/espeak-parity/reports/<id>/` with its arguments and one line per finished row; the result is `report.json` there. The id is printed at the start.
 
     python3 -I tests/parity/parity.py runs                     # id, state, base -> new
     python3 -I tests/parity/parity.py run --resume <id>        # finish an interrupted run, or rebuild a finished report
+
+## In CI
+
+`.github/workflows/parity.yml` runs `--ceilings` with the rows split over four runners. The check named `parity` reports all of them.
+
+| Trigger | Compares | Seeds |
+|---------|----------|-------|
+| Pull request | its head with the merge base. Skipped, with success, when only `docs/**` and `*.md` changed (`ci.py`). | `9101,9202` |
+| Manual run | the chosen branch with the `base` input; without it, with the merge base with `main`, or on `main` with `main` of a week ago. | `9101,9202` |
+| Nightly | `main` with `main` of a week ago. | new on every run |
+
+A failed shard uploads `parity-report-<shard>`: the log, `report.json` and `run.json`. Run its `one` commands from the root of a checkout that holds both commits.
 
 ## Saved outputs
 

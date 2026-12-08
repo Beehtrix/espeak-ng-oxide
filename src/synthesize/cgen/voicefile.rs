@@ -104,7 +104,7 @@ fn apply_clarity(v: &mut WVoice, value: i32) {
     if value > 4 {
         v.peak_shape = 1;
     }
-    v.n_harmonic_peaks = 1 + value.min(4);
+    v.n_harmonic_peaks = 1 + value.clamp(-1, 4);
 }
 
 /// `Read8Numbers` into `dst[1..]`; `dst[0]` is the count it read.
@@ -242,6 +242,23 @@ mod tests {
         assert_eq!(ints("12abc 5", 8), vec![12]);
         assert_eq!(ints("1 2 3", 2), vec![1, 2]);
         assert!(ints("x 1", 8).is_empty());
+    }
+
+    #[test]
+    fn ints_narrow_to_int_as_glibc_sscanf_does() {
+        assert_eq!(ints("-2147483649 4294967294", 8), vec![i32::MAX, -2]);
+    }
+
+    #[test]
+    fn a_low_clarity_keeps_the_harmonic_peak_count_an_index() {
+        let peaks = |clarity: &str| {
+            load(&[format!("language en\nclarity {clarity}\n")], &[])
+                .map(|loaded| loaded.voice.n_harmonic_peaks)
+        };
+        assert_eq!(
+            [peaks("-2"), peaks("-1"), peaks("9")],
+            [Some(0), Some(0), Some(5)]
+        );
     }
 
     #[test]
