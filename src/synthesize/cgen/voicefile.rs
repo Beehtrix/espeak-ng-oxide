@@ -189,7 +189,9 @@ pub fn tone_flags(files: &[String]) -> Option<i32> {
         .flat_map(|text| text.lines())
         .filter_map(|l| {
             let (key, rest) = split_key(l.split("//").next().unwrap_or("").trim());
-            (key == "intonation").then(|| scan_int(rest).map(|(v, _)| v)).flatten()
+            (key == "intonation")
+                .then(|| scan_int(rest).map(|(v, _)| v))
+                .flatten()
         })
         .next_back()
 }
@@ -215,10 +217,22 @@ mod tests {
     #[test]
     fn tone_flags_are_the_last_intonation_keyword_sscanf_reads() {
         let files = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
-        assert_eq!(tone_flags(&files("name x\nintonation 2\n", "pitch 80 90\n")), Some(2));
-        assert_eq!(tone_flags(&files("intonation 2 // note\n", "intonation -25\n")), Some(-25));
-        assert_eq!(tone_flags(&files("intonation 256\n", "intonation x\n")), Some(256));
-        assert_eq!(tone_flags(&files("// intonation 3\nintonations 4\n", "")), None);
+        assert_eq!(
+            tone_flags(&files("name x\nintonation 2\n", "pitch 80 90\n")),
+            Some(2)
+        );
+        assert_eq!(
+            tone_flags(&files("intonation 2 // note\n", "intonation -25\n")),
+            Some(-25)
+        );
+        assert_eq!(
+            tone_flags(&files("intonation 256\n", "intonation x\n")),
+            Some(256)
+        );
+        assert_eq!(
+            tone_flags(&files("// intonation 3\nintonations 4\n", "")),
+            None
+        );
         assert_eq!(tone_flags(&[]), None);
     }
 

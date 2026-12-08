@@ -60,6 +60,11 @@ pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
     };
     match resolve_voice(&spelled, &data) {
         Some(v) => {
+            let before = (
+                settings.voice.clone(),
+                settings.current.clone(),
+                settings.voice_file.clone(),
+            );
             settings.voice = v;
             settings.current = reported_voice(
                 &data,
@@ -69,7 +74,16 @@ pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
                 settings.current.as_ref(),
             );
             settings.voice_file = entry;
-            settings.voice_changed()
+            if settings.voice_changed() {
+                true
+            } else {
+                // The voice's files could not be read, so C's selection fails and the previous
+                // voice stays selected.
+                settings.voice = before.0;
+                settings.current = before.1;
+                settings.voice_file = before.2;
+                false
+            }
         }
         None => false,
     }
@@ -117,6 +131,11 @@ pub fn select_voice_file(settings: &mut Settings, path: &str) -> bool {
         return false;
     };
     let want = v.dictionary.clone().unwrap_or_else(|| v.language.clone());
+    let before = (
+        settings.voice.clone(),
+        settings.current.clone(),
+        settings.voice_file.clone(),
+    );
     settings.voice = resolve_dict_stem(&settings.data_dir, &want).unwrap_or(want);
     let selected = VoiceEntry {
         file: path.to_string(),
@@ -124,7 +143,14 @@ pub fn select_voice_file(settings: &mut Settings, path: &str) -> bool {
     };
     settings.current = Some(keep_gender(selected, settings.current.as_ref()));
     settings.voice_file = Some(v);
-    settings.voice_changed()
+    if settings.voice_changed() {
+        true
+    } else {
+        settings.voice = before.0;
+        settings.current = before.1;
+        settings.voice_file = before.2;
+        false
+    }
 }
 
 /// `espeak_ListVoices`: all voices, or those compatible with `language`.
@@ -189,6 +215,10 @@ pub struct MarkupReport {
     pub tone_flags: Option<i32>,
     /// `tone_flags` once the reader had read each clause.
     pub clause_tone_flags: Vec<Option<i32>>,
+    /// The text selected a `<voice>`: C's new translator has no intonation group afterwards.
+    pub voice_switched: bool,
+    /// `voice_switched` once the reader had read each clause.
+    pub clause_voice_switched: Vec<bool>,
 }
 
 pub struct Rendered {
@@ -324,6 +354,8 @@ fn render_clauses(
         lines: done.phoneme_lines,
         tone_flags: done.tone_flags,
         clause_tone_flags: done.clause_tone_flags,
+        voice_switched: done.voice_switched,
+        clause_voice_switched: done.clause_voice_switched,
     };
     Ok(Rendered {
         clauses,
@@ -334,7 +366,12 @@ fn render_clauses(
 /// C keeps the `option_tone_flags` a voice selected inside the text loaded, so the next call
 /// starts from them.
 pub fn keep_tone_flags(settings: &mut Settings, rendered: &Rendered) {
-    if let Some(flags) = rendered.markup.as_ref().and_then(|m| m.tone_flags) {
+    let markup = rendered.markup.as_ref();
+    // A `<voice>` in the text takes C's new translator, which keeps no intonation group.
+    if markup.is_some_and(|m| m.voice_switched) {
+        settings.clear_intonation_group();
+    }
+    if let Some(flags) = markup.and_then(|m| m.tone_flags) {
         settings.set_tone_flags(flags);
     }
 }
@@ -342,7 +379,16 @@ pub fn keep_tone_flags(settings: &mut Settings, rendered: &Rendered) {
 /// A call the synth callback stopped in clause `clause` read the markup only that far, so only
 /// the voices selected up to that clause leave their `option_tone_flags` for the next call.
 pub fn keep_tone_flags_through(settings: &mut Settings, rendered: &Rendered, clause: usize) {
-    if let Some(flags) = rendered.markup.as_ref().and_then(|m| m.clause_tone_flags.get(clause).copied().flatten()) {
+    let markup = rendered.markup.as_ref();
+    if markup.is_some_and(|m| {
+        m.clause_voice_switched
+            .get(clause)
+            .copied()
+            .unwrap_or(false)
+    }) {
+        settings.clear_intonation_group();
+    }
+    if let Some(flags) = markup.and_then(|m| m.clause_tone_flags.get(clause).copied().flatten()) {
         settings.set_tone_flags(flags);
     }
 }

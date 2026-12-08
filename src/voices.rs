@@ -742,16 +742,37 @@ pub fn voice_pitch(data_dir: &Path, lang: &str) -> Option<(i32, i32)> {
 
 /// The text of a voice's file and of its variant file, as `LoadVoice` reads them; empty when
 /// the voice file cannot be read.
-pub fn voice_file_texts(data_dir: &Path, entry: Option<&VoiceEntry>, variant: Option<&str>) -> Vec<String> {
-    let read = |p: std::path::PathBuf| std::fs::read(p).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+pub fn voice_file_texts(
+    data_dir: &Path,
+    entry: Option<&VoiceEntry>,
+    variant: Option<&str>,
+) -> Vec<String> {
+    // A file that is not there is the fallback the load order expects; any other error is
+    // reported rather than treated as an absent file (C's `LoadVoice` fails on it too).
+    let read = |p: std::path::PathBuf| match std::fs::read(&p) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("espeak-ng: cannot read voice file {}: {e}", p.display());
+            None
+        }
+    };
     let base = entry.and_then(|e| {
         ["voices", "lang"]
             .iter()
             .find_map(|d| read(data_dir.join(d).join(&e.file)))
             .or_else(|| read(std::path::PathBuf::from(&e.file)))
     });
-    let variant = variant.and_then(|v| read(data_dir.join("voices").join("!v").join(variant_file_name(v))));
-    base.map(|b| std::iter::once(b).chain(variant).collect()).unwrap_or_default()
+    let variant = variant.and_then(|v| {
+        read(
+            data_dir
+                .join("voices")
+                .join("!v")
+                .join(variant_file_name(v)),
+        )
+    });
+    base.map(|b| std::iter::once(b).chain(variant).collect())
+        .unwrap_or_default()
 }
 
 /// The `intonation <n>` group a language's voice file selects, if any.

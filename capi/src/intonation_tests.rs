@@ -8,11 +8,11 @@ use std::ffi::{c_uint, c_void, CString};
 use espeak_ng::synthesize::cgen::SynthGlobals;
 
 use std::ffi::c_int;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::api::{
-    espeak_GetParameter, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName, espeak_Synth,
-    espeak_Terminate,
+    espeak_GetParameter, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName,
+    espeak_Synth, espeak_Terminate,
 };
 use crate::panic_tests::{collect, data_parent, initialize, SAMPLES, TURN};
 use crate::types::{EspeakEvent, CHARS_UTF8, EE_OK, SSML};
@@ -22,17 +22,32 @@ const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
 
 /// The samples one `espeak_Synth` of `text` delivered.
 fn synth(text: &str, flags: c_uint) -> usize {
-    SAMPLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    SAMPLES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
     let text = CString::new(text).expect("text without NUL");
     let bytes = text.as_bytes_with_nul();
     let mut uid: c_uint = 0;
     // SAFETY: `bytes` is NUL-terminated and outlives the call, `uid` is a valid out pointer, and
     // a null user data pointer is allowed.
     let status = unsafe {
-        espeak_Synth(bytes.as_ptr().cast::<c_void>(), bytes.len(), 0, 1, 0, CHARS_UTF8 | flags, &mut uid, std::ptr::null_mut())
+        espeak_Synth(
+            bytes.as_ptr().cast::<c_void>(),
+            bytes.len(),
+            0,
+            1,
+            0,
+            CHARS_UTF8 | flags,
+            &mut uid,
+            std::ptr::null_mut(),
+        )
     };
     assert_eq!(status, EE_OK);
-    SAMPLES.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()
+    SAMPLES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .len()
 }
 
 /// The sample counts of each text spoken in turn after `espeakINTONATION` was set to `value`
@@ -46,7 +61,10 @@ fn calls(value: Option<i32>, texts: &[(&str, c_uint)]) -> (Vec<usize>, i32) {
         assert_eq!(espeak_SetParameter(PARAM_INTONATION, value, 0), EE_OK);
     }
     crate::settings::process_globals().restore(&SynthGlobals::default());
-    let counts = texts.iter().map(|(text, flags)| synth(text, *flags)).collect();
+    let counts = texts
+        .iter()
+        .map(|(text, flags)| synth(text, *flags))
+        .collect();
     let reported = espeak_GetParameter(PARAM_INTONATION, 1);
     espeak_Terminate();
     (counts, reported)
@@ -58,7 +76,9 @@ fn the_intonation_keyword_of_a_voice_in_the_text_outlives_the_call_like_c() {
         eprintln!("[SKIP] no espeak-ng-data");
         return;
     }
-    let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // `pl` has an `intonation` keyword without 0x100, which replaces the flags set before.
     let pl = "<voice xml:lang=\"pl\">tak</voice>";
     let (counts, reported) = calls(Some(0x100), &[(pl, SSML), (CAPS, 0)]);
@@ -76,13 +96,19 @@ fn the_intonation_keyword_of_a_voice_in_the_text_outlives_the_call_like_c() {
 
 /// Callbacks [`stop_at`] lets through before it returns 1 (stop) on the next one.
 static LET_THROUGH: AtomicUsize = AtomicUsize::new(0);
+/// Whether [`stop_at`] has stopped a call.
+static STOPPED: AtomicBool = AtomicBool::new(false);
 
 /// A synth callback that stops the call at callback `LET_THROUGH + 1`.
 ///
 /// # Safety
 /// As [`collect`]: `wav` is null or points to `count` samples.
 unsafe extern "C" fn stop_at(wav: *mut i16, count: c_int, events: *mut EspeakEvent) -> c_int {
-    if LET_THROUGH.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_err() {
+    if LET_THROUGH
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+        .is_err()
+    {
+        STOPPED.store(true, Ordering::SeqCst);
         return 1;
     }
     // SAFETY: the library passes its own buffer of `count` samples and its event list.
@@ -98,15 +124,50 @@ fn a_stopped_call_keeps_the_intonation_of_the_voices_read_before_the_stop_like_c
         eprintln!("[SKIP] no espeak-ng-data");
         return;
     };
-    let _turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     assert!(initialize(&parent) > 0);
     assert_eq!(espeak_SetParameter(PARAM_INTONATION, 0x100, 0), EE_OK);
     crate::settings::process_globals().restore(&SynthGlobals::default());
     LET_THROUGH.store(7, Ordering::SeqCst);
     espeak_SetSynthCallback(Some(stop_at));
-    synth("<voice xml:lang=\"pl\">tak</voice> Hello there. Goodbye now.", SSML);
+    synth(
+        "<voice xml:lang=\"pl\">tak</voice> Hello there. Goodbye now.",
+        SSML,
+    );
     espeak_SetSynthCallback(Some(collect));
     let after = synth(CAPS, 0);
     espeak_Terminate();
     assert_eq!(after, 55480);
+}
+
+/// A voice whose clause comes after the stop is not read: the flags stay those
+/// `espeak_SetParameter` set, so the next call still emphasizes capitals.
+#[test]
+fn a_voice_after_the_stop_is_not_read_like_c() {
+    let Some(parent) = data_parent() else {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    };
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(initialize(&parent) > 0);
+    assert_eq!(espeak_SetParameter(PARAM_INTONATION, 0x100, 0), EE_OK);
+    crate::settings::process_globals().restore(&SynthGlobals::default());
+    // Stop at the first callback, before the clause holding the `<voice>`.
+    LET_THROUGH.store(0, Ordering::SeqCst);
+    STOPPED.store(false, Ordering::SeqCst);
+    espeak_SetSynthCallback(Some(stop_at));
+    synth(
+        "Hello there. Goodbye now. <voice xml:lang=\"pl\">tak</voice>",
+        SSML,
+    );
+    assert!(STOPPED.load(Ordering::SeqCst), "the call stopped");
+    espeak_SetSynthCallback(Some(collect));
+    let after = synth(CAPS, 0);
+    espeak_Terminate();
+    // The C count for these flags on this text: the capitals are still emphasized.
+    assert_eq!(after, 58502);
 }

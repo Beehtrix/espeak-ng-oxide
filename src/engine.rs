@@ -1263,6 +1263,8 @@ impl EspeakNg {
             skipped_clauses: parts.skipped,
             tone_flags: parts.tone_flags,
             clause_tone_flags: parts.clause_tone_flags,
+            voice_switched: parts.voice_switched,
+            clause_voice_switched: parts.clause_voice_switched,
         })
     }
 
@@ -1400,7 +1402,13 @@ impl EspeakNg {
             None => doc.tone_flags,
         };
         self.keep_markup_tone_flags(kept);
-        let clause_tone_flags = (0..doc.clauses.len()).map(|k| doc.tone_flags_through(k)).collect();
+        let clause_tone_flags = (0..doc.clauses.len())
+            .map(|k| doc.tone_flags_through(k))
+            .collect();
+        let clause_voice_switched = (0..doc.clauses.len())
+            .map(|k| doc.voice_switched_through(k))
+            .collect();
+        let voice_switched = doc.has_voice_switch();
         let named = raw.into_iter().map(|e| {
             use crate::synthesize::cgen::MarkerKind;
             let name = matches!(e.marker.kind, MarkerKind::Mark | MarkerKind::Play).then(|| {
@@ -1423,6 +1431,8 @@ impl EspeakNg {
             skipped,
             tone_flags: doc.tone_flags,
             clause_tone_flags,
+            voice_switched,
+            clause_voice_switched,
         })
     }
 
@@ -2219,6 +2229,10 @@ pub struct MarkupSynthesis {
     /// `tone_flags` once the reader had read each clause: what a call the synth callback stops
     /// in that clause leaves.
     pub clause_tone_flags: Vec<Option<i32>>,
+    /// The text selected a `<voice>`: C's new translator has no intonation group afterwards.
+    pub voice_switched: bool,
+    /// `voice_switched` once the reader had read each clause.
+    pub clause_voice_switched: Vec<bool>,
 }
 
 struct MarkupParts {
@@ -2229,6 +2243,8 @@ struct MarkupParts {
     skipped: usize,
     tone_flags: Option<i32>,
     clause_tone_flags: Vec<Option<i32>>,
+    voice_switched: bool,
+    clause_voice_switched: Vec<bool>,
 }
 
 const WHOLE_MARKUP: Reading<'static> = Reading {

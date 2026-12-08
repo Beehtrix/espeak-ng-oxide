@@ -104,7 +104,10 @@ impl Settings {
                 0 => self.intonation.and_then(|i| i.group),
                 low => Some(low as usize),
             };
-            self.intonation = Some(Intonation { group, tone_flags: new_value });
+            self.intonation = Some(Intonation {
+                group,
+                tone_flags: new_value,
+            });
         }
         matches!(
             index,
@@ -142,14 +145,19 @@ impl Settings {
         true
     }
 
+    /// A `<voice>` selected inside the text took C's new translator, which has no intonation
+    /// group; `option_tone_flags` stays.
+    pub fn clear_intonation_group(&mut self) {
+        if let Some(i) = &mut self.intonation {
+            i.group = None;
+        }
+    }
+
     /// A voice selected inside the text loaded an `intonation` keyword: it replaces C's
     /// `option_tone_flags` and leaves the group.
     pub fn set_tone_flags(&mut self, tone_flags: i32) {
         let group = self.intonation.and_then(|i| i.group);
-        self.intonation = Some(Intonation {
-            group,
-            tone_flags,
-        });
+        self.intonation = Some(Intonation { group, tone_flags });
     }
 
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
@@ -192,6 +200,43 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ops::{MarkupReport, Rendered};
+
+    fn markup(switched: Vec<bool>) -> Rendered {
+        Rendered {
+            clauses: Vec::new(),
+            markup: Some(MarkupReport {
+                lines: Vec::new(),
+                uri_calls: Vec::new(),
+                tone_flags: None,
+                clause_tone_flags: vec![None; switched.len()],
+                voice_switched: switched.iter().any(|&s| s),
+                clause_voice_switched: switched,
+            }),
+        }
+    }
+
+    /// C's new translator after a `<voice>` has no intonation group, even when the voice file
+    /// has no `intonation` keyword; `option_tone_flags` stays what it was.
+    #[test]
+    fn a_voice_in_the_text_drops_the_intonation_group() {
+        let mut s = Settings::new(PathBuf::from("."));
+        assert!(s.set_param(PARAM_INTONATION, 1, false));
+        assert_eq!(s.intonation.expect("set").group, Some(1));
+        crate::ops::keep_tone_flags(&mut s, &markup(vec![true]));
+        let state = s.intonation.expect("still set");
+        assert_eq!(state.group, None);
+        assert_eq!(state.tone_flags, 1);
+    }
+
+    /// A voice in a clause the stop came before is not read, so the group stays.
+    #[test]
+    fn a_voice_after_the_stopped_clause_keeps_the_group() {
+        let mut s = Settings::new(PathBuf::from("."));
+        assert!(s.set_param(PARAM_INTONATION, 1, false));
+        crate::ops::keep_tone_flags_through(&mut s, &markup(vec![false, true]), 0);
+        assert_eq!(s.intonation.expect("set").group, Some(1));
+    }
 
     #[test]
     fn relative_rate_is_percent_of_default() {
@@ -220,7 +265,9 @@ mod tests {
 
     #[test]
     fn build_engine_applies_intonation_like_c() {
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("espeak-ng-data");
         if !data.join("en_dict").exists() {
             return;
         }
@@ -234,7 +281,9 @@ mod tests {
     /// `intonation 2`) and `espeak_GetParameter(espeakINTONATION, 1)` give 256.
     #[test]
     fn voice_keyword_does_not_change_the_parameter_value() {
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("espeak-ng-data");
         if !data.join("en_dict").exists() {
             return;
         }
@@ -265,12 +314,18 @@ mod tests {
         const PL: &str = "<voice xml:lang=\"pl\">tak</voice>";
         use Op::{File as F, Intonation as I, Markup as M, Voice as V};
 
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("espeak-ng-data");
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("espeak-ng-data");
         if !data.join("en_dict").exists() {
             return;
         }
-        let voice_file = std::env::temp_dir().join(format!("espeak_oxide_capi_intonation_{}", std::process::id()));
-        std::fs::write(&voice_file, "name test\nlanguage en\nintonation 2\n").expect("write the voice file");
+        let voice_file = std::env::temp_dir().join(format!(
+            "espeak_oxide_capi_intonation_{}",
+            std::process::id()
+        ));
+        std::fs::write(&voice_file, "name test\nlanguage en\nintonation 2\n")
+            .expect("write the voice file");
         let samples = |ops: &[Op], text: &str| -> usize {
             let globals = SynthGlobals::default();
             let mut s = Settings::new(data.clone());
@@ -285,12 +340,23 @@ mod tests {
                         engine.set_no_final_pause(true);
                         engine.set_markup(true);
                         let done = engine.synth_markup_clauses(text, None).expect("markup");
+                        // A `<voice>` in the text drops the intonation group, as C's new
+                        // translator does; its `intonation` keyword then replaces the flags.
+                        if done.voice_switched {
+                            s.clear_intonation_group();
+                        }
                         if let Some(flags) = done.tone_flags {
                             s.set_tone_flags(flags);
                         }
                     }
                     Op::File => {
-                        assert!(crate::ops::select_voice_file(&mut s, voice_file.to_str().expect("utf-8 path")), "the voice file loads");
+                        assert!(
+                            crate::ops::select_voice_file(
+                                &mut s,
+                                voice_file.to_str().expect("utf-8 path")
+                            ),
+                            "the voice file loads"
+                        );
                     }
                 }
             }
@@ -330,13 +396,24 @@ mod tests {
             (&[V("en"), I(0x100)], "Read VIII and XIV now.", 47497),
             // An `intonation` keyword a `<voice>` loaded outlives the call (`pl` has `intonation 2`).
             (&[V("en"), I(0x100), M(PL)], CAPS, 55480),
-            (&[V("en"), I(0x100), M("<voice name=\"de\">tak</voice>")], CAPS, 58504),
+            (
+                &[V("en"), I(0x100), M("<voice name=\"de\">tak</voice>")],
+                CAPS,
+                58504,
+            ),
             (&[V("en"), I(0x100), M(PL), I(0)], CAPS, 55480),
             // The base voice is loaded again when the markup leaves `<voice>`, and its keyword wins.
             (&[V("en+robosoft2"), M(PL)], CAPS, 48988),
-            (&[V("en+robosoft2"), M("<voice xml:lang=\"de\">tak</voice>")], CAPS, 48988),
+            (
+                &[V("en+robosoft2"), M("<voice xml:lang=\"de\">tak</voice>")],
+                CAPS,
+                48988,
+            ),
         ];
-        let got: Vec<usize> = rows.iter().map(|(ops, text, _)| samples(ops, text)).collect();
+        let got: Vec<usize> = rows
+            .iter()
+            .map(|(ops, text, _)| samples(ops, text))
+            .collect();
         std::fs::remove_file(&voice_file).ok();
         for ((ops, text, want), got) in rows.iter().zip(got) {
             assert_eq!(got, *want, "{text:?} after {} ops", ops.len());

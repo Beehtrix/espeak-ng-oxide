@@ -259,6 +259,10 @@ pub struct SsmlDocument<'a> {
     pub tone_flags: Option<i32>,
     /// `tone_flags` once the reader had read each clause.
     clause_tone_flags: Vec<Option<i32>>,
+    /// A `<voice>` was selected by the text: C's new translator has no intonation group.
+    voice_switched: bool,
+    /// `voice_switched` once the reader had read each clause.
+    clause_voice_switched: Vec<bool>,
 }
 
 impl SsmlDocument<'_> {
@@ -266,7 +270,23 @@ impl SsmlDocument<'_> {
     /// keyword of the voices selected up to and including it.  A call the synth callback stops
     /// in that clause leaves this, not [`tone_flags`](Self::tone_flags).
     pub fn tone_flags_through(&self, clause: usize) -> Option<i32> {
-        self.clause_tone_flags.get(clause).copied().unwrap_or(self.tone_flags)
+        self.clause_tone_flags
+            .get(clause)
+            .copied()
+            .unwrap_or(self.tone_flags)
+    }
+
+    /// Whether the text selected a `<voice>` at all.
+    pub fn has_voice_switch(&self) -> bool {
+        self.voice_switched
+    }
+
+    /// Whether the reader had selected a `<voice>` once it had read clause `clause`.
+    pub fn voice_switched_through(&self, clause: usize) -> bool {
+        self.clause_voice_switched
+            .get(clause)
+            .copied()
+            .unwrap_or(self.voice_switched)
     }
 
     /// How many leading clauses come before the start position and are not spoken.
@@ -612,6 +632,8 @@ impl<'a> SsmlDocument<'a> {
             skipped: 0,
             tone_flags: None,
             clause_tone_flags: Vec::new(),
+            voice_switched: false,
+            clause_voice_switched: Vec::new(),
         }
     }
 
@@ -628,6 +650,7 @@ impl<'a> SsmlDocument<'a> {
         while !reader.at_end() {
             let translated = self.next_clause(reader, start, voice, &mut carry)?;
             if let Some(id) = &translated.voice_after {
+                self.voice_switched = true;
                 if let Some(flags) = self.voice_tone_flags(id, all_voices) {
                     caps = flags & 0x100 != 0;
                     self.tone_flags = Some(flags);
@@ -643,6 +666,7 @@ impl<'a> SsmlDocument<'a> {
             }
             self.clauses.push(translated);
             self.clause_tone_flags.push(self.tone_flags);
+            self.clause_voice_switched.push(self.voice_switched);
         }
         self.names = reader.tags_mut().state.names.clone();
         self.uri_clauses = std::mem::take(&mut reader.tags_mut().state.uri_clauses);
@@ -672,13 +696,21 @@ impl<'a> SsmlDocument<'a> {
     /// file or its variant, `None` when neither has one.
     fn voice_tone_flags(&self, id: &str, all_voices: &[VoiceEntry]) -> Option<i32> {
         let (_, variant) = super::split_voice_variant(id);
-        let files = crate::voices::voice_file_texts(&self.base.data_dir, voice_file_entry(all_voices, id), variant);
+        let files = crate::voices::voice_file_texts(
+            &self.base.data_dir,
+            voice_file_entry(all_voices, id),
+            variant,
+        );
         crate::synthesize::cgen::voicefile::tone_flags(&files)
     }
 
     /// The translator for the voice `id`, with the capitals emphasis the tone flags give.
     fn voice_for(&mut self, id: &str, voices: &[VoiceEntry], caps: bool) -> usize {
-        if let Some(ix) = self.others.iter().position(|(v, t)| v == id && t.options.emphasize_allcaps == caps) {
+        if let Some(ix) = self
+            .others
+            .iter()
+            .position(|(v, t)| v == id && t.options.emphasize_allcaps == caps)
+        {
             return ix + 1;
         }
         let file = id.split('+').next().unwrap_or(id);

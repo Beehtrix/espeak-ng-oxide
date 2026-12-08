@@ -12783,7 +12783,8 @@ pub(crate) fn build_translate_entries(
                     Some(Token::Punctuation('.'))
                 );
                 // C tries this only when the word is not emphasized for being in capitals.
-                let caps_emphasis = options.emphasize_allcaps && wr.dict_flags & crate::dictionary::FLAG_ABBREV == 0;
+                let caps_emphasis = options.emphasize_allcaps
+                    && wr.dict_flags & crate::dictionary::FLAG_ABBREV == 0;
                 let mut short_caps_spelling = (expect.all_upper
                     && !caps_emphasis
                     && !wr.found_in_list
@@ -14593,11 +14594,16 @@ impl Translator {
             c.emphasis = end_emphasis;
         }
         let caps_emphasized = self.options.emphasize_allcaps.then(|| {
-            let hyphen_unstress = loaded.stress_opts.stress_flags & crate::dictionary::stress::S_HYPEN_UNSTRESS != 0;
+            let hyphen_unstress =
+                loaded.stress_opts.stress_flags & crate::dictionary::stress::S_HYPEN_UNSTRESS != 0;
             caps_emphasized_words(&tokens, &entries, &caps_blocked, hyphen_unstress)
         });
         let caps_emphasized = caps_emphasized.unwrap_or_else(|| vec![false; tokens.len()]);
-        let promoted: Vec<bool> = emphasized.iter().zip(&caps_emphasized).map(|(e, c)| *e || *c).collect();
+        let promoted: Vec<bool> = emphasized
+            .iter()
+            .zip(&caps_emphasized)
+            .map(|(e, c)| *e || *c)
+            .collect();
         promote_translate_entries(&mut entries, &promoted, phdata, lang, outer_continues);
         let silent_words = opening_silent_words(&tokens, &entries, &swallowed);
         let bracket_carries =
@@ -15889,8 +15895,16 @@ impl<'a> CodeBuilder<'a> {
         }
         // C gives an emphasized word `FLAG_PAUSE1` after dropping it from the last word, and
         // gives no pause to the word after a hyphen (`FLAG_HYPHEN`).
-        let after_hyphen = token_ix.checked_sub(1).is_some_and(|k| matches!(tokens.get(k), Some(Token::WordJoin)));
-        if clause.caps_emphasized.get(token_ix).copied().unwrap_or(false) && !after_hyphen {
+        let after_hyphen = token_ix
+            .checked_sub(1)
+            .is_some_and(|k| matches!(tokens.get(k), Some(Token::WordJoin)));
+        if clause
+            .caps_emphasized
+            .get(token_ix)
+            .copied()
+            .unwrap_or(false)
+            && !after_hyphen
+        {
             pre_pause = pre_pause.max(1);
         }
         if is_word_token(token)
@@ -17511,14 +17525,16 @@ fn emphasize_word(phonemes: &mut Vec<u8>, phdata: &PhonemeData) {
     }
 }
 
-/// Which tokens are words spoken under an `F` embedded command of level 3 or more (C
-/// `word_emphasis`, set by `EmbeddedCommand` and carried across clauses).  Returns the flags
-/// and the level the command stream leaves behind.
 /// C `TranslateWord3` with `OPTION_EMPHASIZE_ALLCAPS`: a word of more than one character in
 /// capitals, starting with a letter, is emphasized unless the dictionary marks it `$abbrev`,
 /// it is read as a Roman number, or it is spelled.  Under `S_HYPEN_UNSTRESS` the word after a
 /// hyphen is unstressed instead.
-fn caps_emphasized_words(tokens: &[Token], entries: &[TranslateEntry], blocked: &[bool], hyphen_unstress: bool) -> Vec<bool> {
+fn caps_emphasized_words(
+    tokens: &[Token],
+    entries: &[TranslateEntry],
+    blocked: &[bool],
+    hyphen_unstress: bool,
+) -> Vec<bool> {
     tokens
         .iter()
         .zip(entries)
@@ -17526,7 +17542,9 @@ fn caps_emphasized_words(tokens: &[Token], entries: &[TranslateEntry], blocked: 
         .enumerate()
         .map(|(ix, ((t, e), &blocked))| {
             let Token::Word(w) = t else { return false };
-            let after_hyphen = ix.checked_sub(1).is_some_and(|k| matches!(tokens.get(k), Some(Token::WordJoin)));
+            let after_hyphen = ix
+                .checked_sub(1)
+                .is_some_and(|k| matches!(tokens.get(k), Some(Token::WordJoin)));
             !blocked
                 && !(hyphen_unstress && after_hyphen)
                 && e.kind == TranslateEntryKind::Word
@@ -17534,11 +17552,16 @@ fn caps_emphasized_words(tokens: &[Token], entries: &[TranslateEntry], blocked: 
                 && e.dict_flags & crate::dictionary::FLAG_ABBREV == 0
                 && w.chars().nth(1).is_some()
                 && w.chars().next().is_some_and(char::is_alphabetic)
-                && w.chars().filter(|c| c.is_alphabetic()).all(char::is_uppercase)
+                && w.chars()
+                    .filter(|c| c.is_alphabetic())
+                    .all(char::is_uppercase)
         })
         .collect()
 }
 
+/// Which tokens are words spoken under an `F` embedded command of level 3 or more (C
+/// `word_emphasis`, set by `EmbeddedCommand` and carried across clauses).  Returns the flags
+/// and the level the command stream leaves behind.
 fn emphasized_tokens(tokens: &[Token], level: i32) -> (Vec<bool>, i32) {
     let mut level = level;
     let flags = tokens
