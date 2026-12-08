@@ -24,7 +24,7 @@ espeak-ng-rs --path=/path/to/espeak-ng-data --ipa -v de "schön"
 | `--sep` | Separator between phonemes.
 | `--path` | Data directory.
 | `--phonout` | Write the phoneme output to a file.
-| `-w`, `--stdout` | Write a WAV file or stream it to standard output. A failed synthesis leaves an existing file unchanged; a pipe keeps placeholder sizes in the header.
+| `-w`, `--stdout` | Write a WAV file or stream it to standard output. A synthesis that fails before its first audio leaves an existing file unchanged; a pipe keeps placeholder sizes in the header.
 | `--load` | Read the `-v` argument as the path of a voice file. Unlike C `espeak-ng`, which cuts it at 39 characters, the whole path is used.
 | `--stdin` | Read the text from standard input.
 | `-s`, `-p`, `-P`, `-a` | Speed, pitch, pitch range, amplitude.

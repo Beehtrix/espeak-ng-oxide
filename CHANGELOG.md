@@ -38,8 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `espeak-ng-rs --compile` reads the rule sources from the current directory, as C does, instead of the data directory (#97).
 - `espeak-ng-rs --help` no longer claims that `--compile-debug` adds line numbers (#168).
 - `espeak-ng-rs --load -v <path>` loads a path longer than 39 characters; C cuts it there (#47).
-- `espeak-ng-rs -w` creates the file at the first write, so a failed synthesis leaves an existing file unchanged, and writes to a named pipe instead of failing on the header seek (#34).
-- **Breaking:** `getopt::parse` takes `OsString` words and returns `OsString` arguments and positionals, so `espeak-ng-rs` opens file names that are not UTF-8 (#34).
+- `espeak-ng-rs -w` creates the file at the first write, so a synthesis that fails before its first audio leaves an existing file unchanged, and writes to a named pipe instead of failing on the header seek (#34).
+- **Breaking:** `getopt::parse` takes `OsString` words and returns `OsString` arguments and positionals, so `espeak-ng-rs` opens file names that are not UTF-8. Off Unix, a name attached to its option (`-wPATH`, `--phonout=PATH`) is still converted lossily (#34).
 - A vowel frame stretched past 255 steps keeps its length instead of wrapping (#18).
 - **Breaking:** `compile_spect_seq`, `compile_wav_sample`, `SpectFrame::to_bytes_t` and `SpectFrame::to_bytes_t2` return a `Result` and reject input their fields cannot hold, and `SpectFrame::length` is a `u16` (#18).
 - A voice file with `clarity` below -1 renders as `clarity -1` instead of panicking; C reads outside its peak array there (#17).

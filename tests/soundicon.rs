@@ -160,6 +160,52 @@ fn spliced_pieces_share_one_read_limit() {
     let _ = std::fs::remove_file(&good);
 }
 
+fn write_zeros(name: &str, len: u64) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("{}-{name}", std::process::id()));
+    std::fs::File::create(&path).unwrap().set_len(len).unwrap();
+    path
+}
+
+#[test]
+fn a_clip_longer_than_the_read_allowance_left_renders_its_fallback() {
+    let Some(mut eng) = engine() else { return };
+    const FILE_LIMIT: u64 = 16 << 20;
+    let clip = make_wav(&vec![1000i16; 22_050]);
+    let full = write_zeros("espeak_rs_it_allow_full.wav", FILE_LIMIT);
+    let fits = write_zeros(
+        "espeak_rs_it_allow_fits.wav",
+        FILE_LIMIT - clip.len() as u64,
+    );
+    let short = write_zeros(
+        "espeak_rs_it_allow_short.wav",
+        FILE_LIMIT - clip.len() as u64 + 2,
+    );
+    let good = std::env::temp_dir().join(format!("{}-allow-good.wav", std::process::id()));
+    std::fs::write(&good, &clip).unwrap();
+    let missing = good.with_extension("missing");
+    eng.set_markup(true);
+    let spoken = |last_junk: &std::path::Path, src: &std::path::Path| {
+        reset(&eng);
+        let text = format!(
+            r#"{}<audio src="{}"/> <audio src="{}">fallback words</audio>"#,
+            format!(r#"<audio src="{}"/> "#, full.display()).repeat(15),
+            last_junk.display(),
+            src.display()
+        );
+        eng.synth(&text).expect("synth").0
+    };
+
+    let (played, refused) = (spoken(&fits, &good), spoken(&short, &good));
+    let (fits_fallback, short_fallback) = (spoken(&fits, &missing), spoken(&short, &missing));
+
+    assert!(!short_fallback.is_empty());
+    assert!(played != fits_fallback, "the clip that fits was not played");
+    assert!(refused == short_fallback, "the longer clip was not refused");
+    for path in [full, fits, short, good] {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[test]
 fn a_reused_synthesizer_plays_its_icons_on_every_call() {
     let Some((translator, phdata, voice)) = repo_data::load(|dir| {

@@ -1339,8 +1339,8 @@ trait WavOut: std::io::Write {
     fn patch_header(&mut self, header: &[u8; 44]) -> std::io::Result<bool>;
 }
 
-/// The `-w` file, created at the first write so a failed synthesis leaves an
-/// existing file alone.
+/// The `-w` file, created at the first write so a synthesis that fails before then
+/// leaves an existing file alone.
 struct LazyWavFile {
     path: PathBuf,
     file: Option<std::io::BufWriter<std::fs::File>>,

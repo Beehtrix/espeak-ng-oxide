@@ -12,8 +12,8 @@
 //! Unlike the C loader (which requires the file to already be mono / 16-bit / at
 //! the engine sample rate and otherwise punts to a commented-out `sox` call),
 //! this decoder is robust: it accepts PCM (8/16/24/32-bit) and IEEE-float WAVs,
-//! any channel count, and any sample rate, down-mixing to mono and resampling to
-//! the engine rate.
+//! any channel count, and sample rates from 4 to 384 kHz, down-mixing to mono and
+//! resampling to the engine rate.
 //!
 //! Unlike C, the loader also limits what an untrusted `<audio src>` can cost: it
 //! reads only regular files of at most 16 MiB with a sample rate of 4 to 384 kHz,
@@ -219,7 +219,10 @@ fn read_bounded(path: &Path, budget: &IconBudget) -> Result<Vec<u8>> {
     let file = open_regular(path)
         .map_err(Error::Io)?
         .ok_or_else(|| refused(path, "is not a regular file"))?;
-    let bytes = read_charged(file, budget).map_err(Error::Io)?;
+    let bytes = read_charged(file, budget).map_err(|e| match e.kind() {
+        std::io::ErrorKind::FileTooLarge => refused(path, "exceeds the read limit"),
+        _ => Error::Io(e),
+    })?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(refused(path, "is too large"));
     }
@@ -257,13 +260,24 @@ fn open_regular(path: &Path) -> std::io::Result<Option<File>> {
     Ok(regular.then_some(file))
 }
 
-/// Reads one byte past the file limit at most, for a file that grows or reports no
-/// length, and charges `budget` even when the read fails.
+/// Reads one byte past [`IconBudget::read_allowance`] at most, for a file that grows
+/// or reports no length.  Charges `budget` up to the allowance, even when the read
+/// fails.
 fn read_charged(source: impl Read, budget: &IconBudget) -> std::io::Result<Vec<u8>> {
+    let allowed = budget.read_allowance();
     let mut bytes = Vec::new();
-    let read = source.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes);
-    budget.charge_read(bytes.len());
-    read.map(|_| bytes)
+    let read = source.take(allowed + 1).read_to_end(&mut bytes);
+    budget.charge_read(bytes.len().min(allowed as usize));
+    read?;
+    uncut(bytes, allowed)
+}
+
+/// Fails with `FileTooLarge` when the budget, not the file limit, cut `bytes` short.
+fn uncut(bytes: Vec<u8>, allowed: u64) -> std::io::Result<Vec<u8>> {
+    if allowed < MAX_FILE_BYTES && bytes.len() as u64 > allowed {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
+    Ok(bytes)
 }
 
 /// Scale a sound icon's PCM by the same factor eSpeak NG's `PlayWave` applies to
@@ -515,6 +529,11 @@ impl IconBudget {
         self.remaining().bytes > 0
     }
 
+    /// The longest file the next read may accept.
+    fn read_allowance(&self) -> u64 {
+        self.remaining().bytes.min(MAX_FILE_BYTES)
+    }
+
     fn charge_read(&self, bytes: usize) {
         let mut left = self.remaining();
         left.bytes = left.bytes.saturating_sub(bytes as u64);
@@ -705,6 +724,37 @@ mod tests {
         }
 
         assert!(!budget.can_read());
+    }
+
+    #[test]
+    fn a_partly_spent_budget_caps_the_next_read() {
+        let budget = IconBudget::default();
+        budget.charge_read((256 << 20) - 1000);
+
+        let mut source = std::io::Cursor::new(vec![0u8; 5000]);
+        let read = read_charged(&mut source, &budget);
+
+        assert!(read.is_err());
+        assert_eq!(source.position(), 1001);
+        assert!(!budget.can_read());
+    }
+
+    #[test]
+    fn a_file_must_fit_what_is_left_of_the_read_budget() {
+        let dir = scratch_dir("allowance");
+        let (fits, over) = (dir.join("fits.wav"), dir.join("over.wav"));
+        std::fs::write(&fits, [0u8; 1000]).unwrap();
+        std::fs::write(&over, [0u8; 1001]).unwrap();
+        let nearly_spent = || {
+            let budget = IconBudget::default();
+            budget.charge_read((256 << 20) - 1000);
+            budget
+        };
+
+        assert_eq!(read_bounded(&fits, &nearly_spent()).unwrap().len(), 1000);
+        let error = read_bounded(&over, &nearly_spent()).unwrap_err();
+        assert!(error.to_string().contains("read limit"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
