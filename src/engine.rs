@@ -38,6 +38,7 @@
 
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::synthesize::cgen::SynthGlobals;
 
@@ -431,6 +432,10 @@ pub struct EspeakNg {
     /// data directory (`--load`).  `None` = look the language's up as usual.
     voice_pitch: Option<(i32, i32)>,
     voice_file: Option<crate::voices::VoiceEntry>,
+    /// The installed voice list, parsed at most once per engine. `voice_tone_flags` needs the
+    /// entry the selected language names; caching it keeps that fallback off the path that runs
+    /// on every voice selection.
+    installed_voices_cache: OnceLock<Vec<VoiceEntry>>,
     /// Post-synthesis tempo scale (libsonic, `1.0` = off): `>1` faster/shorter,
     /// pitch preserved.  Applied to the final PCM in [`synth`](Self::synth).
     post_tempo: f64,
@@ -517,6 +522,7 @@ impl EspeakNg {
             intonation_value: 0,
             voice_pitch: None,
             voice_file: None,
+            installed_voices_cache: OnceLock::new(),
             post_tempo: 1.0,
             post_pitch: 1.0,
             uri_callback: None,
@@ -625,10 +631,13 @@ impl EspeakNg {
     /// The `intonation` keyword of the selected voice's files, which loading the voice writes to
     /// C's `option_tone_flags`; `None` when they have none.
     pub fn voice_tone_flags(&self) -> Option<i32> {
-        // `voice_file` names the selected voice's file; without one only the `+variant` file the
-        // spec names is read. Listing every installed voice here would parse the whole data
-        // directory on each engine build and voice selection.
-        let files = self.voice_file_texts(&self.voice_spec, self.voice_file.as_ref());
+        // `voice_file` names a file selected explicitly; without one the installed voice the
+        // language selects supplies it, as C's `LoadVoice` reads `<data>/lang/…`. The installed
+        // list is cached per engine, so this fallback does not parse the data directory again
+        // on every voice selection.
+        let installed = self.installed_voices();
+        let entry = self.base_voice_entry(&installed);
+        let files = self.voice_file_texts(&self.voice_spec, entry.as_ref());
         crate::synthesize::cgen::voicefile::tone_flags(&files)
     }
 
@@ -1853,7 +1862,9 @@ impl EspeakNg {
     // ── Helpers ──────────────────────────────────────────────────────────
 
     fn installed_voices(&self) -> Vec<VoiceEntry> {
-        crate::voices::list_voices(&self.data_dir)
+        self.installed_voices_cache
+            .get_or_init(|| crate::voices::list_voices(&self.data_dir))
+            .clone()
     }
 
     fn phoneme_translator(&self) -> Result<Translator> {
