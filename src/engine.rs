@@ -1112,8 +1112,17 @@ impl EspeakNg {
                 uri_hook,
             )?;
             flags = doc.tone_flags.or(flags);
-            clause_switched.extend((0..doc.clauses.len()).map(|k| doc.voice_switched_through(k)));
-            clause_tone_flags.extend((0..doc.clauses.len()).map(|k| doc.tone_flags_through(k)));
+            // The inputs run as one stream: C's `option_tone_flags` and the translator a `<voice>`
+            // replaced carry from one input into the next, so a later input that sets neither
+            // keeps what the earlier ones left.
+            let mut carried_flags = clause_tone_flags.last().copied().flatten();
+            let mut carried_switch = clause_switched.last().copied().unwrap_or(false);
+            for k in 0..doc.clauses.len() {
+                carried_flags = doc.tone_flags_through(k).or(carried_flags);
+                clause_tone_flags.push(carried_flags);
+                carried_switch = carried_switch || doc.voice_switched_through(k);
+                clause_switched.push(carried_switch);
+            }
             voices.extend(
                 doc.clauses
                     .iter()
