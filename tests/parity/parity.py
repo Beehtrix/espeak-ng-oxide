@@ -39,6 +39,7 @@ GATES = (
     ("ratchet-selftest", [sys.executable, "-I", "tests/golden/test_ratchet.py"]),
     ("wav-events-selftest", [sys.executable, "-I", "tests/golden/test_wav_events.py"]),
     ("tools-selftest", [sys.executable, "-I", "tests/golden/test_tools.py"]),
+    ("parity-selftest", [sys.executable, "-I", "tests/parity/test_parity.py"]),
     ("wav-events", [sys.executable, "-I", "tests/golden/wav_events.py"]),
 )
 
@@ -113,7 +114,10 @@ def build_c(repo, home):
 
 
 def compile_probe(include, output, libraries):
-    sh(["gcc", "-O1", "-I", include, "-o", output, HERE / "probe.c", *libraries])
+    with tempfile.TemporaryDirectory(dir=output.parent) as staging:
+        built = Path(staging) / output.name
+        sh(["gcc", "-O1", "-I", include, "-o", built, HERE / "probe.c", *libraries])
+        built.replace(output)
 
 
 def c_engine(options):
@@ -161,6 +165,13 @@ def package_args(source):
     return ["-p", prefix, "-p", f"{prefix}-capi"]
 
 
+def link_library(shared, library):
+    with tempfile.TemporaryDirectory(dir=shared.parent) as staging:
+        link = Path(staging) / shared.name
+        link.symlink_to(library)
+        link.replace(shared)
+
+
 def rust_engine(spec, c_home, options):
     source = rust_source(spec, options)
     target = source / "target"
@@ -170,8 +181,7 @@ def rust_engine(spec, c_home, options):
     libraries = target / "parity-lib"
     libraries.mkdir(exist_ok=True)
     shared = libraries / "libespeak-ng.so.1"
-    shared.unlink(missing_ok=True)
-    shared.symlink_to(target / "release/libespeak_ng_capi.so")
+    link_library(shared, target / "release/libespeak_ng_capi.so")
     probe = libraries / "probe"
     compile_probe(c_home / "include", probe, [shared])
     return Engine(target / "release/espeak-ng-rs", probe, source, {"LD_LIBRARY_PATH": str(libraries)}, source)
@@ -764,7 +774,7 @@ def command_runs(options):
 
 
 def verdict_note(options):
-    ceilings = " (ceilings only: tests, clippy and golden checks not run)" if options.gates == "ceilings" else ""
+    ceilings = " (ceilings only: tests, clippy, golden checks and self-tests not run)" if options.gates == "ceilings" else ""
     forced = " (forced resume, not guaranteed)" if getattr(options, "forced", False) else ""
     return ceilings + forced
 
@@ -838,7 +848,7 @@ def add_run_arguments(run):
     run.add_argument("--fresh", action="store_true", help="discard the saved C and base outputs first")
     run.add_argument("--perf", action="store_true", help="time the repetition shapes")
     gating = run.add_mutually_exclusive_group()
-    gating.add_argument("--gates", action="store_true", help="run tests, clippy and golden checks on --new")
+    gating.add_argument("--gates", action="store_true", help="run tests, clippy, golden checks and self-tests on --new")
     gating.add_argument("--ceilings", dest="gates", action="store_const", const="ceilings",
                         help="of the gates, only check that no ceiling rose above --base")
     run.set_defaults(handler=command_run)

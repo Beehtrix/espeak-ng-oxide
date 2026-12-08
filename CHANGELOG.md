@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Concurrent `tests/parity/parity.py` runs no longer execute a probe or load a Rust library link another run is rebuilding.
 - `espeak-ng-rs --compile` reads the rule sources from the current directory, as C does, instead of the data directory (#97).
 - `espeak-ng-rs --help` no longer claims that `--compile-debug` adds line numbers (#168).
 - `espeak-ng-rs --load -v <path>` loads a path longer than 39 characters; C cuts it there (#47).
