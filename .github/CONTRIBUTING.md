@@ -39,6 +39,9 @@ To see what a change breaks against its base and C, run the parity recheck
 
     python3 -I tests/parity/parity.py run --base origin/main --new HEAD --gates
 
+Once CI has passed on the commit, `--ceilings` can replace `--gates`; [`AGENTS.md`](../AGENTS.md) lists
+the conditions.
+
 ## Ratchets only go down
 
 The panic-lint ceilings (`tests/lint/ceilings.json`) and the golden ceilings

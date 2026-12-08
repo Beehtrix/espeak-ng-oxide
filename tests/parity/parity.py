@@ -31,8 +31,9 @@ C_FLAGS = ("-DCMAKE_BUILD_TYPE=Release", "-DUSE_MBROLA=OFF", "-DUSE_LIBSONIC=OFF
 CLI_MODES = ("x", "ipa", "w")
 ENGINES = ("C", "base", "new")
 SIZES = (40_000, 160_000)
+TEST_OPTIONS = ["--release", "--locked", "--no-fail-fast"]
+CAPI = "espeak-ng-oxide-capi"
 GATES = (
-    ("tests", ["cargo", "test", "--release", "--locked", "--no-fail-fast", "--workspace"]),
     ("clippy", ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]),
     ("golden", [sys.executable, "-I", "tests/golden/check.py"]),
     ("ratchet-selftest", [sys.executable, "-I", "tests/golden/test_ratchet.py"]),
@@ -566,11 +567,26 @@ def run_gate(source, name, command, report):
     return {"gate": name, "exit": done.returncode, "log": str(log)}
 
 
-def gates(engines, report):
-    results = [run_gate(engines["new"].source, name, command, report) for name, command in GATES]
+def test_gates():
+    workspace = ["cargo", "test", *TEST_OPTIONS, "--workspace"]
+    if not shutil.which("cargo-nextest"):
+        return [("tests", workspace)]
+    # Each capi test process rebuilds one shared probe path, so nextest's process per test races on it.
+    return [("tests", ["cargo", "nextest", "run", *TEST_OPTIONS, "--workspace", "--exclude", CAPI]),
+            ("capi-tests", ["cargo", "test", *TEST_OPTIONS, "-p", CAPI]),
+            ("doctests", [*workspace, "--doc"])]
+
+
+def ceilings_gate(engines):
     higher = raised_ceilings(engines)
     print(f"gate ceilings: {higher or 'none raised'}", flush=True)
-    return results + [{"gate": "ceilings", "exit": int(bool(higher)), "raised": higher}]
+    return {"gate": "ceilings", "exit": int(bool(higher)), "raised": higher}
+
+
+def gate_results(engines, report, which):
+    commands = [] if which == "ceilings" else [*test_gates(), *GATES]
+    results = [run_gate(engines["new"].source, name, command, report) for name, command in commands]
+    return results + [ceilings_gate(engines)]
 
 
 # --- Commands -------------------------------------------------------------
@@ -671,6 +687,10 @@ def find_report(options):
     raise SetupError(f"no run '{options.resume}' under {options.cache / 'reports'}; list them with: parity.py runs")
 
 
+def given_flag(key, given):
+    return "--ceilings" if given == "ceilings" else f"--{key.replace('_', '-')}"
+
+
 def restore(options):
     report = find_report(options)
     path = report / "run.json"
@@ -683,7 +703,7 @@ def restore(options):
         value = Path(recorded) if key in PATHS and recorded else recorded
         given = getattr(options, key)
         if given != options.defaults[key] and given != value:
-            raise SetupError(f"--{key.replace('_', '-')} conflicts with run {report.name}; "
+            raise SetupError(f"{given_flag(key, given)} conflicts with run {report.name}; "
                              "drop it or start a new run")
         setattr(options, key, value)
     if saved.get("discarded"):
@@ -722,6 +742,12 @@ def command_runs(options):
     return 0
 
 
+def verdict_note(options):
+    ceilings = " (ceilings only: tests, clippy and golden checks not run)" if options.gates == "ceilings" else ""
+    forced = " (forced resume, not guaranteed)" if getattr(options, "forced", False) else ""
+    return ceilings + forced
+
+
 def command_run(options):
     report = start(options)
     print(f"run {report.name}; to continue it: parity.py run --resume {report.name}", flush=True)
@@ -731,11 +757,11 @@ def command_run(options):
     if options.perf:
         summary["timings"] = checkpoint(report, "timings", lambda: timings(engines))
     if options.gates:
-        summary["gates"] = checkpoint(report, "gates", lambda: gates(engines, report))
+        summary["gates"] = checkpoint(report, "gates", lambda: gate_results(engines, report, options.gates))
     replace_text(report / "report.json", json.dumps(summary, ensure_ascii=False, indent=1))
     print_findings(summary)
-    note = " (forced resume, not guaranteed)" if getattr(options, "forced", False) else ""
-    print(f"\nreport: {report / 'report.json'}\nverdict: {'FINDINGS' if failed(summary) else 'CLEAN'}{note}")
+    result = "FINDINGS" if failed(summary) else "CLEAN"
+    print(f"\nreport: {report / 'report.json'}\nverdict: {result}{verdict_note(options)}")
     return int(failed(summary))
 
 
@@ -789,7 +815,10 @@ def add_run_arguments(run):
                      help="with --resume, continue although a source directory changed (result not guaranteed)")
     run.add_argument("--fresh", action="store_true", help="discard the saved C and base outputs first")
     run.add_argument("--perf", action="store_true", help="time the repetition shapes")
-    run.add_argument("--gates", action="store_true", help="run tests, clippy and golden checks on --new")
+    gating = run.add_mutually_exclusive_group()
+    gating.add_argument("--gates", action="store_true", help="run tests, clippy and golden checks on --new")
+    gating.add_argument("--ceilings", dest="gates", action="store_const", const="ceilings",
+                        help="of the gates, only check that no ceiling rose above --base")
     run.set_defaults(handler=command_run)
 
 

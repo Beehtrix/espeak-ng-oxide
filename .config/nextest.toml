@@ -1,0 +1,4 @@
+[[profile.default.overrides]]
+# Wall-clock bounds: nothing else may run beside these tests.
+filter = "binary(robustness_linear_time) | binary(robustness_switch_tables) | binary(async_cancel)"
+threads-required = "num-test-threads"

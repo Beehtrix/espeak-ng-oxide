@@ -52,7 +52,7 @@ def capture(lang):
     path = os.path.join(HERE, "corpus", lang + ".txt")
     with open(path, encoding="utf-8") as f:
         lines = f.read().splitlines()
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(max(8, os.cpu_count() or 1)) as ex:
         return list(ex.map(one, [(lang, line) for line in lines]))
 
 

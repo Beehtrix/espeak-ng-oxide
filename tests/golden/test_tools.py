@@ -82,6 +82,76 @@ class FailedEngine(unittest.TestCase):
             gaps.diff_rows([["a", "ipa", "x"]], [["b", "ipa", "x"]])
 
 
+class ParityGates(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.dir = Path(self.temporary.name)
+        self.parity = load("tests", "parity", "parity.py")
+
+    def engines(self, base, new):
+        builds = {}
+        for name, ceiling in (("base", base), ("new", new)):
+            write(str(self.dir / name / "tests" / "lint" / "ceilings.json"), json.dumps({"unwrap": ceiling}))
+            builds[name] = self.parity.Engine(None, None, None, {}, self.dir / name)
+        return builds
+
+    def gate_results(self, which, new=1):
+        ran = []
+        self.parity.run_gate = lambda source, name, *given: ran.append(name) or {"gate": name, "exit": 0}
+        with contextlib.redirect_stdout(io.StringIO()):
+            results = self.parity.gate_results(self.engines(1, new), self.dir, which)
+        return ran, results
+
+    def parse(self, *flags):
+        with mock.patch.object(sys, "argv", ["parity.py", "run", *flags]):
+            return self.parity.parse_arguments().gates
+
+    def test_ceilings_only_runs_no_command_and_reports_a_raised_ceiling(self):
+        ran, results = self.gate_results("ceilings", new=2)
+        self.assertEqual(ran, [])
+        self.assertEqual([(result["gate"], result["exit"]) for result in results], [("ceilings", 1)])
+
+    def test_all_gates_still_include_the_ceilings(self):
+        ran, results = self.gate_results(True)
+        self.assertIn("tests", ran)
+        self.assertIn("clippy", ran)
+        self.assertEqual(results[-1]["gate"], "ceilings")
+
+    def test_the_verdict_says_when_only_the_ceilings_ran(self):
+        notes = [self.parity.verdict_note(argparse.Namespace(gates=which)) for which in (False, True, "ceilings")]
+        self.assertEqual(notes[:2], ["", ""])
+        self.assertIn("ceilings only", notes[2])
+
+    def test_a_resume_conflict_names_the_flag_that_was_given(self):
+        self.assertEqual(self.parity.given_flag("gates", "ceilings"), "--ceilings")
+        self.assertEqual(self.parity.given_flag("gates", True), "--gates")
+        self.assertEqual(self.parity.given_flag("c_build", Path("x")), "--c-build")
+
+    def test_the_flags_choose_the_gates(self):
+        self.assertEqual((self.parse(), self.parse("--gates"), self.parse("--ceilings")), (False, True, "ceilings"))
+
+    def test_gates_and_ceilings_exclude_each_other(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.parse("--gates", "--ceilings")
+
+    def test_nextest_runs_the_tests_and_cargo_keeps_the_doctests(self):
+        with mock.patch.object(self.parity.shutil, "which", return_value="/bin/cargo-nextest"):
+            commands = dict(self.parity.test_gates())
+        self.assertEqual(commands["tests"][:3], ["cargo", "nextest", "run"])
+        self.assertIn("--doc", commands["doctests"])
+        self.assertEqual(commands["tests"][-2:], ["--exclude", "espeak-ng-oxide-capi"])
+        self.assertEqual(commands["capi-tests"][:2], ["cargo", "test"])
+        self.assertEqual(commands["capi-tests"][-2:], ["-p", "espeak-ng-oxide-capi"])
+
+    def test_without_nextest_cargo_runs_every_test(self):
+        with mock.patch.object(self.parity.shutil, "which", return_value=None):
+            commands = dict(self.parity.test_gates())
+        self.assertEqual(list(commands), ["tests"])
+        self.assertEqual(commands["tests"][:2], ["cargo", "test"])
+        self.assertNotIn("--doc", commands["tests"])
+
+
 class ParityReferenceOutputs(unittest.TestCase):
     ROW = {"lang": "en", "args": [], "text": "a"}
 
