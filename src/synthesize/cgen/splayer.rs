@@ -125,7 +125,9 @@ struct Voice {
 impl Voice {
     fn next(&mut self, f: &Frame, rand: &mut LibcRand) -> f64 {
         let p = &f.0;
-        let vibrato = (self.vibrato.next(p[VIBRATO_SPEED]) * PITWO).sin() * 0.06 * p[VIBRATO_PITCH_OFFSET] + 1.0;
+        let vibrato =
+            (self.vibrato.next(p[VIBRATO_SPEED]) * PITWO).sin() * 0.06 * p[VIBRATO_PITCH_OFFSET]
+                + 1.0;
         let voice = self.pitch.next(p[VOICE_PITCH] * vibrato);
         let aspiration = self.aspiration.next(rand) * 0.2;
         let mut turbulence = aspiration * p[VOICE_TURBULENCE];
@@ -152,7 +154,10 @@ struct Resonator {
 
 impl Resonator {
     fn new(anti: bool) -> Self {
-        Resonator { anti, ..Default::default() }
+        Resonator {
+            anti,
+            ..Default::default()
+        }
     }
 
     fn set_params(&mut self, frequency: f64, bandwidth: f64) {
@@ -216,7 +221,9 @@ struct Parallel {
 
 impl Parallel {
     fn new() -> Self {
-        Parallel { r: std::array::from_fn(|_| Resonator::new(false)) }
+        Parallel {
+            r: std::array::from_fn(|_| Resonator::new(false)),
+        }
     }
 
     fn next(&mut self, f: &Frame, input: f64) -> f64 {
@@ -252,13 +259,31 @@ struct Frames {
 
 impl Frames {
     fn new() -> Self {
-        let old = Request { min_samples: 0, fade_samples: 0, frame: Frame::default(), pitch_inc: 0.0 };
-        Frames { queue: VecDeque::new(), old, new: None, cur: Frame::default(), cur_null: true, counter: 0, old_is_null: true }
+        let old = Request {
+            min_samples: 0,
+            fade_samples: 0,
+            frame: Frame::default(),
+            pitch_inc: 0.0,
+        };
+        Frames {
+            queue: VecDeque::new(),
+            old,
+            new: None,
+            cur: Frame::default(),
+            cur_null: true,
+            counter: 0,
+            old_is_null: true,
+        }
     }
 
     fn queue_frame(&mut self, frame: &Frame, min_samples: u32, fade_samples: u32) {
         let pitch_inc = (frame.0[END_VOICE_PITCH] - frame.0[VOICE_PITCH]) / f64::from(min_samples);
-        self.queue.push_back(Request { min_samples, fade_samples: fade_samples.max(1), frame: *frame, pitch_inc });
+        self.queue.push_back(Request {
+            min_samples,
+            fade_samples: fade_samples.max(1),
+            frame: *frame,
+            pitch_inc,
+        });
     }
 
     fn current(&mut self) -> Option<Frame> {
@@ -337,7 +362,9 @@ impl SpeechPlayer {
     pub fn synthesize(&mut self, count: usize, rand: &mut LibcRand) -> Vec<i16> {
         let mut out = Vec::with_capacity(count);
         for _ in 0..count {
-            let Some(f) = self.frames.current() else { break };
+            let Some(f) = self.frames.current() else {
+                break;
+            };
             let gain = f.0[PRE_FORMANT_GAIN];
             let voice = self.voice.next(&f, rand);
             let cascade = self.cascade.next(&f, voice * gain);
@@ -364,6 +391,9 @@ mod tests {
     fn libc_rand_matches_glibc_seed_one() {
         let mut r = LibcRand::new();
         let first: Vec<i32> = (0..4).map(|_| r.draw()).collect();
-        assert_eq!(first, [1_804_289_383, 846_930_886, 1_681_692_777, 1_714_636_915]);
+        assert_eq!(
+            first,
+            [1_804_289_383, 846_930_886, 1_681_692_777, 1_714_636_915]
+        );
     }
 }

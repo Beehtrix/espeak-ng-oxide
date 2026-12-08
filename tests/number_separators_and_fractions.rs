@@ -3,11 +3,13 @@
 // the pieces of a decimal fraction run together without a word break.
 // Expected strings are espeak-ng master (f0fb11a8) output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    let t = Translator::new_default(lang).ok()?;
-    t.text_to_ipa(text).ok()
+    let t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
+    Some(t.text_to_ipa(text).unwrap())
 }
 
 fn check(cases: &[(&str, &str, &str)]) {
@@ -34,7 +36,11 @@ fn comma_groups_thousands_unless_the_language_decimal_is_a_comma() {
 #[test]
 fn typed_four_digit_group_is_two_words() {
     check(&[
-        ("ar", "1,234", "ʔˈalf wˌamiʔatˈaːnwa ʔˈarbaʕʕˌawaθˌalaːθˈuːn"),
+        (
+            "ar",
+            "1,234",
+            "ʔˈalf wˌamiʔatˈaːnwa ʔˈarbaʕʕˌawaθˌalaːθˈuːn",
+        ),
         ("en", "1,234", "wˈɒn θˈaʊzənd tˈuːhˈʌndɹɪdən θˈɜːti fˈɔː"),
     ]);
 }

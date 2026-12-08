@@ -87,7 +87,9 @@ impl Scan {
     }
 
     pub fn remove_char(&mut self, index: usize) {
-        let Some(c) = self.buf[index.min(self.buf.len())..].chars().next() else { return };
+        let Some(c) = self.buf[index.min(self.buf.len())..].chars().next() else {
+            return;
+        };
         let n = c.len_utf8();
         self.buf.replace_range(index..index + n, &" ".repeat(n));
     }
@@ -165,7 +167,10 @@ impl<T: TagProcessor> ClauseReader<T> {
 
     /// The lookahead to [`resume`](Self::resume) from.
     pub fn carry(&self) -> ReaderCarry {
-        ReaderCarry { ungot_char: self.ungot_char, ungot_char2: self.ungot_char2 }
+        ReaderCarry {
+            ungot_char: self.ungot_char,
+            ungot_char2: self.ungot_char2,
+        }
     }
 
     /// `skipping_text`: the clause just read comes before the start position.
@@ -332,7 +337,9 @@ impl<T: TagProcessor> ClauseReader<T> {
         let lt = '<' as u32;
         if c1 == '&' as u32 && (c2 == '#' as u32 || ('a' as u32..='z' as u32).contains(&c2)) {
             self.entity_step(s);
-        } else if c1 == lt && (c2 == '/' as u32 || ct::alpha(c2) || c2 == '!' as u32 || c2 == '?' as u32) {
+        } else if c1 == lt
+            && (c2 == '/' as u32 || ct::alpha(c2) || c2 == '!' as u32 || c2 == '?' as u32)
+        {
             return self.tag_step(s);
         }
         Step::Go
@@ -346,9 +353,18 @@ impl<T: TagProcessor> ClauseReader<T> {
             s.c1 = self.getc();
         }
         s.c2 = if self.eof() { 0 } else { self.getc() };
-        let raw: Vec<u32> = name.iter().copied().chain([s.c1, s.c2]).take_while(|&c| c != 0).collect();
+        let raw: Vec<u32> = name
+            .iter()
+            .copied()
+            .chain([s.c1, s.c2])
+            .take_while(|&c| c != 0)
+            .collect();
         self.ungot_string = raw;
-        let parsed = if s.c1 == ';' as u32 { parse_reference(&name, s.c2) } else { None };
+        let parsed = if s.c1 == ';' as u32 {
+            parse_reference(&name, s.c2)
+        } else {
+            None
+        };
         match parsed {
             Some((c1, c2)) => (s.c1, s.c2) = (c1, c2),
             None => {
@@ -455,7 +471,11 @@ impl<T: TagProcessor> ClauseReader<T> {
 
     fn read_punctlist(&mut self, s: &mut Scan) {
         let limit = self.opts.n_buf.saturating_sub(1);
-        while !self.eof() && !ct::space(s.c2) && self.flags.punctlist.len() < N_PUNCTLIST - 1 && s.buf.len() < limit {
+        while !self.eof()
+            && !ct::space(s.c2)
+            && self.flags.punctlist.len() < N_PUNCTLIST - 1
+            && s.buf.len() < limit
+        {
             self.flags.punctlist.push(ch(s.c2));
             s.c2 = self.getc();
             s.buf.push(' ');
@@ -538,7 +558,9 @@ impl<T: TagProcessor> ClauseReader<T> {
             s.terminate(s.buf.len());
             self.unget(s.c2);
             let parag = if self.opts.ssml { 1 } else { parag.min(3) };
-            return Step::End(Terminator::from_bits(Terminator::PARAGRAPH.bits() - 30 + 30 * parag));
+            return Step::End(Terminator::from_bits(
+                Terminator::PARAGRAPH.bits() - 30 + 30 * parag,
+            ));
         }
         if s.linelength <= self.opts.linelength {
             s.terminate(s.buf.len());
@@ -563,7 +585,9 @@ impl<T: TagProcessor> ClauseReader<T> {
         s.put(s.c1, self.count_characters);
         let n_buf = self.opts.n_buf;
         let ix = s.buf.len();
-        if (ix > n_buf.saturating_sub(75) && !ct::is_alpha(s.c1) && !ct::digit(s.c1)) || ix >= n_buf.saturating_sub(4) {
+        if (ix > n_buf.saturating_sub(75) && !ct::is_alpha(s.c1) && !ct::digit(s.c1))
+            || ix >= n_buf.saturating_sub(4)
+        {
             s.terminate(ix);
             self.unget(s.c2);
             return Step::End(Terminator::NONE);

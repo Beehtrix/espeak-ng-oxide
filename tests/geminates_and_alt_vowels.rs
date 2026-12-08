@@ -14,20 +14,19 @@
 // Expectations are byte-identical to a locally built upstream `espeak-ng`
 // (`ba90c8e`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 macro_rules! skip_unless {
     ($lang:expr) => {
         match tr($lang) {
             Some(t) => t,
-            None => {
-                eprintln!("[SKIP] no {} data", $lang);
-                return;
-            }
+            None => return,
         }
     };
 }
@@ -38,7 +37,7 @@ fn italian_geminates_are_doubled() {
     assert_eq!(it.text_to_ipa("mamma").unwrap(), "mˈamma");
     assert_eq!(it.text_to_ipa("bello").unwrap(), "bˈɛllo"); // liquid
     assert_eq!(it.text_to_ipa("rosso").unwrap(), "rˈosso"); // fricative
-    // A phoneme that is *itself* long keeps its own mnemonic.
+                                                            // A phoneme that is *itself* long keeps its own mnemonic.
     assert_eq!(it.text_to_ipa("faccina").unwrap(), "fatʃːˈina");
 }
 

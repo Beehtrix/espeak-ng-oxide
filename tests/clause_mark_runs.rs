@@ -6,6 +6,8 @@
 // <text>`, `-w out.wav` (PCM sample bytes and FNV-1a 64 hash) and the C library's word and end
 // events (`probe.c evflat`, flags 0x1000).
 
+mod repo_data;
+
 #[path = "common/reading_cases.rs"]
 mod reading_cases;
 
@@ -68,29 +70,77 @@ const WAV_CASES: &[WavCase] = &[
 ];
 
 const EVENT_CASES: &[EventCase] = &[
-    ("en", "! ! ! ! !", "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 1:8:1:num=4 1:9:1:num=5 5:9:0:num=1 samples=103042"),
-    ("en", "! ! !", "1:2:1:num=1 1:4:1:num=2 1:5:1:num=3 5:5:0:num=1 samples=64872"),
-    ("cs", "! !! ! ! !", "1:2:1:num=1 1:5:1:num=2 1:7:1:num=3 5:10:0:num=1 samples=56202"),
-    ("uk", ",,,,, ,", "1:6:1:num=1 1:7:1:num=2 5:7:0:num=1 samples=27639"),
-    ("cs", "! ! !   ", "1:2:1:num=1 1:4:1:num=2 1:8:1:num=3 5:8:0:num=1 samples=56202"),
-    ("hi", "। ।।। । ।", "1:2:1:num=1 1:6:1:num=2 1:8:1:num=3 5:9:0:num=1 samples=47322"),
+    (
+        "en",
+        "! ! ! ! !",
+        "1:2:1:num=1 1:4:1:num=2 1:6:1:num=3 1:8:1:num=4 1:9:1:num=5 5:9:0:num=1 samples=103042",
+    ),
+    (
+        "en",
+        "! ! !",
+        "1:2:1:num=1 1:4:1:num=2 1:5:1:num=3 5:5:0:num=1 samples=64872",
+    ),
+    (
+        "cs",
+        "! !! ! ! !",
+        "1:2:1:num=1 1:5:1:num=2 1:7:1:num=3 5:10:0:num=1 samples=56202",
+    ),
+    (
+        "uk",
+        ",,,,, ,",
+        "1:6:1:num=1 1:7:1:num=2 5:7:0:num=1 samples=27639",
+    ),
+    (
+        "cs",
+        "! ! !   ",
+        "1:2:1:num=1 1:4:1:num=2 1:8:1:num=3 5:8:0:num=1 samples=56202",
+    ),
+    (
+        "hi",
+        "। ।।। । ।",
+        "1:2:1:num=1 1:6:1:num=2 1:8:1:num=3 5:9:0:num=1 samples=47322",
+    ),
     ("fr", "¬¬¬¬", "1:1:4:num=1 5:4:0:num=1 samples=69684"),
-    ("fr", "a ¬¬¬¬ b", "1:1:1:num=1 1:3:4:num=2 1:8:1:num=3 5:8:0:num=1 samples=74028"),
-    ("fr", "¬¬ ¬¬¬", "1:1:2:num=1 1:4:3:num=2 5:6:0:num=1 samples=110591"),
+    (
+        "fr",
+        "a ¬¬¬¬ b",
+        "1:1:1:num=1 1:3:4:num=2 1:8:1:num=3 5:8:0:num=1 samples=74028",
+    ),
+    (
+        "fr",
+        "¬¬ ¬¬¬",
+        "1:1:2:num=1 1:4:3:num=2 5:6:0:num=1 samples=110591",
+    ),
     ("ru", "_ _ _ _", "5:7:0:num=1 samples=154"),
-    ("ru", "я _ _ _ б", "1:1:1:num=1 1:3:1:num=2 5:9:0:num=1 samples=14740"),
+    (
+        "ru",
+        "я _ _ _ б",
+        "1:1:1:num=1 1:3:1:num=2 5:9:0:num=1 samples=14740",
+    ),
     ("ru", "_ a", "1:1:1:num=1 5:3:0:num=1 samples=12135"),
     ("ru", "_", "5:1:0:num=1 samples=154"),
     ("mn", "_ _", "5:3:0:num=1 samples=198"),
     ("ky", "_ _ _ _ _", "5:9:0:num=1 samples=154"),
-    ("ky", "я _ б", "1:1:1:num=1 1:3:1:num=2 5:5:0:num=1 samples=14522"),
+    (
+        "ky",
+        "я _ б",
+        "1:1:1:num=1 1:3:1:num=2 5:5:0:num=1 samples=14522",
+    ),
     ("en", "_ _ _ _", "5:7:0:num=1 samples=154"),
     ("sk", "_ _", "5:3:0:num=1 samples=154"),
     ("it", "un:_.", "1:1:2:num=1 5:5:0:num=1 samples=12780"),
     ("it", "un:_…", "1:1:2:num=1 5:5:0:num=1 samples=11126"),
     ("fr", "un:_…", "1:1:2:num=1 5:5:0:num=1 samples=8624"),
-    ("fr", "un:_…his", "1:1:2:num=1 5:5:0:num=1 1:6:3:num=3 5:8:0:num=1 samples=22229"),
-    ("it", "un:_ b", "1:1:2:num=1 1:4:1:num=2 5:6:0:num=1 samples=15382"),
+    (
+        "fr",
+        "un:_…his",
+        "1:1:2:num=1 5:5:0:num=1 1:6:3:num=3 5:8:0:num=1 samples=22229",
+    ),
+    (
+        "it",
+        "un:_ b",
+        "1:1:2:num=1 1:4:1:num=2 5:6:0:num=1 samples=15382",
+    ),
     ("it", "un_…", "1:1:2:num=1 5:4:0:num=1 samples=11625"),
     ("ky", "×÷", "1:1:2:num=1 5:2:0:num=1 samples=21533"),
 ];
@@ -98,9 +148,20 @@ const EVENT_CASES: &[EventCase] = &[
 /// C announces `_` through `--punct` before `TranslateClause` turns it into a blank.
 #[test]
 fn announced_underscore_matches_c() {
-    let run = |voice: &str, punct: &str, input: &str| c_text::text(&["-v", voice, "-q", "-x", punct], input);
+    let run = |voice: &str, punct: &str, input: &str| {
+        c_text::text(&["-v", voice, "-q", "-x", punct], input)
+    };
     assert_eq!(run("en", "--punct=_", "a _ b"), "a# 'Vnd3sk,o@ b'i:");
-    assert_eq!(run("ru", "--punct", "я _ _ б"), "'ja pV#ttS;'8rk;ivV#n;ijI pV#ttS;'8rk;ivV#n;ijI b'E");
+    assert_eq!(
+        run("ru", "--punct", "я _ _ б"),
+        "'ja pV#ttS;'8rk;ivV#n;ijI pV#ttS;'8rk;ivV#n;ijI b'E"
+    );
+}
+
+#[test]
+#[should_panic(expected = "espeak_cli failed")]
+fn a_failing_cli_run_fails_the_comparison() {
+    c_text::text(&["--phonout=/nonexistent-dir/out"], "a");
 }
 
 #[test]

@@ -8,13 +8,12 @@
 // an en/em dash (5–10), or a word-joining hyphen (well-known) is untouched.
 // Values were confirmed against the espeak-ng 1.52.0 C binary.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    match Translator::new_default(lang) {
-        Ok(t) => Some(t),
-        Err(_) => { eprintln!("[SKIP] no {lang} dict"); None }
-    }
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]
@@ -40,11 +39,27 @@ fn only_digit_both_sides_and_only_ascii_hyphen() {
     let Some(t) = tr("en") else { return };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     // A letter on either side → no "dash".
-    assert!(!ipa("x-5").contains("dˈaʃ"), "x-5 has no dash: {}", ipa("x-5"));
-    assert!(!ipa("5-x").contains("dˈaʃ"), "5-x has no dash: {}", ipa("5-x"));
+    assert!(
+        !ipa("x-5").contains("dˈaʃ"),
+        "x-5 has no dash: {}",
+        ipa("x-5")
+    );
+    assert!(
+        !ipa("5-x").contains("dˈaʃ"),
+        "5-x has no dash: {}",
+        ipa("5-x")
+    );
     // En dash / em dash are not the ASCII hyphen espeak reads as "dash".
-    assert!(!ipa("5–10").contains("dˈaʃ"), "en-dash is silent: {}", ipa("5–10"));
-    assert!(!ipa("5—10").contains("dˈaʃ"), "em-dash is silent: {}", ipa("5—10"));
+    assert!(
+        !ipa("5–10").contains("dˈaʃ"),
+        "en-dash is silent: {}",
+        ipa("5–10")
+    );
+    assert!(
+        !ipa("5—10").contains("dˈaʃ"),
+        "em-dash is silent: {}",
+        ipa("5—10")
+    );
 }
 
 #[test]

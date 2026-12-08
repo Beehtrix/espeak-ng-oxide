@@ -6,17 +6,23 @@ use std::sync::atomic::Ordering;
 
 use espeak_ng::dictionary::compile_files::{compile_for_voice, CompileError, CompileVoice};
 use espeak_ng::translate::start::StartAt;
-use espeak_ng::translate::{data_dir_from_path, default_data_dir, resolve_dict_stem, split_voice_variant};
+use espeak_ng::translate::{
+    data_dir_from_path, default_data_dir, resolve_dict_stem, split_voice_variant,
+};
+use espeak_ng::voices::select::{select_voice as select_voice_request, VoiceRequest};
 use espeak_ng::voices::{
     find_catalog_voice, list_catalog, listed_voices, load_variant, load_voice_file, resolve_voice,
     variant_file_name, voice_file_entry, VoiceEntry,
 };
 use espeak_ng::{EspeakNg, VoiceSpec};
 
-use crate::blocks::{build, buffer_samples, Block, Ev};
+use crate::blocks::{buffer_samples, build, Block, Ev};
+use crate::ptr::VoiceCriteria;
 use crate::settings::Settings;
 use crate::state::CANCEL;
-use crate::types::{UriCallback, ENDPAUSE, POS_CHARACTER_VALUE, POS_SENTENCE_VALUE, POS_WORD_VALUE, SSML};
+use crate::types::{
+    UriCallback, ENDPAUSE, PHONEMES, POS_CHARACTER_VALUE, POS_SENTENCE_VALUE, POS_WORD_VALUE, SSML,
+};
 
 pub const SAMPLE_RATE: i32 = 22050;
 pub const VERSION: &str = "1.53.0";
@@ -55,7 +61,13 @@ pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
     match resolve_voice(&spelled, &data) {
         Some(v) => {
             settings.voice = v;
-            settings.current = reported_voice(&data, entry.clone(), base, variant, settings.current.as_ref());
+            settings.current = reported_voice(
+                &data,
+                entry.clone(),
+                base,
+                variant,
+                settings.current.as_ref(),
+            );
             settings.voice_file = entry;
             settings.voice_changed()
         }
@@ -65,7 +77,13 @@ pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
 
 /// The voice file's entry, else the catalog's, or `None` without either; C appends the
 /// variant file to its identifier and takes the variant's gender.
-fn reported_voice(data: &Path, entry: Option<VoiceEntry>, base: &str, variant: Option<&str>, previous: Option<&VoiceEntry>) -> Option<VoiceEntry> {
+fn reported_voice(
+    data: &Path,
+    entry: Option<VoiceEntry>,
+    base: &str,
+    variant: Option<&str>,
+    previous: Option<&VoiceEntry>,
+) -> Option<VoiceEntry> {
     let mut voice = keep_gender(entry.or_else(|| find_catalog_voice(base, data))?, previous);
     if let Some((name, params)) = variant.and_then(|v| Some((v, load_variant(data, v)?))) {
         voice.file = format!("{}+{}", voice.file, variant_file_name(name));
@@ -89,7 +107,8 @@ fn keep_gender(mut voice: VoiceEntry, previous: Option<&VoiceEntry>) -> VoiceEnt
 
 /// `espeak_GetCurrentVoice`: the selected voice, or the default language's before any selection.
 pub fn current_voice(settings: &Settings) -> Option<VoiceEntry> {
-    let default = || find_catalog_voice(&settings.voice, &settings.data_dir).map(|v| keep_gender(v, None));
+    let default =
+        || find_catalog_voice(&settings.voice, &settings.data_dir).map(|v| keep_gender(v, None));
     settings.current.clone().or_else(default)
 }
 
@@ -99,7 +118,10 @@ pub fn select_voice_file(settings: &mut Settings, path: &str) -> bool {
     };
     let want = v.dictionary.clone().unwrap_or_else(|| v.language.clone());
     settings.voice = resolve_dict_stem(&settings.data_dir, &want).unwrap_or(want);
-    let selected = VoiceEntry { file: path.to_string(), ..v.clone() };
+    let selected = VoiceEntry {
+        file: path.to_string(),
+        ..v.clone()
+    };
     settings.current = Some(keep_gender(selected, settings.current.as_ref()));
     settings.voice_file = Some(v);
     settings.voice_changed()
@@ -111,19 +133,24 @@ pub fn list(settings: &Settings, language: Option<&str>) -> Vec<VoiceEntry> {
     listed_voices(data, list_catalog(data), language)
 }
 
-/// `espeak_SetVoiceByProperties` with a single language or name criterion.
-pub fn select_by_properties(
-    settings: &mut Settings,
-    name: Option<&str>,
-    language: Option<&str>,
-    variant: usize,
-) -> bool {
-    let picked = match (language.filter(|l| !l.is_empty()), name.filter(|n| !n.is_empty())) {
-        (Some(l), _) => list(settings, Some(l)).into_iter().nth(variant),
-        (None, Some(n)) => find_catalog_voice(n, &settings.data_dir),
-        (None, None) => list(settings, None).into_iter().next(),
+/// `espeak_SetVoiceByProperties`: C's `SelectVoice` ranking by name, language, gender, age and variant.
+pub fn select_by_properties(settings: &mut Settings, c: &VoiceCriteria) -> bool {
+    let request = VoiceRequest {
+        name: c.name.as_deref().filter(|n| !n.is_empty()),
+        identifier: c.identifier.as_deref().filter(|n| !n.is_empty()),
+        language: c.language.as_deref().filter(|l| !l.is_empty()),
+        age: i32::from(c.age),
+        gender: i32::from(c.gender),
+        variant: i32::from(c.variant),
     };
-    picked.is_some_and(|v| select_voice(settings, &v.name))
+    let catalog = list_catalog(&settings.data_dir);
+    select_catalog_voice(&catalog, &request).is_some_and(|id| select_voice(settings, &id))
+}
+
+fn select_catalog_voice(catalog: &[VoiceEntry], request: &VoiceRequest) -> Option<String> {
+    select_voice_request(catalog, request)
+        .filter(|s| s.found)
+        .map(|s| s.id)
 }
 
 pub struct Job {
@@ -212,7 +239,9 @@ type UriLog = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
 /// callback gave already), accepting any later one until the callback is asked in its turn.
 fn recording_hook(known: Vec<i32>, log: UriLog) -> espeak_ng::UriHook {
     Box::new(move |uri, base| {
-        let mut calls = log.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut calls = log
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let reply = known.get(calls.len()).copied().unwrap_or(0);
         calls.push((uri.to_string(), base.map(str::to_string)));
         reply
@@ -222,6 +251,7 @@ fn recording_hook(known: Vec<i32>, log: UriLog) -> espeak_ng::UriHook {
 fn engine_for(job: &Job, known: &[i32], log: &UriLog) -> espeak_ng::Result<EspeakNg> {
     let mut engine = job.settings.build_engine()?;
     engine.set_markup(job.flags & SSML != 0);
+    engine.set_phoneme_input(job.flags & PHONEMES != 0);
     let wants_uri = crate::state::callbacks().uri.is_some();
     engine.set_uri_callback(wants_uri.then(|| recording_hook(known.to_vec(), log.clone())));
     engine.set_no_final_pause(job.flags & ENDPAUSE == 0);
@@ -258,17 +288,29 @@ pub fn render(job: &Job, known: &[i32], trace: Option<i32>) -> espeak_ng::Result
     })?;
     let size = buffer_samples(job.buflength_ms, rate);
     let events: Vec<Ev> = events.iter().map(Ev::from).collect();
-    Ok(Rendered { clauses: build(&chunks, &events, size), markup: None })
+    Ok(Rendered {
+        clauses: build(&chunks, &events, size),
+        markup: None,
+    })
 }
 
 /// The buffers of every clause; an unspoken one is a single empty buffer without events.
 fn blocks_from(skipped: usize, chunks: &[Vec<i16>], events: &[Ev], size: usize) -> Vec<Vec<Block>> {
     let mut parts = vec![vec![Block::default()]; skipped.min(chunks.len())];
-    parts.extend(build(chunks.get(skipped..).unwrap_or_default(), events, size));
+    parts.extend(build(
+        chunks.get(skipped..).unwrap_or_default(),
+        events,
+        size,
+    ));
     parts
 }
 
-fn render_clauses(job: &Job, engine: &EspeakNg, trace: Option<i32>, log: &UriLog) -> espeak_ng::Result<Rendered> {
+fn render_clauses(
+    job: &Job,
+    engine: &EspeakNg,
+    trace: Option<i32>,
+    log: &UriLog,
+) -> espeak_ng::Result<Rendered> {
     let format = trace.map(trace_format);
     let done = match &job.start {
         Some(start) => engine.synth_clauses_from(&job.text, start, format)?,
@@ -283,7 +325,10 @@ fn render_clauses(job: &Job, engine: &EspeakNg, trace: Option<i32>, log: &UriLog
         tone_flags: done.tone_flags,
         clause_tone_flags: done.clause_tone_flags,
     };
-    Ok(Rendered { clauses, markup: Some(markup) })
+    Ok(Rendered {
+        clauses,
+        markup: Some(markup),
+    })
 }
 
 /// C keeps the `option_tone_flags` a voice selected inside the text loaded, so the next call
@@ -303,19 +348,29 @@ pub fn keep_tone_flags_through(settings: &mut Settings, rendered: &Rendered, cla
 }
 
 fn uri_calls(log: &UriLog, clauses: &[usize]) -> Vec<UriCall> {
-    let logged = log.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let call = |((uri, base), &clause): (&(String, Option<String>), &usize)| UriCall { clause, uri: uri.clone(), base: base.clone() };
+    let logged = log
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let call = |((uri, base), &clause): (&(String, Option<String>), &usize)| UriCall {
+        clause,
+        uri: uri.clone(),
+        base: base.clone(),
+    };
     logged.iter().zip(clauses).map(call).collect()
 }
 
 /// `espeak_ng_CompileDictionary`: `source` is a file name prefix (default: the
 /// working directory) and `name` defaults to the current voice's dictionary.
-pub fn compile_dict(settings: &Settings, source: Option<&str>, name: Option<&str>) -> Result<(), CompileError> {
+pub fn compile_dict(
+    settings: &Settings,
+    source: Option<&str>,
+    name: Option<&str>,
+) -> Result<(), CompileError> {
     let data = &settings.data_dir;
-    let voice = settings
-        .current
-        .as_ref()
-        .map_or_else(|| CompileVoice::named(data, &settings.voice), CompileVoice::of);
+    let voice = settings.current.as_ref().map_or_else(
+        || CompileVoice::named(data, &settings.voice),
+        CompileVoice::of,
+    );
     let dictionary = name.unwrap_or(&voice.dictionary);
     compile_for_voice(data, &voice, source.unwrap_or("").as_ref(), dictionary).map(drop)
 }

@@ -6,19 +6,24 @@
 // never found its rules and every word produced empty output.  Adding the
 // Bengali offset + ISCII letter-groups restores it.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn bishnupriya_words_read() {
-    let Some(t) = Translator::new("bpy", None).ok() else {
-        eprintln!("[SKIP] no bpy data");
+    let Some(t) = repo_data::load(|dir| Translator::new("bpy", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     // A conjunct (স্ক) collapses, and words read (not empty, no diacritic names).
-    for (word, frag) in [("নমস্কার", "ʃkˌaɾ"), ("ভাষা", "bhˈaʃa"), ("বাংলা", "aŋla")] {
+    for (word, frag) in [("নমস্কার", "ʃkˌaɾ"), ("ভাষা", "bhˈaʃa"), ("বাংলা", "aŋla")]
+    {
         let got = ipa(word);
         assert!(!got.trim().is_empty(), "bpy {word:?} produced no phonemes");
-        assert!(got.contains(frag), "bpy {word:?}: want {frag:?}, got {got:?}");
+        assert!(
+            got.contains(frag),
+            "bpy {word:?}: want {frag:?}, got {got:?}"
+        );
     }
 }

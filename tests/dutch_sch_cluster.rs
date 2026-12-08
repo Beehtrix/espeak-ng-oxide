@@ -2,12 +2,13 @@
 // vowel (LOPT_UNPRONOUNCABLE = 's'), so "schr..." and "schn..." are words and
 // are not spelled out.  Expected strings are from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn schr_and_schn_words_are_not_spelled() {
-    let Some(t) = Translator::new("nl", None).ok() else {
-        eprintln!("[SKIP] no nl data");
+    let Some(t) = repo_data::load(|dir| Translator::new("nl", Some(dir))) else {
         return;
     };
     let cases = [
@@ -24,7 +25,7 @@ fn schr_and_schn_words_are_not_spelled() {
         ("spr", "ˌɛspˌeːˈɛr"),
     ];
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(got, want, "{word}");
     }
 }

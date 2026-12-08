@@ -9,19 +9,23 @@
 // vowels didn't voice when the following vowel was accented.  Expected values
 // come from a locally built upstream binary.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn x(lang: &str, text: &str) -> Option<String> {
-    Translator::new(lang, None).ok().map(|t| t.text_to_ipa(text).unwrap())
+    repo_data::load(|dir| Translator::new(lang, Some(dir))).map(|t| t.text_to_ipa(text).unwrap())
 }
 
 #[test]
 fn spanish_accented_vowel_does_not_truncate_the_word() {
     let Some(got) = x("es", "día") else {
-        eprintln!("[SKIP] no es data");
         return;
     };
-    assert_eq!(got, "dˈia", "an accented vowel must not end the word: {got}");
+    assert_eq!(
+        got, "dˈia",
+        "an accented vowel must not end the word: {got}"
+    );
     assert_eq!(x("es", "días").unwrap(), "dˈias");
     assert_eq!(x("es", "búho").unwrap(), "bˈuo");
     // The whole phrase reads, and the `d (A → D` fricative-allophone rule fires
@@ -34,10 +38,12 @@ fn spanish_accented_vowel_does_not_truncate_the_word() {
 #[test]
 fn french_s_voices_between_vowels_with_an_accent() {
     let Some(got) = x("fr", "divisé") else {
-        eprintln!("[SKIP] no fr data");
         return;
     };
-    assert!(got.contains("divizˈe"), "intervocalic s should voice: {got}");
+    assert!(
+        got.contains("divizˈe"),
+        "intervocalic s should voice: {got}"
+    );
 }
 
 /// The base-letter lookup must not turn a *consonant* with a diacritic into a
@@ -51,11 +57,20 @@ fn accent_folding_is_bounded() {
     bits[b'n' as usize] = 1 << 2;
 
     assert!(is_letter_wc(&bits, 'í' as u32, 0, 7), "í folds to i");
-    assert!(!is_letter_wc(&bits, 'ñ' as u32, 0, 7), "ñ folds to n, not a vowel");
-    assert!(is_letter_wc(&bits, 'ñ' as u32, 0, 2), "ñ folds to n, a consonant");
+    assert!(
+        !is_letter_wc(&bits, 'ñ' as u32, 0, 7),
+        "ñ folds to n, not a vowel"
+    );
+    assert!(
+        is_letter_wc(&bits, 'ñ' as u32, 0, 2),
+        "ñ folds to n, a consonant"
+    );
     // Outside the table: CJK, and a character with no ASCII equivalent (×).
     assert!(!is_letter_wc(&bits, '你' as u32, 0, 7));
-    assert!(!is_letter_wc(&bits, '×' as u32, 0, 7), "× has no base letter");
+    assert!(
+        !is_letter_wc(&bits, '×' as u32, 0, 7),
+        "× has no base letter"
+    );
     // A language with a letter_bits_offset (Arabic) is unaffected.
     assert!(!is_letter_wc(&bits, 'í' as u32, 0x600, 7));
 }

@@ -4,18 +4,22 @@
 //
 // Values from C espeak-ng master (f0fb11a8).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn es() -> Option<Translator> {
-    let t = Translator::new("es", Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new("es", Some(dir)))
 }
 
 #[test]
 fn word_initial_x_continues_the_word() {
     let Some(t) = es() else { return };
-    for (word, ipa) in [("xilófono", "silˈofono"), ("xanadu", "sanˈaðu"), ("xiao", "sjˈao")] {
+    for (word, ipa) in [
+        ("xilófono", "silˈofono"),
+        ("xanadu", "sanˈaðu"),
+        ("xiao", "sjˈao"),
+    ] {
         assert_eq!(t.text_to_ipa(word).unwrap(), ipa, "{word}");
     }
 }

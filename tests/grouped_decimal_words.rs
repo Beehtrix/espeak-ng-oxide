@@ -5,6 +5,7 @@
 
 #[path = "common/bundled.rs"]
 mod bundled;
+mod repo_data;
 
 fn mnemonics(lang: &str, text: &str) -> Option<String> {
     bundled::mnemonics(lang, lang, text, " ")
@@ -33,8 +34,16 @@ fn separated_four_digit_integer_splits_before_the_fraction() {
             "1.234,56",
             "m'il_! dosTj'entos t**,eIntaikw'at**o k,oma Tinkw,Entais'eIs",
         ),
-        ("fr", "1 234,56", "m'il_! dYsA~ trA~tkatr virgyl sE~kA~ts'is"),
-        ("en", "1,234.5.6", "w'0n T'aUz@nd_! t'u:h'VndrI2d@n T'3:ti f'o@ pOInt f'aIvpOInt s'Iks"),
+        (
+            "fr",
+            "1 234,56",
+            "m'il_! dYsA~ trA~tkatr virgyl sE~kA~ts'is",
+        ),
+        (
+            "en",
+            "1,234.5.6",
+            "w'0n T'aUz@nd_! t'u:h'VndrI2d@n T'3:ti f'o@ pOInt f'aIvpOInt s'Iks",
+        ),
     ]);
 }
 

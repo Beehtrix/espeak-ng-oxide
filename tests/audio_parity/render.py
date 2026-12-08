@@ -13,20 +13,33 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Optional
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SPEECH_FLAGS = ["-s", "175", "-p", "50", "-a", "100"]
 
 
+@dataclass(frozen=True)
+class Settings:
+    c_bin: Optional[str]
+    c_data: Optional[str]
+
+    @classmethod
+    def from_env(cls):
+        return cls(c_bin=os.environ.get("C_ESPEAK_BIN"), c_data=os.environ.get("C_ESPEAK_DATA"))
+
+
 def parse_args():
+    settings = Settings.from_env()
     p = argparse.ArgumentParser()
     p.add_argument("--engine", required=True, choices=["c", "rust"])
     p.add_argument("--out", required=True)
     p.add_argument("--corpus", default=os.path.join(HERE, "corpus.tsv"))
     p.add_argument("--jobs", type=int, default=8)
-    p.add_argument("--c-bin", default=os.environ.get("C_ESPEAK_BIN"))
-    p.add_argument("--c-data", default=os.environ.get("C_ESPEAK_DATA"))
+    p.add_argument("--c-bin", default=settings.c_bin)
+    p.add_argument("--c-data", default=settings.c_data)
     p.add_argument("--rust-bin", default=os.path.join(ROOT, "target", "release", "espeak-ng-rs"))
     p.add_argument("--rust-data", default=os.path.join(ROOT, "espeak-ng-data"))
     return p.parse_args()
@@ -47,9 +60,9 @@ def render_row(job):
     binary, data, out, row_id, lang, text = job
     wav = os.path.join(out, row_id + ".wav")
     code, _ = run(binary, data, ["-v", lang, *SPEECH_FLAGS, "-w", wav], text)
-    _, ipa = run(binary, data, ["-q", "--ipa", "-v", lang], text)
-    _, mnemonics = run(binary, data, ["-q", "-x", "-v", lang], text)
-    return row_id, code, ipa, mnemonics
+    ipa_code, ipa = run(binary, data, ["-q", "--ipa", "-v", lang], text)
+    x_code, mnemonics = run(binary, data, ["-q", "-x", "-v", lang], text)
+    return row_id, code or ipa_code or x_code, ipa, mnemonics
 
 
 def main():
@@ -67,6 +80,8 @@ def main():
             f.write(f"{row_id}\t{ipa}\t{mnemonics}\n")
     failed = [r[0] for r in results if r[1] != 0]
     print(f"{a.engine}: {len(results)} rows rendered, {len(failed)} failed {failed[:10]}")
+    if failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

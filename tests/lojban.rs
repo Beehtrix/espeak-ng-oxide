@@ -7,10 +7,12 @@
 // The explicit mark must also suppress the default penultimate-stress rule, so
 // exactly one primary stress lands on the capitalised syllable.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn jbo() -> Option<Translator> {
-    Translator::new("jbo", None).ok()
+    repo_data::load(|dir| Translator::new("jbo", Some(dir)))
 }
 
 fn primary_marks(s: &str) -> usize {
@@ -20,7 +22,6 @@ fn primary_marks(s: &str) -> usize {
 #[test]
 fn capital_marks_stress_and_keeps_word_whole() {
     let Some(t) = jbo() else {
-        eprintln!("[SKIP] no jbo data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -37,19 +38,30 @@ fn capital_marks_stress_and_keeps_word_whole() {
         assert!(!got.contains(' '), "jbo {w:?} must stay one word: {got:?}");
         // Exactly one PRIMARY stress — the explicit mark suppresses the default
         // penultimate rule (previously this double-stressed, e.g. "spˈaɡˈeti").
-        assert_eq!(primary_marks(&got), 1, "jbo {w:?} one primary stress: {got:?}");
+        assert_eq!(
+            primary_marks(&got),
+            1,
+            "jbo {w:?} one primary stress: {got:?}"
+        );
     }
 }
 
 #[test]
 fn capital_moves_stress_off_the_default_position() {
     let Some(t) = jbo() else {
-        eprintln!("[SKIP] no jbo data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     // Default (no caps) is penultimate; a non-penultimate capital must change it.
     let default = ipa("spageti");
-    assert_ne!(ipa("spAgeti"), default, "1st-syllable capital should move stress");
-    assert_ne!(ipa("spagetI"), default, "final-syllable capital should move stress");
+    assert_ne!(
+        ipa("spAgeti"),
+        default,
+        "1st-syllable capital should move stress"
+    );
+    assert_ne!(
+        ipa("spagetI"),
+        default,
+        "final-syllable capital should move stress"
+    );
 }

@@ -13,6 +13,9 @@ mod ops;
 mod panic_tests;
 mod phonemes;
 mod ptr;
+#[cfg(test)]
+#[path = "../../tests/repo_data/load_from.rs"]
+mod repo_data;
 mod settings;
 mod state;
 mod types;

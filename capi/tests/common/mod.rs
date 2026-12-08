@@ -23,8 +23,7 @@ pub fn fixture_path(name: &str) -> PathBuf {
 }
 
 pub fn fixture(name: &str) -> String {
-    std::fs::read_to_string(fixture_path(name))
-        .unwrap_or_else(|e| panic!("fixture {name}: {e}"))
+    std::fs::read_to_string(fixture_path(name)).unwrap_or_else(|e| panic!("fixture {name}: {e}"))
 }
 
 fn tmp() -> PathBuf {
@@ -54,7 +53,10 @@ pub fn profile_dir() -> &'static PathBuf {
         if dir.file_name().is_some_and(|n| n == "release") {
             build.arg("--release");
         }
-        assert!(build.status().expect("run cargo build").success(), "cargo build failed");
+        assert!(
+            build.status().expect("run cargo build").success(),
+            "cargo build failed"
+        );
         dir
     })
 }
@@ -117,6 +119,12 @@ pub fn run_probe_with(binary: &Path, args: &[&str]) -> String {
         .env("ESPEAK_DATA_PATH", data_root())
         .output()
         .expect("run probe");
+    assert!(
+        out.status.success(),
+        "probe failed ({}) for {args:?}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -125,8 +133,21 @@ pub fn run_probe(args: &[&str]) -> String {
 }
 
 pub fn have_data() -> bool {
-    data_root().join("espeak-ng-data").join("phontab").exists()
-        || data_root().join("phontab").exists()
+    let dir = data_root();
+    match dir.symlink_metadata() {
+        Ok(_) => {
+            assert!(dir.is_dir(), "{} is not a directory", dir.display());
+            true
+        }
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && std::env::var_os("ESPEAK_DATA_PATH").is_none() =>
+        {
+            eprintln!("[SKIP] no data directory at {}", dir.display());
+            false
+        }
+        Err(e) => panic!("{}: {e}", dir.display()),
+    }
 }
 
 /// FNV-1a over the little-endian bytes of the samples, as the probe computes.

@@ -9,14 +9,19 @@
 
 #![cfg(feature = "wav-analysis")]
 
+mod repo_data;
+
 use espeak_ng::analysis::{Pcm, PitchOptions};
+use espeak_ng::EspeakNg;
+
+fn synth_voice(voice: &str, text: &str) -> Option<Pcm> {
+    let (samples, rate) = repo_data::load(|dir| EspeakNg::with_data_dir(voice, dir)?.synth(text))?;
+    assert!(!samples.is_empty(), "{voice}: no audio for {text:?}");
+    Some(Pcm::from_samples(samples, rate))
+}
 
 fn synth(text: &str) -> Option<Pcm> {
-    let (samples, rate) = espeak_ng::text_to_pcm("en", text).ok()?;
-    if samples.is_empty() {
-        return None;
-    }
-    Some(Pcm::from_samples(samples, rate))
+    synth_voice("en", text)
 }
 
 #[test]
@@ -28,33 +33,39 @@ fn klatt_cascade_produces_formant_peaks() {
     let pcm = Pcm::from_samples(samples, 22_050);
 
     // The voicing source sets F0 to ~120 Hz.
-    let f0 = pcm.mean_pitch(PitchOptions::default()).expect("voiced output");
-    assert!((f0 - 120.0).abs() / 120.0 < 0.1, "expected ~120 Hz F0, got {f0}");
+    let f0 = pcm
+        .mean_pitch(PitchOptions::default())
+        .expect("voiced output");
+    assert!(
+        (f0 - 120.0).abs() / 120.0 < 0.1,
+        "expected ~120 Hz F0, got {f0}"
+    );
 
     // Energy is concentrated at the formants, not in the spectrum above them —
     // the defining behaviour of a formant synthesizer.
     let e_f1 = pcm.band_energy(2048, 1024, 650.0, 810.0);
     let e_f2 = pcm.band_energy(2048, 1024, 1010.0, 1170.0);
     let e_gap = pcm.band_energy(2048, 1024, 4000.0, 6000.0); // above all formants
-    assert!(e_f1 > e_gap * 2.0, "F1 is not a peak: {e_f1} vs above-formant {e_gap}");
-    assert!(e_f2 > e_gap * 2.0, "F2 is not a peak: {e_f2} vs above-formant {e_gap}");
+    assert!(
+        e_f1 > e_gap * 2.0,
+        "F1 is not a peak: {e_f1} vs above-formant {e_gap}"
+    );
+    assert!(
+        e_f2 > e_gap * 2.0,
+        "F2 is not a peak: {e_f2} vs above-formant {e_gap}"
+    );
 }
 
 #[test]
 fn variant_f3_raises_pitch_over_base() {
     let text = "hello world how are you today";
-    let base = espeak_ng::text_to_pcm("en", text).ok();
-    let f3 = espeak_ng::text_to_pcm("en+f3", text).ok();
-    let (Some((b, br)), Some((f, fr))) = (base, f3) else {
-        eprintln!("[SKIP] synthesis unavailable");
+    let (Some(base), Some(f3)) = (synth(text), synth_voice("en+f3", text)) else {
         return;
     };
-    let bp = Pcm::from_samples(b, br).mean_pitch(PitchOptions::default());
-    let fp = Pcm::from_samples(f, fr).mean_pitch(PitchOptions::default());
-    let (Some(bp), Some(fp)) = (bp, fp) else {
-        eprintln!("[SKIP] no voiced frames");
-        return;
-    };
+    let bp = base.mean_pitch(PitchOptions::default()).expect("voiced en");
+    let fp = f3
+        .mean_pitch(PitchOptions::default())
+        .expect("voiced en+f3");
     // The `f3` variant (pitch base 140 vs default 82) must clearly raise F0.
     assert!(
         fp > bp * 1.2,
@@ -65,7 +76,6 @@ fn variant_f3_raises_pitch_over_base() {
 #[test]
 fn synthesized_speech_has_sane_acoustics() {
     let Some(pcm) = synth("hello world") else {
-        eprintln!("[SKIP] synthesis unavailable");
         return;
     };
     // Roughly half a second to a few seconds for two words.
@@ -87,7 +97,6 @@ fn intonation_produces_a_non_flat_pitch_contour() {
     // range.  (The falling/rising *direction* of the envelope is verified
     // deterministically by the unit tests in `synthesize::tests`.)
     let Some(pcm) = synth("this is a fairly long spoken sentence for testing intonation") else {
-        eprintln!("[SKIP] synthesis unavailable");
         return;
     };
     let track: Vec<f32> = pcm
@@ -95,13 +104,14 @@ fn intonation_produces_a_non_flat_pitch_contour() {
         .into_iter()
         .filter(|&f| f > 0.0)
         .collect();
-    if track.len() < 9 {
-        eprintln!("[SKIP] too few voiced frames");
-        return;
-    }
+    assert!(track.len() >= 9, "too few voiced frames: {}", track.len());
     let mean = track.iter().sum::<f32>() / track.len() as f32;
     let std = (track.iter().map(|&f| (f - mean).powi(2)).sum::<f32>() / track.len() as f32).sqrt();
-    assert!(std > 15.0, "pitch contour is nearly flat (std {std:.0} Hz); intonation not applied");
+    // C's audio measures about 9 Hz on this tracker, and under 1 Hz with a flat pitch.
+    assert!(
+        std > 5.0,
+        "pitch contour is nearly flat (std {std:.0} Hz); intonation not applied"
+    );
 }
 
 #[test]
@@ -113,7 +123,6 @@ fn sonorant_and_stop_words_have_comparable_durations() {
         synth("melon melon melon melon"),
         synth("kitten kitten kitten kitten"),
     ) else {
-        eprintln!("[SKIP] synthesis unavailable");
         return;
     };
     let ratio = son.duration_secs() / stp.duration_secs().max(0.001);
@@ -131,14 +140,14 @@ fn utterance_ends_with_trailing_silence() {
     // eSpeak appends ~0.3 s of silence at the end of a clause; the Rust engine
     // now does too (previously it ended abruptly, making short clips too short).
     let Some(pcm) = synth("hello") else {
-        eprintln!("[SKIP] synthesis unavailable");
         return;
     };
     let tail = (0.2 * pcm.sample_rate as f32) as usize;
-    if pcm.samples.len() < tail {
-        eprintln!("[SKIP] output too short");
-        return;
-    }
+    assert!(
+        pcm.samples.len() >= tail,
+        "output too short: {}",
+        pcm.samples.len()
+    );
     let peak = pcm.samples[pcm.samples.len() - tail..]
         .iter()
         .map(|s| s.unsigned_abs())
@@ -150,7 +159,6 @@ fn utterance_ends_with_trailing_silence() {
 #[test]
 fn longer_text_lasts_longer() {
     let (Some(short), Some(long)) = (synth("hi"), synth("hello there my friend")) else {
-        eprintln!("[SKIP] synthesis unavailable");
         return;
     };
     assert!(

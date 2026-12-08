@@ -40,6 +40,8 @@ pub struct Settings {
     /// What `espeak_SetParameter(espeakINTONATION)` and the voices selected since left in C;
     /// `None` until the first call or a voice with an `intonation` keyword.
     pub intonation: Option<Intonation>,
+    /// C's `option_phoneme_input`: the last synthesis call's `espeakPHONEMES` flag.
+    pub phoneme_input: bool,
 }
 
 /// What the engine must replay to reach C's state after `espeak_SetParameter(espeakINTONATION)`.
@@ -67,12 +69,17 @@ impl Settings {
             punct_list: Vec::new(),
             phoneme_events: 0,
             intonation: None,
+            phoneme_input: false,
         }
     }
 
     /// `espeak_ng_SetPhonemeEvents`: `ipa` only counts when `enable` is set.
     pub fn set_phoneme_events(&mut self, enable: bool, ipa: bool) {
-        self.phoneme_events = if enable { PHONEME_EVENTS | (u32::from(ipa) * PHONEME_IPA) } else { 0 };
+        self.phoneme_events = if enable {
+            PHONEME_EVENTS | (u32::from(ipa) * PHONEME_IPA)
+        } else {
+            0
+        };
     }
 
     /// `espeak_Initialize`'s `options`: either bit turns the events on.
@@ -99,7 +106,10 @@ impl Settings {
             };
             self.intonation = Some(Intonation { group, tone_flags: new_value });
         }
-        matches!(index, PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | PARAM_INTONATION | PARAM_SSML_BREAK)
+        matches!(
+            index,
+            PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | PARAM_INTONATION | PARAM_SSML_BREAK
+        )
     }
 
     /// A voice (`voice` and `voice_file` already name it) was selected: C's new translator drops
@@ -121,7 +131,12 @@ impl Settings {
                     i.tone_flags = flags;
                 }
             }
-            (None, Some(tone_flags)) => self.intonation = Some(Intonation { group: None, tone_flags }),
+            (None, Some(tone_flags)) => {
+                self.intonation = Some(Intonation {
+                    group: None,
+                    tone_flags,
+                })
+            }
             (None, None) => {}
         }
         true
@@ -131,7 +146,10 @@ impl Settings {
     /// `option_tone_flags` and leaves the group.
     pub fn set_tone_flags(&mut self, tone_flags: i32) {
         let group = self.intonation.and_then(|i| i.group);
-        self.intonation = Some(Intonation { group, tone_flags });
+        self.intonation = Some(Intonation {
+            group,
+            tone_flags,
+        });
     }
 
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
@@ -155,7 +173,10 @@ impl Settings {
         engine.set_parameter(Parameter::SsmlBreak, p[PARAM_SSML_BREAK]);
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
-        engine.set_phoneme_events(self.phoneme_events & PHONEME_EVENTS != 0, self.phoneme_events & PHONEME_IPA != 0);
+        engine.set_phoneme_events(
+            self.phoneme_events & PHONEME_EVENTS != 0,
+            self.phoneme_events & PHONEME_IPA != 0,
+        );
         Ok(engine)
     }
 

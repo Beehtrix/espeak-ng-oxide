@@ -30,7 +30,11 @@ fn wav(args: &[&str], tag: &str) -> Vec<u8> {
 fn voice_file(tag: &str, body: &str) -> String {
     let name = format!("vk_{}_{tag}.voice", std::process::id());
     assert!(name.len() <= 39, "{name}");
-    std::fs::write(std::env::temp_dir().join(&name), format!("language en\n{body}\n")).expect("write voice");
+    std::fs::write(
+        std::env::temp_dir().join(&name),
+        format!("language en\n{body}\n"),
+    )
+    .expect("write voice");
     name
 }
 
@@ -52,7 +56,10 @@ fn near(got: f64, want: f64) {
 
 #[test]
 fn stress_add_in_a_voice_file_lengthens_stressed_syllables() {
-    near(ratio_to_default("stressAdd 0 0 -10 -10 0 0 10 40", "sa"), 47250.0 / 45394.0);
+    near(
+        ratio_to_default("stressAdd 0 0 -10 -10 0 0 10 40", "sa"),
+        47250.0 / 45394.0,
+    );
 }
 
 #[test]

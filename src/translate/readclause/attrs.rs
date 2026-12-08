@@ -3,7 +3,7 @@
 
 /// C `iswspace` in a UTF-8 locale.
 pub fn is_space(c: char) -> bool {
-    matches!(c, '\t'..='\r' | ' ' | '\u{1680}' | '\u{2000}'..='\u{2006}' | '\u{2008}'..='\u{200a}'
+    matches!(c, '\t'..='\r' | ' ' | '\u{85}' | '\u{1680}' | '\u{2000}'..='\u{2006}' | '\u{2008}'..='\u{200a}'
         | '\u{2028}' | '\u{2029}' | '\u{205f}' | '\u{3000}')
 }
 
@@ -21,7 +21,10 @@ impl AttrVal<'_> {
     }
 }
 
-const EMPTY: AttrVal<'static> = AttrVal { rest: &[], quote: None };
+const EMPTY: AttrVal<'static> = AttrVal {
+    rest: &[],
+    quote: None,
+};
 
 fn is_quote(c: char) -> bool {
     c == '"' || c == '\''
@@ -39,9 +42,15 @@ fn value_at(buf: &[char], p: usize) -> AttrVal<'_> {
     let p = if buf.get(p) == Some(&'=') { p + 1 } else { p };
     let p = skip_space(buf, p);
     match buf.get(p).copied() {
-        Some(q) if is_quote(q) => AttrVal { rest: &buf[p + 1..], quote: Some(q) },
+        Some(q) if is_quote(q) => AttrVal {
+            rest: &buf[p + 1..],
+            quote: Some(q),
+        },
         Some(c) if is_space(c) || c == '/' => EMPTY,
-        _ => AttrVal { rest: buf.get(p..).unwrap_or(&[]), quote: None },
+        _ => AttrVal {
+            rest: buf.get(p..).unwrap_or(&[]),
+            quote: None,
+        },
     }
 }
 
@@ -84,20 +93,31 @@ pub fn attr_eq(attr: Option<&AttrVal>, name: &str) -> bool {
 
 /// `attrlookup`: first table entry the value matches, else `default`.
 pub fn attr_lookup(attr: Option<&AttrVal>, table: &[(&str, i32)], default: i32) -> i32 {
-    table.iter().find(|(name, _)| attr_eq(attr, name)).map_or(default, |&(_, v)| v)
+    table
+        .iter()
+        .find(|(name, _)| attr_eq(attr, name))
+        .map_or(default, |&(_, v)| v)
 }
 
 /// `attrnumber`; `seconds` is C `type == 1`: an `s` suffix means seconds.
 pub fn attr_number(attr: Option<&AttrVal>, default: i32, seconds: bool) -> i32 {
-    let Some(a) = attr.filter(|a| a.at(0).is_ascii_digit()) else { return default };
+    let Some(a) = attr.filter(|a| a.at(0).is_ascii_digit()) else {
+        return default;
+    };
     let mut ix = 0;
     let mut value: i32 = 0;
     while a.at(ix).is_ascii_digit() {
-        value = value.wrapping_mul(10).wrapping_add(a.at(ix) as i32 - '0' as i32);
+        value = value
+            .wrapping_mul(10)
+            .wrapping_add(a.at(ix) as i32 - '0' as i32);
         ix += 1;
     }
     let s_suffix = a.at(ix).to_lowercase().next() == Some('s');
-    if seconds && s_suffix { value.wrapping_mul(1000) } else { value }
+    if seconds && s_suffix {
+        value.wrapping_mul(1000)
+    } else {
+        value
+    }
 }
 
 /// `attrcopy_utf8`: the value as UTF-8, at most `len - 4` bytes (C buffer size `len`).
@@ -163,7 +183,11 @@ fn exponent_len(s: &[char]) -> usize {
     while s.get(p).is_some_and(char::is_ascii_digit) {
         p += 1;
     }
-    if p > from { p } else { 0 }
+    if p > from {
+        p
+    } else {
+        0
+    }
 }
 
 /// `attr_prosody_value`: returns `(sign, value)`; `sign == 2` is a percentage.
@@ -185,13 +209,19 @@ pub fn prosody_value(is_rate: bool, a: &AttrVal) -> (i32, i32) {
         p += 1;
     }
     let tail = a.rest.get(p..).unwrap_or(&[]);
-    let Some((value, n)) = parse_double(tail) else { return (2, 100) };
+    let Some((value, n)) = parse_double(tail) else {
+        return (2, 100);
+    };
     prosody_scaled(is_rate, sign, value, tail.get(n..).unwrap_or(&[]))
 }
 
 fn prosody_scaled(is_rate: bool, sign: i32, value: f64, tail: &[char]) -> (i32, i32) {
     if tail.first() == Some(&'%') {
-        let v = if sign != 0 { 100.0 + f64::from(sign) * value } else { value };
+        let v = if sign != 0 {
+            100.0 + f64::from(sign) * value
+        } else {
+            value
+        };
         return (2, v as i32);
     }
     if tail.starts_with(&['s', 't']) {
@@ -199,7 +229,11 @@ fn prosody_scaled(is_rate: bool, sign: i32, value: f64, tail: &[char]) -> (i32, 
         return (2, x as i32);
     }
     if is_rate {
-        let v = if sign == 0 { (value * 100.0) as i32 } else { 100 + (f64::from(sign) * value * 100.0) as i32 };
+        let v = if sign == 0 {
+            (value * 100.0) as i32
+        } else {
+            100i32.saturating_add((f64::from(sign) * value * 100.0) as i32)
+        };
         return (2, v);
     }
     (sign, value as i32)

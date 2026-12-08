@@ -202,7 +202,7 @@ if main is not None:
     order.append("espeak-ng-oxide")
 for name in order:
     print("%s\t%s" % (name, versions[name]))
-' || die "cargo metadata failed"
+'
 }
 
 # --------------------------------------------------------------- the index --
@@ -269,10 +269,8 @@ wait_for_index() {
 
 # ------------------------------------------------------------- the limiter --
 
-# GCRA ("leaky bucket as a meter"). TAT is the theoretical arrival time of the
-# next request; holding it back-dated by burst*rate is what lets an idle bucket
-# spend its whole burst at once. Each publish pushes TAT forward by one rate
-# interval, so the sustained throughput settles at exactly 1/rate.
+# GCRA: TAT is the theoretical arrival time of the next request. Back-dating it
+# by burst*rate lets an idle bucket spend its whole burst at once.
 TAT_NEW=0
 TAT_EXISTING=0
 
@@ -361,9 +359,8 @@ PY
 
 # ------------------------------------------------------------------- 429s ---
 
-# crates.io says: "You have published too many crates in a short period of
-# time. Please try again after Fri, 05 Sep 2026 06:59:09 GMT". Sleeping until
-# that exact instant beats any backoff curve we could invent.
+# Parses the instant from a crates.io 429, which reads
+# "try again after Fri, 05 Sep 2026 06:59:09 GMT".
 retry_after_epoch() {
     local stamp
     stamp=$(printf '%s' "$1" | sed -n 's/.*[Tt]ry again after \([A-Za-z]\{3\},* [0-9]\{1,2\} [A-Za-z]\{3\} [0-9]\{4\} [0-9:]\{8\} GMT\).*/\1/p' | head -1)
@@ -438,12 +435,42 @@ check_credentials() {
     fi
 }
 
-# The data crates are snapshots of espeak-ng-data/. If a snapshot has drifted
-# from its source, publishing ships a dictionary that does not match the
-# library that reads it - and because a drifted crate usually still carries its
-# old version number, it would otherwise be skipped as "already published"
-# and the drift would reach users silently. This check is the reason that
-# cannot happen.
+# Prints one line per source file that no data crate or several data crates own.
+# espeak-ng-data-dicts repeats the dictionaries and so does not count as an owner.
+# The SPLIT files are exempt from the dicts-aggregate check: they would push it past the crates.io size limit.
+data_ownership_problems() {
+    python3 -I - <<'PY'
+import collections, pathlib, tomllib
+
+SPLIT = {"fo_dict", "ps_dict", "ru_dict"}
+
+def files(root):
+    return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+
+def packaged(crate):
+    manifest = tomllib.loads((crate / "Cargo.toml").read_text())
+    patterns = [p[len("data/"):] for p in manifest["package"]["include"] if p.startswith("data/")]
+    return {
+        f for f in files(crate / "data")
+        if any(f.startswith(p[:-2]) if p.endswith("/**") else f == p for p in patterns)
+    }
+
+crates = pathlib.Path("data-crates")
+aggregate = crates / "espeak-ng-data-dicts"
+owners = collections.Counter(f for c in crates.iterdir() if c != aggregate for f in packaged(c))
+combined = files(aggregate / "data")
+for name in sorted(files(pathlib.Path("espeak-ng-data"))):
+    if owners[name] == 0:
+        print(f"{name}: owned by no data crate")
+    elif owners[name] > 1:
+        print(f"{name}: owned by {owners[name]} data crates")
+    if name.endswith("_dict") and name not in combined | SPLIT:
+        print(f"{name}: missing from espeak-ng-data-dicts")
+PY
+}
+
+# A drifted data crate usually keeps its old version, so publishing would skip it
+# as already published and the drift would reach users unnoticed.
 check_data_freshness() {
     [ "$SKIP_DATA_CHECK" -eq 1 ] && { info "data freshness check skipped"; return 0; }
     [ -d espeak-ng-data ] || { warn "espeak-ng-data/ not found; skipping freshness check"; return 0; }
@@ -464,6 +491,15 @@ check_data_freshness() {
             pf_fail "$crate: $n file(s) differ from espeak-ng-data/ - regenerate before publishing"
         fi
     done
+    local problems
+    if ! problems=$(data_ownership_problems); then
+        pf_fail "data ownership check could not run"
+        return 0
+    fi
+    if [ -n "$problems" ]; then
+        while IFS= read -r rel; do pf_fail "$rel"; done <<<"$problems"
+        return 0
+    fi
     [ "$stale_crates" -eq 0 ] && ok "all data crates match espeak-ng-data/"
     return 0
 }
@@ -627,6 +663,11 @@ SKIPPED=0
 TOTAL=0
 started=0
 
+CRATES=$(crate_list) || die "cargo metadata failed"
+if [ -n "$FROM" ] && ! grep -qxF -- "$FROM" <<<"$(cut -f1 <<<"$CRATES")"; then
+    die "--from $FROM: no such crate"
+fi
+
 while IFS=$'\t' read -r name version; do
     [ -z "$name" ] && continue
     [ "$NO_MAIN" -eq 1 ] && [ "$name" = espeak-ng-oxide ] && continue
@@ -637,15 +678,20 @@ while IFS=$'\t' read -r name version; do
     fi
     TOTAL=$((TOTAL + 1))
 
-    if is_published "$name" "$version"; then
-        SKIPPED=$((SKIPPED + 1))
-        continue
-    fi
-    if crate_is_new "$name"; then kind=new; else kind=existing; fi
+    rc=0; is_published "$name" "$version" || rc=$?
+    case $rc in
+        0) SKIPPED=$((SKIPPED + 1)); continue ;;
+        1) ;;
+        *) die "cannot query the index for $name" ;;
+    esac
+    rc=0; crate_is_new "$name" || rc=$?
+    case $rc in
+        0) kind=new ;;
+        1) kind=existing ;;
+        *) die "cannot query the index for $name" ;;
+    esac
     printf '%s\t%s\t%s\n' "$name" "$version" "$kind" >>"$PENDING"
-done <<EOF
-$(crate_list)
-EOF
+done <<<"$CRATES"
 
 NEW_COUNT=$(grep -c '	new$' "$PENDING" 2>/dev/null || true)
 EXISTING_COUNT=$(grep -c '	existing$' "$PENDING" 2>/dev/null || true)

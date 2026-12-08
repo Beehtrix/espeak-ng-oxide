@@ -9,8 +9,8 @@ capi/scripts/package.sh /usr/local          # lib, headers, espeak-ng.pc
 ```
 
 Cargo rejects hyphens in library names, so the build produces
-`libespeak_ng_capi.{so,a}`; `package.sh` installs them under the C names
-(SONAME `libespeak-ng.so.1`).  Headers are hand-written copies of the C
+`libespeak_ng_capi.{so,a}` (`.dylib` on macOS); `package.sh` installs them
+under the C names (SONAME `libespeak-ng.so.1`; macOS `libespeak-ng.1.dylib`).  Headers are hand-written copies of the C
 declarations (cbindgen cannot reproduce upstream's typedef and union layout).
 
 ## Differences from the C library

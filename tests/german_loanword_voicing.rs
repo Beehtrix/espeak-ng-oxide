@@ -2,8 +2,9 @@
 // voicing: word-final devoicing applies only to the voice's own phonemes.
 // Expected strings come from C espeak-ng master (f0fb11a).
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn run(lang: &str, flag: &str, text: &str) -> String {
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -15,8 +16,7 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 }
 
 fn check(lang: &str, flag: &str, cases: &[(&str, &str)]) {
-    if !Path::new(&format!("espeak-ng-data/{lang}_dict")).exists() {
-        eprintln!("[SKIP] no {lang} data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join(format!("{lang}_dict")))).is_none() {
         return;
     }
     for (text, want) in cases {
@@ -47,7 +47,11 @@ fn german_words_still_devoice_before_and_after_a_loanword() {
     check(
         "de",
         "--ipa",
-        &[("tag", "tˈɑːk"), ("hund", "hˈʊnt"), ("der tag", "dɛɾ tˈɑːk")],
+        &[
+            ("tag", "tˈɑːk"),
+            ("hund", "hˈʊnt"),
+            ("der tag", "dɛɾ tˈɑːk"),
+        ],
     );
 }
 

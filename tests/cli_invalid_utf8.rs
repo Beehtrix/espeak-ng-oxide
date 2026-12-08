@@ -1,8 +1,9 @@
 // Invalid UTF-8 from stdin, -f files and argv is decoded lossily; the valid text is still spoken and the exit status is 0.
 
 use std::io::Write;
-use std::path::Path;
 use std::process::{Command, Stdio};
+
+mod repo_data;
 
 fn run_stdin(args: &[&str], input: &[u8]) -> (Option<i32>, String) {
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -13,15 +14,22 @@ fn run_stdin(args: &[&str], input: &[u8]) -> (Option<i32>, String) {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn");
-    child.stdin.take().expect("stdin").write_all(input).expect("write");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input)
+        .expect("write");
     let out = child.wait_with_output().expect("wait");
-    (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+    (
+        out.status.code(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
 }
 
 macro_rules! skip_without_en {
     () => {
-        if !Path::new("espeak-ng-data/en_dict").exists() {
-            eprintln!("[SKIP] no en data");
+        if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
             return;
         }
     };
@@ -35,7 +43,10 @@ fn assert_speaks_valid_parts(code: Option<i32>, out: &str) {
 #[test]
 fn stdin_flag_with_stray_bytes_and_truncated_sequence() {
     skip_without_en!();
-    let (code, out) = run_stdin(&["-q", "--ipa", "-v", "en", "--stdin"], b"hello \xff\xfe world \xe2\x82");
+    let (code, out) = run_stdin(
+        &["-q", "--ipa", "-v", "en", "--stdin"],
+        b"hello \xff\xfe world \xe2\x82",
+    );
     assert_speaks_valid_parts(code, &out);
 }
 

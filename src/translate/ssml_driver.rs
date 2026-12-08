@@ -2,9 +2,14 @@
 //! translator of the current voice translates it, and a voice change takes effect after the
 //! clause that carried it.
 
-use super::readclause::ssml_tag::{NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PUNCTUATION, P_RATE, P_SSML_BREAK_MUL};
+use super::readclause::ssml_tag::{
+    NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PUNCTUATION, P_RATE,
+    P_SSML_BREAK_MUL,
+};
 use super::readclause::voice_stack::{BaseVoice, EntryCatalog};
-use super::readclause::{CharMap, ClauseReader, ReaderLang, ReaderOptions, SourceClause, SsmlTags, Terminator};
+use super::readclause::{
+    CharMap, ClauseReader, ReaderLang, ReaderOptions, SourceClause, SsmlTags, Terminator,
+};
 use super::start::{self, Reading, StartAt};
 use super::{CodeMarker, PhonemeCode, Result, Token, Translator};
 use crate::synthesize::cgen::phlist::{ClauseCodes, ClauseCounters};
@@ -16,7 +21,9 @@ pub(crate) enum TokenizeMode {
     Plain,
     /// The text is one clause already: only a closing boundary ends it.  `no_tonic` is C
     /// `CalcPitches` `clause_type == 4`: the clause gets no tonic syllable.
-    Clause { no_tonic: bool },
+    Clause {
+        no_tonic: bool,
+    },
 }
 
 impl TokenizeMode {
@@ -54,15 +61,26 @@ pub(crate) struct MessageCounts {
 
 impl Default for MessageCounts {
     fn default() -> Self {
-        MessageCounts { words: 0, sentences: 0, new_sentence: true }
+        MessageCounts {
+            words: 0,
+            sentences: 0,
+            new_sentence: true,
+        }
     }
 }
 
 impl MessageCounts {
     /// `TranslateClause`'s bookkeeping around one clause.  A clause of blanks is no sentence
     /// and hands its sentence start on to the next clause.
-    fn clause(&mut self, source: &SourceClause, terminator: Terminator, codes: &[PhonemeCode], words: u32) -> ClauseCounters {
-        let blank = source.text.chars().all(char::is_whitespace);
+    fn clause(
+        &mut self,
+        source: &SourceClause,
+        terminator: Terminator,
+        codes: &[PhonemeCode],
+        words: u32,
+    ) -> ClauseCounters {
+        // C's `isspace2`, unlike `char::is_whitespace`, takes only bytes up to the space.
+        let blank = source.text.bytes().all(|b| (1..=b' ').contains(&b));
         let opens = self.new_sentence && !blank;
         self.sentences += u32::from(opens);
         let counters = ClauseCounters {
@@ -80,16 +98,25 @@ impl MessageCounts {
 }
 
 /// `sourceix` of the clause's closing pauses, which carry a mark after the last word.
-/// `TranslateClause` leaves `source_index` one past the clause text's NUL.  A clause with no
-/// word but an embedded command adds the empty `words[0]`, whose dummy phoneme (`sourceix` 0)
-/// carries the command instead, so the closing pause is not asked.
+/// `TranslateClause` leaves `source_index` one past the clause text's NUL.  A mark in a
+/// clause with no word sits on the dummy phoneme of the empty `words[0]` (`sourceix` 0),
+/// which the closing pause stands in for here.
 fn closing_pause_ix(source: &SourceClause, codes: &[PhonemeCode]) -> u16 {
     let has_word = codes.iter().any(|c| !c.is_boundary && c.marker.is_none());
-    if has_word || !source.text.contains('\u{1}') {
+    if has_word || !carries_a_mark(&source.text) {
         ((source.text.len() + 1) & 0x7ff) as u16
     } else {
         0
     }
+}
+
+/// Whether the clause text holds the reader's embedded `<mark>` command.
+fn carries_a_mark(text: &str) -> bool {
+    text.split('\u{1}').skip(1).any(|command| {
+        command
+            .trim_start_matches(|c: char| c.is_ascii_digit())
+            .starts_with('M')
+    })
 }
 
 /// Character of the [`Token::ClauseBoundary`] that ends a clause the reader or the length
@@ -104,7 +131,9 @@ pub(crate) const VOICE_CLAUSE_END: char = '\u{E003}';
 fn single_clause(mut tokens: Vec<Token>) -> Vec<Token> {
     let last = tokens.iter().rposition(|t| !matches!(t, Token::Space));
     let closing = last.filter(|&i| matches!(tokens[i], Token::ClauseBoundary(_)));
-    let kept_dots: Vec<bool> = (0..tokens.len()).map(|i| super::follows_colon_digits(&tokens, i)).collect();
+    let kept_dots: Vec<bool> = (0..tokens.len())
+        .map(|i| super::follows_colon_digits(&tokens, i))
+        .collect();
     for (i, t) in tokens.iter_mut().enumerate() {
         match *t {
             Token::ClauseBoundary(_) if Some(i) == closing => {}
@@ -165,10 +194,21 @@ fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     let mut gap = vec![false; codes.len()];
     let is_gap = |k: &PhonemeCode| k.is_boundary && k.code == super::PHON_END_WORD;
     for at in (0..codes.len()).filter(|&i| codes[i].source == sourceless) {
-        let run = codes[..at].iter().rev().take_while(|k| k.marker.is_some() || is_gap(k)).count();
-        (at - run..at).filter(|&i| is_gap(&codes[i])).for_each(|i| gap[i] = true);
+        let run = codes[..at]
+            .iter()
+            .rev()
+            .take_while(|k| k.marker.is_some() || is_gap(k))
+            .count();
+        (at - run..at)
+            .filter(|&i| is_gap(&codes[i]))
+            .for_each(|i| gap[i] = true);
     }
-    codes.iter().zip(gap).filter(|(_, g)| !g).map(|(c, _)| c.clone()).collect()
+    codes
+        .iter()
+        .zip(gap)
+        .filter(|(_, g)| !g)
+        .map(|(c, _)| c.clone())
+        .collect()
 }
 
 /// Speech settings the SSML parameter stack starts from (C `param_stack[0]`).
@@ -183,7 +223,11 @@ pub struct SsmlSettings {
 
 impl Default for SsmlSettings {
     fn default() -> Self {
-        SsmlSettings { rate_wpm: 175, break_mul: 100, base_variant: String::new() }
+        SsmlSettings {
+            rate_wpm: 175,
+            break_mul: 100,
+            base_variant: String::new(),
+        }
     }
 }
 
@@ -251,7 +295,12 @@ impl SsmlDocument<'_> {
     pub fn ipa_lines(&self, preserve_punctuation: bool) -> Result<Vec<String>> {
         let line = |c: &TranslatedClause| {
             let t = self.translator(c.voice);
-            t.clause_ipa(&c.codes, preserve_punctuation, t.options.ipa_separator, t.options.ipa_tie)
+            t.clause_ipa(
+                &c.codes,
+                preserve_punctuation,
+                t.options.ipa_separator,
+                t.options.ipa_tie,
+            )
         };
         self.clauses.iter().map(line).collect()
     }
@@ -280,7 +329,13 @@ impl SsmlDocument<'_> {
 
     /// One `-x` line per clause.
     pub fn mnemonic_lines(&self, sep: Option<char>, tie: Option<char>) -> Result<Vec<String>> {
-        self.clauses.iter().map(|c| self.translator(c.voice).clause_mnemonics(&c.codes, sep, tie)).collect()
+        self.clauses
+            .iter()
+            .map(|c| {
+                self.translator(c.voice)
+                    .clause_mnemonics(&c.codes, sep, tie)
+            })
+            .collect()
     }
 }
 
@@ -311,7 +366,10 @@ impl Translator {
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
     ) -> Result<SsmlDocument<'_>> {
-        let reading = Reading { ssml: true, start: None };
+        let reading = Reading {
+            ssml: true,
+            start: None,
+        };
         self.translate_message(text, settings, reading, load_sound, uri_callback)
     }
 
@@ -332,7 +390,11 @@ impl Translator {
         let env = self.ssml_env(&catalog, load_sound, uri_callback);
         let mut state = self.opening_state(&voices, &catalog, &settings);
         state.skip_marker = start::skip_marker(reading.start);
-        let options = ReaderOptions { ssml: reading.ssml, ..self.reader_options() };
+        let options = ReaderOptions {
+            ssml: reading.ssml,
+            phoneme_input: self.phoneme_input,
+            ..self.reader_options()
+        };
         let mut reader = ClauseReader::new(text, options, SsmlTags::new(state, env));
         start::arm(reading.start, &mut reader);
         let mut doc = SsmlDocument::empty(self);
@@ -357,7 +419,12 @@ impl Translator {
     }
 
     /// The reader's markup state as a message starts.
-    fn opening_state(&self, voices: &[VoiceEntry], catalog: &EntryCatalog<'_>, settings: &SsmlSettings) -> SsmlState {
+    fn opening_state(
+        &self,
+        voices: &[VoiceEntry],
+        catalog: &EntryCatalog<'_>,
+        settings: &SsmlSettings,
+    ) -> SsmlState {
         let variant = crate::voices::variant_file_name(&settings.base_variant);
         let base = self.base_voice(voices, &settings.base_variant);
         let mut state = SsmlState::new(self.speech_defaults(settings), base, &variant);
@@ -365,23 +432,45 @@ impl Translator {
         state
     }
 
-    pub(super) fn translate_source_clause(&self, clause: SourceClause, voice: usize, carry: &mut ClauseCarry) -> Result<TranslatedClause> {
+    pub(super) fn translate_source_clause(
+        &self,
+        clause: SourceClause,
+        voice: usize,
+        carry: &mut ClauseCarry,
+    ) -> Result<TranslatedClause> {
         let terminator = match clause.tone_override {
-            Some(tone) => Terminator::from_bits((clause.terminator.bits() & !0x7000) | (u32::from(tone) << 12)),
+            Some(tone) => Terminator::from_bits(
+                (clause.terminator.bits() & !0x7000) | (u32::from(tone) << 12),
+            ),
             None => clause.terminator,
         };
         let no_tonic = u32::from(terminator.intonation()) == u32::from(INTONATION_NONE);
         let say_as = carry.say_as;
-        let mut codes = self.translate_clause(&clause.text, no_tonic, carry, &clause.charix)?;
         let cut = self.cut_clause_words(&clause.text, &clause.charix, say_as.mode, say_as.digits());
-        super::c_words::apply_cut_words(&mut codes, &cut);
+        let mut codes = self.translate_clause(&clause.text, no_tonic, carry, &cut)?;
         mark_sourceless_words(&mut codes, &cut);
         let abbreviated = clause.terminator.dot_after_last_word()
-            && codes.iter().any(|c| matches!(c.marker, Some(CodeMarker::AbbreviationDot)));
-        let terminator = if abbreviated { terminator.after_abbreviation() } else { terminator };
-        let counters = carry.counts.clause(&clause, terminator, &codes, cut.len() as u32);
+            && codes
+                .iter()
+                .any(|c| matches!(c.marker, Some(CodeMarker::AbbreviationDot)));
+        let terminator = if abbreviated {
+            terminator.after_abbreviation()
+        } else {
+            terminator
+        };
+        let counters = carry
+            .counts
+            .clause(&clause, terminator, &codes, cut.len() as u32);
         let word_ix = cut.iter().map(|w| w.sourceix.max(0) as u32).collect();
-        Ok(TranslatedClause { codes, terminator, eof: clause.eof, voice_after: clause.voice_change, voice, counters, word_ix })
+        Ok(TranslatedClause {
+            codes,
+            terminator,
+            eof: clause.eof,
+            voice_after: clause.voice_change,
+            voice,
+            counters,
+            word_ix,
+        })
     }
 
     fn speech_defaults(&self, settings: &SsmlSettings) -> [i32; N_SPEECH_PARAM] {
@@ -397,8 +486,11 @@ impl Translator {
     }
 
     fn own_voice_entry<'v>(&self, voices: &'v [VoiceEntry]) -> Option<&'v VoiceEntry> {
-        select_voice_by_name(voices, &self.options.lang)
-            .or_else(|| voices.iter().find(|v| v.language.eq_ignore_ascii_case(&self.options.lang)))
+        select_voice_by_name(voices, &self.options.lang).or_else(|| {
+            voices
+                .iter()
+                .find(|v| v.language.eq_ignore_ascii_case(&self.options.lang))
+        })
     }
 
     /// `SetVoiceStack` after `espeak_ng_SetVoiceByName`: the name as given, the identifier of the
@@ -409,10 +501,18 @@ impl Translator {
         let languages = entry
             .map(|v| v.languages.iter().map(|(l, _)| l.clone()).collect())
             .unwrap_or_else(|| vec![self.options.lang.clone()]);
-        let with_variant = |stem: &str, v: &str| if variant.is_empty() { stem.to_string() } else { format!("{stem}+{v}") };
-        let file = crate::voices::load_variant(&self.data_dir, variant).filter(|_| !variant.is_empty());
+        let with_variant = |stem: &str, v: &str| {
+            if variant.is_empty() {
+                stem.to_string()
+            } else {
+                format!("{stem}+{v}")
+            }
+        };
+        let file =
+            crate::voices::load_variant(&self.data_dir, variant).filter(|_| !variant.is_empty());
         BaseVoice {
-            identifier: entry.map(|v| with_variant(&v.file, &crate::voices::variant_file_name(variant))),
+            identifier: entry
+                .map(|v| with_variant(&v.file, &crate::voices::variant_file_name(variant))),
             name: with_variant(&self.options.lang, variant),
             languages,
             current_gender: file.map(|v| variant_gender(v.gender)),
@@ -436,7 +536,11 @@ impl Translator {
     }
 
     /// The phoneme string of one clause in `format`.
-    pub(super) fn clause_line(&self, codes: &[PhonemeCode], format: crate::engine::PhonemeTrace) -> Result<String> {
+    pub(super) fn clause_line(
+        &self,
+        codes: &[PhonemeCode],
+        format: crate::engine::PhonemeTrace,
+    ) -> Result<String> {
         if format.ipa {
             self.clause_ipa(codes, false, format.separator, format.tie)
         } else {
@@ -444,9 +548,15 @@ impl Translator {
         }
     }
 
-    fn clause_ipa(&self, codes: &[PhonemeCode], preserve_punctuation: bool, separator: Option<char>, tie: Option<char>) -> Result<String> {
+    fn clause_ipa(
+        &self,
+        codes: &[PhonemeCode],
+        preserve_punctuation: bool,
+        separator: Option<char>,
+        tie: Option<char>,
+    ) -> Result<String> {
         let loaded = self.loaded_data()?;
-        let codes = super::lower_stress_before_emphasis(&without_sourceless_gaps(codes), &loaded.phdata);
+        let codes = self.lowered_codes(codes, &loaded.phdata);
         let ipa = super::phoneme_ipa::codes_to_ipa_opts(
             &codes,
             &loaded.phdata,
@@ -459,11 +569,35 @@ impl Translator {
         Ok(ipa.trim_end_matches('\n').replace('\n', " "))
     }
 
-    fn clause_mnemonics(&self, codes: &[PhonemeCode], sep: Option<char>, tie: Option<char>) -> Result<String> {
+    fn clause_mnemonics(
+        &self,
+        codes: &[PhonemeCode],
+        sep: Option<char>,
+        tie: Option<char>,
+    ) -> Result<String> {
         let loaded = self.loaded_data()?;
-        let codes = super::lower_stress_before_emphasis(&without_sourceless_gaps(codes), &loaded.phdata);
-        let x = crate::phoneme_text::format_mnemonics(&codes, &loaded.phdata, sep, tie, &self.data_dir, &self.options.lang);
+        let codes = self.lowered_codes(codes, &loaded.phdata);
+        let x = crate::phoneme_text::format_mnemonics(
+            &codes,
+            &loaded.phdata,
+            sep,
+            tie,
+            &self.data_dir,
+            &self.options.lang,
+        );
         Ok(x.trim_end_matches('\n').replace('\n', " "))
+    }
+
+    fn lowered_codes(
+        &self,
+        codes: &[PhonemeCode],
+        phdata: &crate::phoneme::PhonemeData,
+    ) -> Vec<PhonemeCode> {
+        let codes = without_sourceless_gaps(codes);
+        if crate::dictionary::rules::tone_language(&self.options.lang) {
+            return codes.to_vec();
+        }
+        super::lower_stress_before_emphasis(&codes, phdata, &self.data_dir, &self.options.lang)
     }
 }
 
@@ -500,7 +634,11 @@ impl<'a> SsmlDocument<'a> {
                 }
                 voice = self.voice_for(id, voices, caps);
                 if let Some(entry) = voice_file_entry(all_voices, id) {
-                    reader.tags_mut().state.voice.voice_loaded(language_names(entry), id);
+                    reader
+                        .tags_mut()
+                        .state
+                        .voice
+                        .voice_loaded(language_names(entry), id);
                 }
             }
             self.clauses.push(translated);
@@ -521,7 +659,9 @@ impl<'a> SsmlDocument<'a> {
         reader.tags_mut().state.reading_clause = self.clauses.len();
         let clause = reader.next_clause(&ClauseLang(self.translator(voice)));
         let unspoken = reader.skipping();
-        let mut translated = self.translator(voice).translate_source_clause(clause, voice, carry)?;
+        let mut translated = self
+            .translator(voice)
+            .translate_source_clause(clause, voice, carry)?;
         if unspoken && start::skip(start, reader, &mut translated) {
             self.skipped += 1;
         }
@@ -542,11 +682,19 @@ impl<'a> SsmlDocument<'a> {
             return ix + 1;
         }
         let file = id.split('+').next().unwrap_or(id);
-        let lang = voices.iter().find(|v| v.file == file).map(|v| v.language.clone());
-        let own = lang.as_deref() == Some(self.base.options.lang.as_str()) || self.base_id_is(file, voices);
+        let lang = voices
+            .iter()
+            .find(|v| v.file == file)
+            .map(|v| v.language.clone());
+        let own = lang.as_deref() == Some(self.base.options.lang.as_str())
+            || self.base_id_is(file, voices);
         let dir = &self.base.data_dir;
-        let tr = match lang.filter(|_| !own).and_then(|l| Translator::new(&l, Some(dir)).ok()) {
+        let tr = match lang
+            .filter(|_| !own)
+            .and_then(|l| Translator::new(&l, Some(dir)).ok())
+        {
             Some(mut tr) => {
+                tr.set_phoneme_input(self.base.phoneme_input);
                 tr.options.emphasize_allcaps = caps;
                 tr
             }
@@ -558,7 +706,9 @@ impl<'a> SsmlDocument<'a> {
     }
 
     fn base_id_is(&self, file: &str, voices: &[VoiceEntry]) -> bool {
-        self.base.own_voice_entry(voices).is_some_and(|v| v.file == file)
+        self.base
+            .own_voice_entry(voices)
+            .is_some_and(|v| v.file == file)
     }
 }
 
@@ -570,7 +720,12 @@ fn voice_file_entry<'v>(voices: &'v [VoiceEntry], id: &str) -> Option<&'v VoiceE
 
 /// `voice_languages` after `LoadVoice`: every `language` line except `variant`.
 fn language_names(entry: &VoiceEntry) -> Vec<String> {
-    entry.languages.iter().filter(|(l, _)| l != "variant").map(|(l, _)| l.clone()).collect()
+    entry
+        .languages
+        .iter()
+        .filter(|(l, _)| l != "variant")
+        .map(|(l, _)| l.clone())
+        .collect()
 }
 
 fn pause_factors(wpm: i32) -> (i32, i32) {
@@ -584,7 +739,9 @@ pub(super) struct ClauseLang<'a>(pub(super) &'a Translator);
 
 fn translator_name(lang: &str) -> u32 {
     let base = super::primary_bcp47_subtag(lang);
-    base.bytes().take(3).fold(0, |acc, b| (acc << 8) | u32::from(b))
+    base.bytes()
+        .take(3)
+        .fold(0, |acc, b| (acc << 8) | u32::from(b))
 }
 
 impl ReaderLang for ClauseLang<'_> {
@@ -596,6 +753,10 @@ impl ReaderLang for ClauseLang<'_> {
         self.0.options.number_grammar.ordinals.dot_marks_ordinal
     }
 
+    fn lowercase_sentence(&self) -> bool {
+        self.0.options.number_grammar.lowercase_sentence
+    }
+
     fn ignore_or_replace(&self, _c: u32) -> CharMap {
         CharMap::Keep
     }
@@ -604,29 +765,61 @@ impl ReaderLang for ClauseLang<'_> {
         let dict = self.0.load_dictionary()?;
         crate::dictionary::lookup::lookup(&dict, word, &Default::default())?;
         let loaded = self.0.loaded_data().ok()?;
-        let found = super::word_to_phonemes(word, &dict, &loaded.phdata, &loaded.stress_opts, &self.0.options);
+        let found = super::word_to_phonemes(
+            word,
+            &dict,
+            &loaded.phdata,
+            &loaded.stress_opts,
+            &self.0.options,
+        );
         let phonemes: Vec<u8> = found.phonemes.into_iter().filter(|&b| b != 0).collect();
-        (!phonemes.is_empty()).then(|| self.0.phoneme_mode_text(&phonemes)).flatten()
+        (!phonemes.is_empty())
+            .then(|| self.0.phoneme_mode_text(&phonemes))
+            .flatten()
     }
 
     /// C `LookupCharName`: with `only`, the character's own list entry and nothing else.
     fn lookup_char_name(&self, c: u32, only: bool) -> String {
-        let Some(c) = char::from_u32(c) else { return String::new() };
-        let named = match only {
-            true => self.lookup_special(&c.to_string()),
-            false => self.0.char_name_phonemes(c).and_then(|ph| self.0.phoneme_mode_text(&ph)),
+        let Some(c) = char::from_u32(c) else {
+            return String::new();
         };
-        named.unwrap_or_default()
+        if only {
+            return self.lookup_special(&c.to_string()).unwrap_or_default();
+        }
+        let own = self
+            .0
+            .char_name_phonemes(c)
+            .filter(|ph| ph.first() != Some(&crate::phoneme::PHON_SWITCH));
+        own.and_then(|ph| self.0.phoneme_mode_text(&ph))
+            .or_else(|| self.0.english_char_name(c))
+            .unwrap_or_else(|| format!("[{}(X1)(X1)(X1)]]", super::PHONEME_TEXT_MARK))
     }
 }
 
 impl Translator {
     /// C `DecodeWithPhonemeMode`: phonemes as text the translator reads back verbatim.
     fn phoneme_mode_text(&self, phonemes: &[u8]) -> Option<String> {
+        let text = self.decoded_name(phonemes)?;
+        Some(format!("[{}{text}]]", super::PHONEME_TEXT_MARK))
+    }
+
+    fn decoded_name(&self, phonemes: &[u8]) -> Option<String> {
         let loaded = self.loaded_data().ok()?;
-        let codes: Vec<PhonemeCode> =
-            phonemes.iter().filter(|&&b| b != 0).map(|&b| PhonemeCode { code: b, ..Default::default() }).collect();
-        let text = crate::phoneme_text::format_mnemonics(&codes, &loaded.phdata, None, None, &self.data_dir, &self.options.lang);
-        Some(format!("[[{}]]", text.trim()))
+        let decoded = crate::dictionary::decode_phonemes(phonemes, &loaded.phdata);
+        Some(decoded.strip_prefix("* ").unwrap_or(&decoded).to_string())
+    }
+
+    /// C `LookupCharName`'s second try: the English name, between switches to English and back.
+    fn english_char_name(&self, c: char) -> Option<String> {
+        let own = super::primary_bcp47_subtag(&self.options.lang);
+        if own == "en" {
+            return None;
+        }
+        let english = Translator::new("en", Some(&self.data_dir)).ok()?;
+        let name = english.decoded_name(&english.listed_char_name_phonemes(c)?)?;
+        Some(format!(
+            "[{}_^_en {name} _^_{own}]]",
+            super::PHONEME_TEXT_MARK
+        ))
     }
 }

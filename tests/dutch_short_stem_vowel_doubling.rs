@@ -4,6 +4,7 @@
 
 #[path = "common/bundled.rs"]
 mod bundled;
+mod repo_data;
 
 fn mnemonics(text: &str) -> Option<String> {
     bundled::mnemonics("nl", "nl", text, " ")
@@ -11,7 +12,11 @@ fn mnemonics(text: &str) -> Option<String> {
 
 #[test]
 fn two_letter_stems_double_their_vowel() {
-    let cases = [("open", "_!'o:p@n"), ("opent", "_!'o:p@nt"), ("graden", "Qr'a:d@n")];
+    let cases = [
+        ("open", "_!'o:p@n"),
+        ("opent", "_!'o:p@nt"),
+        ("graden", "Qr'a:d@n"),
+    ];
     for (text, want) in cases {
         let Some(got) = mnemonics(text) else {
             eprintln!("[SKIP] no nl data");

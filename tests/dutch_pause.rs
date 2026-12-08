@@ -3,6 +3,7 @@
 
 #[path = "common/bundled.rs"]
 mod bundled;
+mod repo_data;
 
 fn mnemonics(text: &str) -> Option<String> {
     bundled::mnemonics("nl", "nl", text, " ")
@@ -18,7 +19,10 @@ fn brk_words_lose_their_pause_at_the_end_of_a_clause() {
         ("op", "_|'Op"),
         ("aan.", "_|'a:n"),
         ("ik zie die", "_|Ik z'i di"),
-        ("hij kijkt naar de ster in", "hEI k'EIkt na:r d@ st'Er _|'In"),
+        (
+            "hij kijkt naar de ster in",
+            "hEI k'EIkt na:r d@ st'Er _|'In",
+        ),
         ("kijk, op", "k'EIk _|'Op"),
         ("die man", "_!di m'An"),
         ("met hem", "_!mEt h'Em"),

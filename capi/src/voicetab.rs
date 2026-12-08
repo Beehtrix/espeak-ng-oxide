@@ -70,7 +70,12 @@ impl VoiceTable {
         }
         let mut ptrs: Vec<*const EspeakVoice> = voices.iter().map(|v| v as *const _).collect();
         ptrs.push(ptr::null());
-        VoiceTable { _strings: strings, _languages: languages, voices, ptrs }
+        VoiceTable {
+            _strings: strings,
+            _languages: languages,
+            voices,
+            ptrs,
+        }
     }
 
     pub fn list_ptr(&self) -> *const *const EspeakVoice {
@@ -78,6 +83,8 @@ impl VoiceTable {
     }
 
     pub fn first(&self) -> *mut EspeakVoice {
-        self.voices.first().map_or(ptr::null_mut(), |v| v as *const _ as *mut _)
+        self.voices
+            .first()
+            .map_or(ptr::null_mut(), |v| v as *const _ as *mut _)
     }
 }

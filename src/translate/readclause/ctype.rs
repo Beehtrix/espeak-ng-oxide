@@ -37,8 +37,11 @@ pub fn is_blank(c: char) -> bool {
     space(u32::from(c))
 }
 
+/// C `iswpunct`; the soft hyphen, which `chars_ignore` deletes, is never announced.
 pub fn punct(c: u32) -> bool {
-    of(c).is_some_and(|c| !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control())
+    of(c).is_some_and(|c| {
+        !c.is_alphanumeric() && !c.is_whitespace() && !c.is_control() && c != '\u{ad}'
+    })
 }
 
 /// C `IsAlpha`.

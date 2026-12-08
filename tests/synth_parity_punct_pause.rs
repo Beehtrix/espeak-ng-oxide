@@ -5,6 +5,8 @@
 // master (f0fb11a8): sample counts and FNV-1a hashes of the sample bytes were
 // measured from the C binary with `-w`.
 
+mod repo_data;
+
 #[path = "common/voice_cases.rs"]
 mod voice_cases;
 
@@ -24,6 +26,9 @@ const CASES: &[(&str, usize, u64)] = &[
 
 #[test]
 fn clause_terminator_pauses_match_c() {
-    let cases: Vec<_> = CASES.iter().map(|&(text, samples, hash)| ("en", text, samples, hash)).collect();
+    let cases: Vec<_> = CASES
+        .iter()
+        .map(|&(text, samples, hash)| ("en", text, samples, hash))
+        .collect();
     check_voices(&cases);
 }

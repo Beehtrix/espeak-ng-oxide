@@ -8,20 +8,19 @@
 // "um"` is `ũŋ` (the letter-to-sound rules, unstressed).
 //
 // Values from a locally built upstream `espeak-ng` (`f0fb11a8`).
-// Skips when the pt voice data is absent.
+// Skips when `espeak-ng-data` is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
 fn pt() -> Option<Translator> {
-    Translator::new("pt", None).ok()
+    repo_data::load(|dir| Translator::new("pt", Some(dir)))
 }
 
 #[test]
 fn portuguese_cardinals_come_from_the_list() {
-    let Some(t) = pt() else {
-        eprintln!("[SKIP] no pt data");
-        return;
-    };
+    let Some(t) = pt() else { return };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     let cases: &[(&str, &str)] = &[
         ("1", "ˈum"),
@@ -53,10 +52,7 @@ fn portuguese_cardinals_come_from_the_list() {
 
 #[test]
 fn portuguese_decimals_read_with_virgula() {
-    let Some(t) = pt() else {
-        eprintln!("[SKIP] no pt data");
-        return;
-    };
+    let Some(t) = pt() else { return };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     // Comma is the decimal separator, and a fraction of at most two digits is
     // read as one number (upstream `NUM_DFRACTION_2`): "3,14" is "três vírgula

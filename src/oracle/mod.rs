@@ -47,7 +47,9 @@ fn wav_to_pcm(wav: &[u8]) -> Option<Vec<i16>> {
     }
     Some(
         wav[44..]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]))
             .collect(),
     )
@@ -134,11 +136,16 @@ fn ensure_initialized(inner: &mut OracleInner) {
     // was built from a different version than the system data leads to
     // "Invalid instruction" warnings and potential SIGSEGV.
     let path_cstr = maybe_data_path().map(|p| CString::new(p).unwrap());
+    // SAFETY: the path is null or a live C string, and the caller holds the
+    // `ORACLE` lock, so no other thread is inside the C library.
     unsafe {
         let path_ptr = path_cstr.as_ref().map_or(std::ptr::null(), |s| s.as_ptr());
         espeak_ng_InitializePath(path_ptr);
         let status = espeak_ng_Initialize(std::ptr::null_mut());
-        assert_eq!(status, 0, "espeak_ng_Initialize failed with status {status}");
+        assert_eq!(
+            status, 0,
+            "espeak_ng_Initialize failed with status {status}"
+        );
 
         // ENOUTPUT_MODE_SYNCHRONOUS = 0x0001
         let status = espeak_ng_InitializeOutput(0x0001, 0, std::ptr::null());
@@ -158,6 +165,7 @@ fn ensure_voice(inner: &mut OracleInner, lang: &str) {
         return;
     }
     let cname = CString::new(lang).expect("lang must not contain interior nuls");
+    // SAFETY: `cname` is a live C string and `inner` comes from the `ORACLE` lock.
     let status = unsafe { espeak_ng_SetVoiceByName(cname.as_ptr()) };
     assert_eq!(
         status, 0,
@@ -196,19 +204,15 @@ pub fn text_to_ipa(lang: &str, text: &str) -> String {
 
     // espeak_TextToPhonemes walks a pointer through the input text,
     // clause by clause, and sets the pointer to NULL at the end of the text.
+    // SAFETY: `ptr` walks the live `c_text` under the `ORACLE` lock, and each
+    // result is copied before the next call overwrites it.
     unsafe {
         loop {
-            let result = espeak_TextToPhonemes(
-                &mut ptr,
-                ESPEAK_CHARS_UTF8,
-                ESPEAK_PHONEMES_IPA,
-            );
+            let result = espeak_TextToPhonemes(&mut ptr, ESPEAK_CHARS_UTF8, ESPEAK_PHONEMES_IPA);
             if result.is_null() {
                 break;
             }
-            let part = CStr::from_ptr(result)
-                .to_string_lossy()
-                .into_owned();
+            let part = CStr::from_ptr(result).to_string_lossy().into_owned();
             if !part.trim().is_empty() {
                 ipa_parts.push(part);
             }
@@ -242,18 +246,12 @@ pub fn text_to_ipa_cli(lang: &str, text: &str) -> Result<String, String> {
         ));
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Synthesize `text` to raw 16-bit PCM samples using the C library.
+/// Synthesize `text` to raw 16-bit PCM samples with the `espeak-ng` binary.
 ///
-/// Returns `(samples, sample_rate)`.
-///
-/// # Status
-/// Not yet implemented – synthesis via the callback API is more complex
-/// than phoneme conversion.  This stub returns an empty buffer.
+/// Returns `(samples, sample_rate)`; the samples are empty if the binary fails.
 pub fn text_to_pcm(_lang: &str, _text: &str) -> (Vec<i16>, u32) {
     let lang = _lang;
     let text = _text;

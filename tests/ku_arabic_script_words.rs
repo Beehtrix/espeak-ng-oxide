@@ -3,12 +3,13 @@
 // `FLAG_SPELLWORD` from the second translator).  Expected strings come from C
 // espeak-ng master (f0fb11a8).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn arabic_word_with_an_unknown_letter_is_spelled_in_kurdish() {
-    let Ok(t) = Translator::new("ku", None) else {
-        eprintln!("[SKIP] no ku data");
+    let Some(t) = repo_data::load(|dir| Translator::new("ku", Some(dir))) else {
         return;
     };
     let cases = [
@@ -18,7 +19,10 @@ fn arabic_word_with_an_unknown_letter_is_spelled_in_kurdish() {
             " (en)ˈaɹəbɪk(ku)bˈaːʔ (en)ˈaɹəbɪk(ku)tipaʃɛʃdɛpˈendʒ (en)ˈaɹəbɪk(ku)rˈaʊːʔ",
         ),
         ("ڕ", "(en)ˈaɹəbɪk(ku)tipaʃɛʃnɛhpˈendʒ"),
-        ("ژێ", " (en)ˈaɹəbɪk(ku)tipaʃɛʃnɛhhɛjʃt (en)ˈaɹəbɪk(ku)tipaʃɛʃdʒˈeɛ"),
+        (
+            "ژێ",
+            " (en)ˈaɹəbɪk(ku)tipaʃɛʃnɛhhɛjʃt (en)ˈaɹəbɪk(ku)tipaʃɛʃdʒˈeɛ",
+        ),
         ("هو", "(ar)hˈuwa(ku)"),
         ("ەر", "(ar)r(ku)"),
         ("ڕوو", "(ar)ww(ku)"),

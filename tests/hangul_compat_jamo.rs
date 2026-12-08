@@ -5,6 +5,7 @@
 // `espeak-ng -v ko -w out.wav <text>` (sample count and FNV-1a 64 hash of the PCM bytes),
 // C f0fb11a8.
 
+mod repo_data;
 #[path = "common/spoken.rs"]
 mod spoken;
 
@@ -23,10 +24,11 @@ const CASES: [Case; 5] = [
 
 #[test]
 fn compatibility_jamo_are_read_as_jamo() {
-    if !std::path::Path::new("espeak-ng-data/ko_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("ko_dict"))).is_none() {
         return;
     }
-    let cases = CASES.map(|(input, x, ipa, samples, hash)| (vec!["-v", "ko"], input, (x, ipa, 2 * samples, hash)));
+    let cases = CASES.map(|(input, x, ipa, samples, hash)| {
+        (vec!["-v", "ko"], input, (x, ipa, 2 * samples, hash))
+    });
     assert_spoken((&["-D"], &[]), cases);
 }

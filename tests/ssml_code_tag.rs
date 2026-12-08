@@ -4,6 +4,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", "-m", "-v", "en", flag, text])
@@ -14,8 +16,7 @@ fn run(flag: &str, text: &str) -> String {
 
 #[test]
 fn code_tag_joins_the_text_around_it() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let cases = [

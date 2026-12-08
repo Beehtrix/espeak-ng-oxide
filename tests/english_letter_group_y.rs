@@ -1,21 +1,20 @@
 // English redefines letter group Y as "aeiouy" (tr_languages.c, SetLetterBits(tr, 6, ...)); other Latin languages keep "eiy". Rules like "_) x (Y" and "_) kn (Y" depend on it.
 // Values from a locally built upstream `espeak-ng` 1.52.0.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn en() -> Option<Translator> {
-    let t = Translator::new("en", Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new("en", Some(dir)))
 }
 
 fn check(cases: &[(&str, &str)]) {
     let Some(t) = en() else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(&got, want, "word {word:?}");
     }
 }

@@ -5,16 +5,12 @@
 // `count_characters` with the sentence count, a SAMPLERATE at the start and after each voice
 // change, and a PLAY one past the end of its clause.
 
-use std::path::Path;
+mod repo_data;
 
 use espeak_ng::{EspeakNg, EventKind};
 
 fn engine(accept_audio: bool) -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let mut e = EspeakNg::builder().voice("en").data_dir(dir).build().ok()?;
+    let mut e = repo_data::load(|dir| EspeakNg::builder().voice("en").data_dir(dir).build())?;
     e.set_markup(true);
     if accept_audio {
         e.set_uri_callback(Some(Box::new(|_, _| 0)));
@@ -24,7 +20,9 @@ fn engine(accept_audio: bool) -> Option<EspeakNg> {
 
 /// `type pos len ms sample value` of the END, SAMPLERATE and PLAY events.
 fn lines(text: &str, accept_audio: bool) -> Option<Vec<String>> {
-    let (_, _, events) = engine(accept_audio)?.synth_with_events(text).ok()?;
+    let (_, _, events) = engine(accept_audio)?
+        .synth_with_events(text)
+        .expect("synth");
     Some(
         events
             .iter()
@@ -35,7 +33,10 @@ fn lines(text: &str, accept_audio: bool) -> Option<Vec<String>> {
                     EventKind::Play(uri) => (4, format!("name={uri}")),
                     _ => return None,
                 };
-                Some(format!("{ty} {} {} {} {} {value}", e.text_position, e.length, e.audio_position_ms, e.sample))
+                Some(format!(
+                    "{ty} {} {} {} {} {value}",
+                    e.text_position, e.length, e.audio_position_ms, e.sample
+                ))
             })
             .collect(),
     )
@@ -43,13 +44,17 @@ fn lines(text: &str, accept_audio: bool) -> Option<Vec<String>> {
 
 #[test]
 fn plain_words_end_at_the_text_length() {
-    let Some(got) = lines("hello world", false) else { return };
+    let Some(got) = lines("hello world", false) else {
+        return;
+    };
     assert_eq!(got, ["8 0 0 0 0 num=22050", "5 11 0 1028 22675 num=1"]);
 }
 
 #[test]
 fn each_sentence_clause_ends_with_its_count() {
-    let Some(got) = lines("<s>One</s><s>Two</s>", false) else { return };
+    let Some(got) = lines("<s>One</s><s>Two</s>", false) else {
+        return;
+    };
     assert_eq!(
         got,
         [
@@ -65,7 +70,9 @@ fn each_sentence_clause_ends_with_its_count() {
 
 #[test]
 fn accepted_audio_plays_one_past_the_clause_end() {
-    let Some(got) = lines("one <audio src=\"x.wav\">alt</audio> two", true) else { return };
+    let Some(got) = lines("one <audio src=\"x.wav\">alt</audio> two", true) else {
+        return;
+    };
     assert_eq!(
         got,
         [
@@ -80,7 +87,9 @@ fn accepted_audio_plays_one_past_the_clause_end() {
 
 #[test]
 fn a_voice_change_reports_the_sample_rate_again() {
-    let Some(got) = lines("hello <voice xml:lang=\"de\">welt</voice> end", false) else { return };
+    let Some(got) = lines("hello <voice xml:lang=\"de\">welt</voice> end", false) else {
+        return;
+    };
     assert_eq!(
         got,
         [

@@ -35,16 +35,32 @@ fn run_fill(name: &str, unit: &str, bytes: usize, lang: &str) -> (Duration, Vec<
         .expect("run cli");
     let elapsed = start.elapsed();
     let _ = std::fs::remove_file(&path);
-    assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{name}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     (elapsed, out.stdout)
 }
 
 /// The fastest of three runs at `small` against up to three runs at `large`, one after the other.
-fn assert_linear_between(name: &str, unit: &str, lang: &str, small: usize, large: usize) -> Vec<u8> {
+fn assert_linear_between(
+    name: &str,
+    unit: &str,
+    lang: &str,
+    small: usize,
+    large: usize,
+) -> Vec<u8> {
     // A debug build is about ten times slower, so it gets an eighth of the input; the ratio
     // still separates linear from quadratic growth.
-    let (small, large) = if cfg!(debug_assertions) { (small / 8, large / 8) } else { (small, large) };
-    let _alone = ONE_GUARD_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (small, large) = if cfg!(debug_assertions) {
+        (small / 8, large / 8)
+    } else {
+        (small, large)
+    };
+    let _alone = ONE_GUARD_AT_A_TIME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let fastest = (0..3)
         .map(|_| run_fill(&format!("{name}_small"), unit, small, lang).0)
         .min()
@@ -56,7 +72,10 @@ fn assert_linear_between(name: &str, unit: &str, lang: &str, small: usize, large
     for _ in 0..3 {
         let (elapsed, out) = run_fill(&format!("{name}_large"), unit, large, lang);
         if elapsed < bound {
-            eprintln!("{name}: growth {:.1}x of {GROWTH}x allowed", elapsed.as_secs_f64() / fastest.max(FLOOR).as_secs_f64());
+            eprintln!(
+                "{name}: growth {:.1}x of {GROWTH}x allowed",
+                elapsed.as_secs_f64() / fastest.max(FLOOR).as_secs_f64()
+            );
             return out;
         }
         seen.push(elapsed);
@@ -118,7 +137,11 @@ fn irish_capitals_inside_one_endless_word_are_linear() {
 /// the whole clause per symbol after it.
 #[test]
 fn clauses_of_symbols_without_a_word_are_linear() {
-    for (name, unit) in [("colon_slashes", "://"), ("colon_slash", ":/"), ("tildes", "~ ")] {
+    for (name, unit) in [
+        ("colon_slashes", "://"),
+        ("colon_slash", ":/"),
+        ("tildes", "~ "),
+    ] {
         assert_linear_between(name, unit, "en", 200_000, 1_600_000);
     }
 }
@@ -138,7 +161,11 @@ fn dotted_abbreviations_followed_by_a_letter_are_linear() {
 
 #[test]
 fn language_switched_words_load_their_data_once() {
-    for (name, unit) in [("arabic", "مرحبا "), ("hindi", "नमस्ते "), ("korean", "한국어 ")] {
+    for (name, unit) in [
+        ("arabic", "مرحبا "),
+        ("hindi", "नमस्ते "),
+        ("korean", "한국어 "),
+    ] {
         assert_linear_between(name, unit, "en", 25_000, 200_000);
     }
 }

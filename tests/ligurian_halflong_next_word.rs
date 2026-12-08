@@ -2,12 +2,13 @@
 // phonemes ahead, also when the next word follows. Expected strings are from C
 // espeak-ng master f0fb11a8.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn half_long_nasal_before_a_final_vowel_with_a_following_word() {
-    let Some(t) = Translator::new("lij", None).ok() else {
-        eprintln!("[SKIP] no lij data");
+    let Some(t) = repo_data::load(|dir| Translator::new("lij", Some(dir))) else {
         return;
     };
     let cases = [
@@ -18,7 +19,7 @@ fn half_long_nasal_before_a_final_vowel_with_a_following_word() {
         ),
     ];
     for (text, want) in cases {
-        let got = t.text_to_ipa(text).unwrap_or_default();
+        let got = t.text_to_ipa(text).unwrap();
         assert_eq!(got, want, "{text}");
     }
 }

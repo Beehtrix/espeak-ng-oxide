@@ -30,8 +30,5 @@ fn bulgarian_unstressed_a_before_stressed_vowel_keeps_its_quality() {
 fn belarusian_letter_names_come_from_the_dictionary() {
     assert_eq!(ipa("be", "д"), "dˈɛ");
     assert_eq!(ipa("be", "в г"), "vɛ ɣˈɛ");
-    assert_eq!(
-        ipa("be", "дѣло"),
-        "dɛ lˈetəʈ͡ʂatˈɨrɨʂˈɛsʲt͡sʲtrˈɨ ɛl ɔ"
-    );
+    assert_eq!(ipa("be", "дѣло"), "dɛ lˈetəʈ͡ʂatˈɨrɨʂˈɛsʲt͡sʲtrˈɨ ɛl ɔ");
 }

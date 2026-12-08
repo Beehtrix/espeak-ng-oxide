@@ -5,6 +5,7 @@
 // `espeak-ng -v ca -w out.wav <text>` (sample count and FNV-1a 64 hash of the PCM bytes),
 // C f0fb11a8.
 
+mod repo_data;
 #[path = "common/spoken.rs"]
 mod spoken;
 
@@ -20,10 +21,11 @@ const CASES: [Case; 2] = [
 
 #[test]
 fn a_stray_apostrophe_is_not_read_as_its_dictionary_name() {
-    if !std::path::Path::new("espeak-ng-data/ca_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("ca_dict"))).is_none() {
         return;
     }
-    let cases = CASES.map(|(input, x, ipa, samples, hash)| (vec!["-v", "ca"], input, (x, ipa, 2 * samples, hash)));
+    let cases = CASES.map(|(input, x, ipa, samples, hash)| {
+        (vec!["-v", "ca"], input, (x, ipa, 2 * samples, hash))
+    });
     assert_spoken((&["-D"], &[]), cases);
 }

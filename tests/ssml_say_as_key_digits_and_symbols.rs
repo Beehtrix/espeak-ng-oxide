@@ -7,6 +7,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(lang: &str, flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", flag, "-m", "-v", lang, text])
@@ -20,20 +22,29 @@ const CASES: [(&str, &str, &str, &str); 12] = [
     ("en", "abc123", "ˈabk wˈɒntˈuːθɹˈiː", "'abk w'0nt'u:_!Tr'i:"),
     ("en", "F123", "ˈɛf wˈɒntˈuːθɹˈiː", "'Ef_! w'0nt'u:_!Tr'i:"),
     ("en", "20", "tˈuːzˈiəɹəʊ", "t'u:z'i@roU_!"),
-    ("en", "007", "zˈiəɹəʊzˈiəɹəʊsˈɛvən", "z'i@roUz'i@roU_!s'Ev@n"),
+    (
+        "en",
+        "007",
+        "zˈiəɹəʊzˈiəɹəʊsˈɛvən",
+        "z'i@roUz'i@roU_!s'Ev@n",
+    ),
     ("en", "12", "twˈɛlv", "tw'Elv"),
     ("de", "45", "fˈiːɾfˈʏnf", "f'i:rf'ynf_!"),
     ("es", "456", "kwˈatɾoθˈinkosˈeɪs", "kw'at**oT'inko_!s'eIs"),
     ("en", "+", "plˈuːz", "pl'u:z"),
     ("en", "ctrl+c", "ktrl plˈuːz sˈiː", "ktrl pl'u:z s'i:_!"),
-    ("en", "alt+f4", "ˈɒlt plˈuːz ˈɛf fˈɔː", "'0lt pl'u:z 'Ef_! f'o@_!"),
+    (
+        "en",
+        "alt+f4",
+        "ˈɒlt plˈuːz ˈɛf fˈɔː",
+        "'0lt pl'u:z 'Ef_! f'o@_!",
+    ),
     ("de", "ctrl+c", "ktɾl plˈʊs tsˈeː", "ktrl pl'Us ts'e:_!"),
 ];
 
 #[test]
 fn key_digits_and_symbols_read_like_c() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = CASES

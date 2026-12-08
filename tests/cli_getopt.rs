@@ -19,7 +19,10 @@ fn run(args: &[&str]) -> (Option<i32>, String, String) {
 }
 
 fn rejected(args: &[&str], message: &str) {
-    assert_eq!(run(args), (Some(0), String::new(), format!("{BIN}: {message}\n")));
+    assert_eq!(
+        run(args),
+        (Some(0), String::new(), format!("{BIN}: {message}\n"))
+    );
 }
 
 fn spoken(args: &[&str], phonemes: &str) {
@@ -46,7 +49,10 @@ fn missing_arguments() {
 
 #[test]
 fn argument_on_a_flag_option() {
-    rejected(&["--stdout=x"], "option '--stdout' doesn't allow an argument");
+    rejected(
+        &["--stdout=x"],
+        "option '--stdout' doesn't allow an argument",
+    );
     rejected(&["--ver=3"], "option '--version' doesn't allow an argument");
 }
 
@@ -56,7 +62,10 @@ fn ambiguous_abbreviations_list_the_candidates() {
         &["--s"],
         "option '--s' is ambiguous; possibilities: '--stdin' '--stdout' '--split' '--sep' '--ssml-break'",
     );
-    rejected(&["--st"], "option '--st' is ambiguous; possibilities: '--stdin' '--stdout'");
+    rejected(
+        &["--st"],
+        "option '--st' is ambiguous; possibilities: '--stdin' '--stdout'",
+    );
     rejected(
         &["--p"],
         "option '--p' is ambiguous; possibilities: '--punct' '--path' '--phonout' '--pho'",

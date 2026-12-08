@@ -10,19 +10,18 @@
 //
 // Values from a locally built upstream `espeak-ng` (`ba90c8e`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    let t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 /// Catalan: no automatic secondary stress, so the pre-stress vowels reduce.
 #[test]
 fn catalan_has_no_automatic_secondary_stress() {
     let Some(ca) = tr("ca") else {
-        eprintln!("[SKIP] no ca data");
         return;
     };
     let cases: &[(&str, &str)] = &[
@@ -66,7 +65,6 @@ fn spanish_keeps_its_secondary_stress() {
 #[test]
 fn papiamento_has_its_own_flags() {
     let Some(pap) = tr("pap") else {
-        eprintln!("[SKIP] no pap data");
         return;
     };
     assert_eq!(pap.text_to_ipa("animal").unwrap(), "animˈal");

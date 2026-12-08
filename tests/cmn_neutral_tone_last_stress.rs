@@ -7,14 +7,23 @@
 use std::process::Command;
 
 fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 fn wav(text: &str, tag: &str) -> Vec<u8> {
     let path = std::env::temp_dir().join(format!("cmn_neutral_{}_{tag}.wav", std::process::id()));
     let data = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(["-w", path.to_str().expect("utf-8 path"), "-v", "cmn", "--", text])
+        .args([
+            "-w",
+            path.to_str().expect("utf-8 path"),
+            "-v",
+            "cmn",
+            "--",
+            text,
+        ])
         .env("ESPEAK_DATA_PATH", data)
         .status()
         .expect("run cli");

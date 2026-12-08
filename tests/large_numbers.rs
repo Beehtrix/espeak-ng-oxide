@@ -6,30 +6,48 @@
 // (up to 10^18 for languages that have the words); a language that stops
 // earlier folds the excess into its highest scale rather than dropping it.
 
+mod repo_data;
+
 use espeak_ng::Translator;
+
+fn load(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
 
 #[test]
 fn english_reads_trillion_quadrillion_quintillion() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = load("en") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
 
     let trillion = ipa("1000000000000");
-    assert!(trillion.contains("tɹˈɪliən"), "10^12 should be 'trillion': {trillion}");
+    assert!(
+        trillion.contains("tɹˈɪliən"),
+        "10^12 should be 'trillion': {trillion}"
+    );
     // The old bug produced "ten hundred billion" — guard against its return.
-    assert!(!trillion.contains("hˈʌndɹɪd"), "10^12 must not read '…hundred billion': {trillion}");
+    assert!(
+        !trillion.contains("hˈʌndɹɪd"),
+        "10^12 must not read '…hundred billion': {trillion}"
+    );
 
-    assert!(ipa("1000000000000000").contains("kwɒdɹ"), "10^15 should be 'quadrillion': {}", ipa("1000000000000000"));
-    assert!(ipa("1000000000000000000").contains("kwɪnt"), "10^18 should be 'quintillion': {}", ipa("1000000000000000000"));
+    assert!(
+        ipa("1000000000000000").contains("kwɒdɹ"),
+        "10^15 should be 'quadrillion': {}",
+        ipa("1000000000000000")
+    );
+    assert!(
+        ipa("1000000000000000000").contains("kwɪnt"),
+        "10^18 should be 'quintillion': {}",
+        ipa("1000000000000000000")
+    );
     assert_eq!(ipa("2000000000000"), "tˈuː tɹˈɪliən", "two trillion");
 }
 
 #[test]
 fn billion_and_below_are_unchanged() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = load("en") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -46,26 +64,39 @@ fn german_long_scale_billion_is_ten_to_the_twelfth() {
     // German uses the long scale: 10^12 = "Billion" (not the short-scale
     // trillion).
     // 10^18 has 19 digits, above de max_digits, so C reads it as digits.
-    let Some(t) = Translator::new("de", None).ok() else {
-        eprintln!("[SKIP] no de data");
+    let Some(t) = load("de") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
-    assert!(ipa("1000000000000").contains("bɪljˈoːn"), "de 10^12 = Billion: {}", ipa("1000000000000"));
-    assert!(!ipa("1000000000000000000").contains("tɾɪljˈoːn"), "de 10^18 is read as digits: {}", ipa("1000000000000000000"));
+    assert!(
+        ipa("1000000000000").contains("bɪljˈoːn"),
+        "de 10^12 = Billion: {}",
+        ipa("1000000000000")
+    );
+    assert!(
+        !ipa("1000000000000000000").contains("tɾɪljˈoːn"),
+        "de 10^18 is read as digits: {}",
+        ipa("1000000000000000000")
+    );
 }
 
 #[test]
 fn language_without_the_scale_word_still_conveys_magnitude() {
     // French defines no single word past "milliard" (10^9), so 10^12 folds into
     // it ("dix cent milliards") rather than collapsing to a bare "un".
-    let Some(t) = Translator::new("fr", None).ok() else {
-        eprintln!("[SKIP] no fr data");
+    let Some(t) = load("fr") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     let tr = ipa("1000000000000");
-    assert!(tr.contains("miljˈaʁ"), "fr 10^12 should still name 'milliard': {tr}");
+    assert!(
+        tr.contains("miljˈaʁ"),
+        "fr 10^12 should still name 'milliard': {tr}"
+    );
     // Must not degrade to just "un" (one).
-    assert_ne!(tr.trim(), "œ\u{303}", "fr 10^12 must not collapse to a bare 'un': {tr}");
+    assert_ne!(
+        tr.trim(),
+        "œ\u{303}",
+        "fr 10^12 must not collapse to a bare 'un': {tr}"
+    );
 }

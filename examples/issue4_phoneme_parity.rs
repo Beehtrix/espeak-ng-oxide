@@ -42,25 +42,17 @@ use std::process::Command;
 
 use espeak_ng::Translator;
 
-/// Removes a temp data dir on drop when we extracted bundled files there.
-struct TempDataGuard {
-    path: PathBuf,
-    cleanup: bool,
-}
+#[cfg(feature = "bundled-data")]
+mod scratch;
 
-impl Drop for TempDataGuard {
-    fn drop(&mut self) {
-        if self.cleanup {
-            let _ = std::fs::remove_dir_all(&self.path);
-        }
-    }
-}
+/// The temp extract directory, when the data came from the bundled crates.
+#[cfg(feature = "bundled-data")]
+type Extracted = Option<scratch::ScratchDir>;
+#[cfg(not(feature = "bundled-data"))]
+type Extracted = ();
 
 /// US table + UK RP table (closest to “GB” in this port’s phoneme data).
-const RUST_VOICES: &[(&str, &str)] = &[
-    ("en-us", "US (en-us)"),
-    ("en-rp", "UK (en-rp, RP)"),
-];
+const RUST_VOICES: &[(&str, &str)] = &[("en-us", "US (en-us)"), ("en-rp", "UK (en-rp, RP)")];
 
 /// Voices to try with the **espeak-ng** CLI for a GB vs US sanity check.
 const CLI_VOICES: &[(&str, &str)] = &[
@@ -70,21 +62,13 @@ const CLI_VOICES: &[(&str, &str)] = &[
 ];
 
 fn main() -> std::io::Result<()> {
-    let (dir, cleanup) = prepare_data_dir()?;
-    let _guard = TempDataGuard {
-        path: dir.clone(),
-        cleanup,
-    };
+    let (dir, _extracted) = prepare_data_dir()?;
     let data_dir = dir.as_path();
 
     println!("Using data dir: {}", data_dir.display());
     try_set_espeak_data_path_for_cli(data_dir);
 
-    let samples = [
-        "When choices cease",
-        "unseen",
-        "seen or unseen,",
-    ];
+    let samples = ["When choices cease", "unseen", "seen or unseen,"];
 
     println!("\n--- Rust Translator (shared data dir) ---\n");
     let mut rust_rows: Vec<Vec<String>> = Vec::new();
@@ -97,7 +81,10 @@ fn main() -> std::io::Result<()> {
             eprintln!("failed to create translator for {voice}: {e}");
             std::process::exit(1);
         });
-        println!("Voice {voice} — {label} (normalised tag: {})", t.options.lang);
+        println!(
+            "Voice {voice} — {label} (normalised tag: {})",
+            t.options.lang
+        );
         for (i, text) in samples.iter().enumerate() {
             match t.text_to_ipa(text) {
                 Ok(ipa) => {
@@ -198,21 +185,21 @@ fn espeak_cli_ipa(bin: &str, data_dir: &Path, voice: &str, text: &str) -> std::i
         .output()?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(std::io::Error::other(
-            format!("status {:?}: {stderr}", output.status),
-        ));
+        return Err(std::io::Error::other(format!(
+            "status {:?}: {stderr}",
+            output.status
+        )));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-/// Returns `(path, remove_when_done)` — `remove_when_done` is true for a temp extract dir.
-fn prepare_data_dir() -> std::io::Result<(PathBuf, bool)> {
+/// Returns the data directory and what must stay alive while it is read.
+fn prepare_data_dir() -> std::io::Result<(PathBuf, Extracted)> {
     #[cfg(feature = "bundled-data")]
     {
-        let dir = std::env::temp_dir().join("espeak-ng-issue4-demo");
-        std::fs::create_dir_all(&dir)?;
-        espeak_ng::install_bundled_data(&dir)?;
-        return Ok((dir, true));
+        let scratch = scratch::ScratchDir::create("espeak-ng-issue4-demo")?;
+        espeak_ng::install_bundled_data(scratch.path())?;
+        Ok((scratch.path().to_path_buf(), Some(scratch)))
     }
 
     #[cfg(not(feature = "bundled-data"))]
@@ -221,17 +208,17 @@ fn prepare_data_dir() -> std::io::Result<(PathBuf, bool)> {
             if let Ok(p) = std::env::var(key) {
                 let pb = PathBuf::from(p);
                 if pb.join("en_dict").exists() {
-                    return Ok((pb, false));
+                    return Ok((pb, ()));
                 }
             }
         }
         let local = PathBuf::from("espeak-ng-data");
         if local.join("en_dict").exists() {
-            return Ok((local, false));
+            return Ok((local, ()));
         }
         let sys = PathBuf::from("/usr/share/espeak-ng-data");
         if sys.join("en_dict").exists() {
-            return Ok((sys, false));
+            return Ok((sys, ()));
         }
 
         eprintln!("No eSpeak NG data found (need en_dict).");

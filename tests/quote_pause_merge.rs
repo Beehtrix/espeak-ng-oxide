@@ -9,14 +9,19 @@ fn cli(text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 #[test]
 fn quotes_before_one_word_pause_once() {
     for (text, want) in [
         ("cat' 'dog", "k'at_:_: d'0g"),
-        ("'ab' 'cd' ef' gh", "'ab_:_: s,i:d'i:_:_: 'Ef_:_: dZ,i:;'eItS"),
+        (
+            "'ab' 'cd' ef' gh",
+            "'ab_:_: s,i:d'i:_:_: 'Ef_:_: dZ,i:;'eItS",
+        ),
         ("cat\" \"dog", "k'at_:_:_:_: d'0g"),
         ("cat) (dog", "k'at_:_:_:_: d'0g"),
     ] {

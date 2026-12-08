@@ -12,7 +12,7 @@ reviews:
       instructions: |
         - C eSpeak NG is the oracle. Flag changes that alter output without a matching golden or parity test.
         - Flag silent error discards, unwrap()/expect()/panics and unchecked indexing on reachable paths.
-        - Flag docs drift: when behaviour, crate names, features, flags or commands change, README.md, PUBLISHING.md, CHANGELOG.md, CLAUDE.md and doc comments must change in the same PR.
+        - Flag docs drift: when behaviour, crate names, features, flags or commands change, README.md, PUBLISHING.md, CHANGELOG.md, AGENTS.md and doc comments must change in the same PR.
         - Keep comments concise: state the root cause and a targeted fix. Skip style nitpicks.
 
     - path: "src/**"

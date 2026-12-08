@@ -36,11 +36,63 @@
 //! # Ok::<(), espeak_ng::Error>(())
 //! ```
 
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
+use crate::synthesize::cgen::SynthGlobals;
+
+/// What `EspeakNg::with_isolated_state` gives this thread's calls.
+enum Isolation {
+    Off,
+    Between,
+    Rendering(SynthGlobals),
+}
+
 thread_local! {
-    /// The fresh state `EspeakNg::with_isolated_state` gives this thread's calls.
-    static ISOLATED: std::cell::RefCell<Option<crate::synthesize::cgen::SynthGlobals>> = const { std::cell::RefCell::new(None) };
+    static ISOLATED: std::cell::RefCell<Isolation> = const { std::cell::RefCell::new(Isolation::Off) };
+}
+
+struct Restore(Isolation);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let previous = std::mem::replace(&mut self.0, Isolation::Off);
+        ISOLATED.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+/// Runs `f` so that renders it starts get fresh state. Changes nothing outside a render.
+fn outside_render<R>(f: impl FnOnce() -> R) -> R {
+    let _restore = ISOLATED.with(|slot| {
+        let mut state = slot.borrow_mut();
+        matches!(*state, Isolation::Rendering(_))
+            .then(|| Restore(std::mem::replace(&mut *state, Isolation::Between)))
+    });
+    f()
+}
+
+/// Holds one fresh state for a whole top-level render inside `with_isolated_state`.
+struct RenderScope(bool);
+
+impl RenderScope {
+    fn enter() -> Self {
+        ISOLATED.with(|slot| {
+            let mut state = slot.borrow_mut();
+            let between = matches!(*state, Isolation::Between);
+            if between {
+                *state = Isolation::Rendering(SynthGlobals::default());
+            }
+            Self(between)
+        })
+    }
+}
+
+impl Drop for RenderScope {
+    fn drop(&mut self) {
+        if self.0 {
+            ISOLATED.with(|slot| *slot.borrow_mut() = Isolation::Between);
+        }
+    }
 }
 
 use crate::error::{Error, Result};
@@ -48,6 +100,7 @@ use crate::phoneme::PhonemeData;
 use crate::synthesize::{PcmBuffer, Synthesizer, VoiceParams};
 use crate::translate::start::{Reading, StartAt};
 use crate::translate::{default_data_dir, normalize_voice_tag, Translator};
+use crate::voices::VoiceEntry;
 
 /// Controls formatting of IPA returned by [`EspeakNg::text_to_phonemes_with_options`].
 ///
@@ -142,7 +195,7 @@ pub struct VoiceSpec {
     pub age: u8,
     /// `+variant` acoustic modifier parsed from the voice name (`en+f3` →
     /// `Some("f3")`), corresponding to a file in `espeak-ng-data/voices/!v/`.
-    /// The variant's acoustic parameters are not yet applied to synthesis.
+    /// Synthesis applies it on top of the base voice.
     pub variant: Option<String>,
 }
 
@@ -226,9 +279,9 @@ pub enum Gender {
     #[default]
     Unknown = 0,
     /// Male voice.
-    Male    = 1,
+    Male = 1,
     /// Female voice.
-    Female  = 2,
+    Female = 2,
     /// Gender-neutral voice.
     Neutral = 3,
 }
@@ -333,20 +386,20 @@ pub struct EspeakNg {
     /// Active voice specification.
     voice_spec: VoiceSpec,
     /// Speech rate in words-per-minute.
-    rate:       u32,
+    rate: u32,
     /// Output volume (0–200).
-    volume:     u32,
+    volume: u32,
     /// Base pitch (0–100).
-    pitch:      u32,
+    pitch: u32,
     /// Pitch range (0–100).
-    range:      u32,
+    range: u32,
     /// Word gap in 10ms units.
-    word_gap:   i32,
+    word_gap: i32,
     /// Capital-letter indication (`-k`): 0 = none, 2 = announce "capital".
-    capitals:   u8,
+    capitals: u8,
     /// Announce punctuation by name (`--punct`): `None` = off, `Some(empty)` =
     /// all, `Some(chars)` = only those.
-    punct:      Option<Vec<char>>,
+    punct: Option<Vec<char>>,
     /// Suppress the end-of-utterance trailing silence (`-z`).
     no_final_pause: bool,
     /// What C keeps in statics across `espeak_Synth` calls (`phoneme_list` slots, wave generator).
@@ -354,11 +407,13 @@ pub struct EspeakNg {
     /// Seed for the unvoiced-noise generator (`espeak_ng_SetRandSeed`, `-D`).
     rand_seed: u32,
     /// Path to the espeak-ng data directory.
-    data_dir:   PathBuf,
+    data_dir: PathBuf,
     /// Registered sound icons (external WAV clips spliced into the output).
     soundicons: crate::soundicon::SoundIconTable,
     /// When set, `synth` interprets SSML `<audio src="…">` markup.
-    markup:     bool,
+    markup: bool,
+    /// `option_phoneme_input`: the clause reader takes `[[ ]]` as phoneme input.
+    phoneme_input: bool,
     /// `option_phoneme_events`: bit 0 = phoneme events, bit 1 = IPA names.
     phoneme_events: u32,
     /// `espeakSSML_BREAK_MUL` (`--ssml-break`) as a percentage: scales every
@@ -395,7 +450,13 @@ fn soundicon_loader<'a>(
     table: &'a std::cell::RefCell<crate::soundicon::SoundIconTable>,
     base: &'a Path,
 ) -> impl Fn(&str) -> Option<i32> + 'a {
-    move |path: &str| table.borrow_mut().load_file(path, base).ok().map(|ix| ix as i32)
+    move |path: &str| {
+        table
+            .borrow_mut()
+            .load_file(path, base)
+            .ok()
+            .map(|ix| ix as i32)
+    }
 }
 
 /// Drop trailing near-silence from a PCM run.  Used when splicing sound icons so
@@ -435,19 +496,20 @@ impl EspeakNg {
         }
         let mut engine = EspeakNg {
             voice_spec: VoiceSpec::by_name(lang),
-            rate:       175,
-            volume:     100,
-            pitch:      50,
-            range:      50,
-            word_gap:   0,
-            capitals:   0,
-            punct:      None,
+            rate: 175,
+            volume: 100,
+            pitch: 50,
+            range: 50,
+            word_gap: 0,
+            capitals: 0,
+            punct: None,
             no_final_pause: false,
             globals: crate::synthesize::cgen::SynthGlobals::default(),
             rand_seed: 0,
-            data_dir:   data_dir.to_path_buf(),
+            data_dir: data_dir.to_path_buf(),
             soundicons: crate::soundicon::SoundIconTable::new(22_050),
-            markup:     false,
+            markup: false,
+            phoneme_input: false,
             phoneme_events: 0,
             ssml_break: 100,
             intonation_group: None,
@@ -472,7 +534,8 @@ impl EspeakNg {
     }
 
     /// Set a post-synthesis libsonic **pitch** scale (`1.0` = off): the final PCM
-    /// is pitch-shifted by `factor` (`>1` higher) at unchanged duration.  Note
+    /// is pitch-shifted by `factor` (`>1` higher).  The duration is approximately
+    /// unchanged; see [`change_pitch`](crate::synthesize::tempo::change_pitch).  Note
     /// this resamples, so formants shift too (an effect voice).  Returns `self`.
     pub fn with_post_pitch(mut self, factor: f64) -> Self {
         self.post_pitch = factor;
@@ -520,6 +583,11 @@ impl EspeakNg {
         self.markup = on;
     }
 
+    /// `espeakPHONEMES`: read `[[ ]]` as phoneme input rather than text. Off by default.
+    pub fn set_phoneme_input(&mut self, on: bool) {
+        self.phoneme_input = on;
+    }
+
     /// `espeak_ng_SetPhonemeEvents`: report a [`EventKind::Phoneme`] event per phoneme, named
     /// in IPA when `ipa` is set.  As in C, `ipa` alone also turns the events on.
     pub fn set_phoneme_events(&mut self, enable: bool, ipa: bool) {
@@ -530,7 +598,9 @@ impl EspeakNg {
     /// asks it instead of loading the file: status 0 reports a `Play` event and
     /// silences the fallback text.
     pub fn set_uri_callback(&mut self, callback: Option<UriHook>) {
-        self.uri_callback = callback;
+        self.uri_callback = callback.map(|hook| -> UriHook {
+            Box::new(move |uri, base| outside_render(|| hook(uri, base)))
+        });
     }
 
     /// Base directory for resolving relative sound-icon paths
@@ -555,7 +625,9 @@ impl EspeakNg {
     /// The `intonation` keyword of the selected voice's files, which loading the voice writes to
     /// C's `option_tone_flags`; `None` when they have none.
     pub fn voice_tone_flags(&self) -> Option<i32> {
-        let files = self.voice_file_texts(&self.voice_spec, self.base_voice_entry().as_ref());
+        let installed = self.installed_voices();
+        let entry = self.base_voice_entry(&installed);
+        let files = self.voice_file_texts(&self.voice_spec, entry.as_ref());
         crate::synthesize::cgen::voicefile::tone_flags(&files)
     }
 
@@ -633,10 +705,10 @@ impl EspeakNg {
     /// Does not panic; silently clamps out-of-range values.
     pub fn set_parameter(&mut self, param: Parameter, value: i32) {
         match param {
-            Parameter::Rate   => self.rate      = value.clamp(80, 450) as u32,
-            Parameter::Volume => self.volume    = value.clamp(0, 200)  as u32,
-            Parameter::Pitch  => self.pitch     = value.clamp(0, 100)  as u32,
-            Parameter::Range  => self.range     = value.clamp(0, 100)  as u32,
+            Parameter::Rate => self.rate = value.clamp(80, 450) as u32,
+            Parameter::Volume => self.volume = value.clamp(0, 200) as u32,
+            Parameter::Pitch => self.pitch = value.clamp(0, 100) as u32,
+            Parameter::Range => self.range = value.clamp(0, 100) as u32,
             Parameter::WordGap => self.word_gap = value,
             // `Punctuation`: 0 = off, non-zero = announce all punctuation.  Use
             // [`set_punctuation_list`] to restrict to specific characters.
@@ -661,7 +733,7 @@ impl EspeakNg {
     /// Equivalent to `espeak_ng_SetParameter(parameter, value, /*relative=*/1)`.
     pub fn set_parameter_relative(&mut self, param: Parameter, delta: i32) {
         let current = self.get_parameter(param);
-        self.set_parameter(param, current + delta);
+        self.set_parameter(param, current.saturating_add(delta));
     }
 
     /// Get the current value of a parameter.
@@ -669,15 +741,15 @@ impl EspeakNg {
     /// Equivalent to `espeak_GetParameter(parameter, /*current=*/1)`.
     pub fn get_parameter(&self, param: Parameter) -> i32 {
         match param {
-            Parameter::Rate      => self.rate     as i32,
-            Parameter::Volume    => self.volume   as i32,
-            Parameter::Pitch     => self.pitch    as i32,
-            Parameter::Range     => self.range    as i32,
-            Parameter::WordGap   => self.word_gap,
+            Parameter::Rate => self.rate as i32,
+            Parameter::Volume => self.volume as i32,
+            Parameter::Pitch => self.pitch as i32,
+            Parameter::Range => self.range as i32,
+            Parameter::WordGap => self.word_gap,
             Parameter::Punctuation => self.punct.is_some() as i32,
-            Parameter::Capitals    => self.capitals as i32,
-            Parameter::SsmlBreak   => self.ssml_break as i32,
-            Parameter::Intonation  => self.intonation_value,
+            Parameter::Capitals => self.capitals as i32,
+            Parameter::SsmlBreak => self.ssml_break as i32,
+            Parameter::Intonation => self.intonation_value,
         }
     }
 
@@ -737,13 +809,7 @@ impl EspeakNg {
     /// [`tokio_synth`](crate::tokio_synth) entry points use this; sequential
     /// [`synth`](Self::synth) calls keep C's carry-over.
     pub fn with_isolated_state<R>(&self, f: impl FnOnce() -> R) -> R {
-        struct Restore(Option<crate::synthesize::cgen::SynthGlobals>);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                ISOLATED.with(|slot| *slot.borrow_mut() = self.0.take());
-            }
-        }
-        let _restore = Restore(ISOLATED.with(|slot| slot.replace(Some(crate::synthesize::cgen::SynthGlobals::default()))));
+        let _restore = Restore(ISOLATED.with(|slot| slot.replace(Isolation::Between)));
         f()
     }
 
@@ -777,19 +843,15 @@ impl EspeakNg {
     /// # Ok::<(), espeak_ng::Error>(())
     /// ```
     pub fn text_to_phonemes(&self, text: &str) -> Result<String> {
-        let translator = self.make_translator()?;
-        translator.text_to_ipa(text)
+        self.phoneme_translator()?.text_to_ipa(text)
     }
 
     /// Translate text to IPA, one entry per source word.
     ///
     /// Rust form of upstream's proposed `espeak_TextToWordPhonemePairs`
     /// (PR #2533).  See [`crate::translate::Translator::text_to_ipa_words`].
-    pub fn text_to_phoneme_words(
-        &self,
-        text: &str,
-    ) -> Result<Vec<crate::translate::WordPhonemes>> {
-        self.make_translator()?.text_to_ipa_words(text)
+    pub fn text_to_phoneme_words(&self, text: &str) -> Result<Vec<crate::translate::WordPhonemes>> {
+        self.phoneme_translator()?.text_to_ipa_words(text)
     }
 
     /// Translate text to IPA and report how the last clause ended.
@@ -800,8 +862,7 @@ impl EspeakNg {
         &self,
         text: &str,
     ) -> Result<(String, crate::translate::ClauseTerminator)> {
-        let translator = self.make_translator()?;
-        translator.text_to_ipa_with_terminator(text)
+        self.phoneme_translator()?.text_to_ipa_with_terminator(text)
     }
 
     /// Translate text to IPA with configurable output formatting.
@@ -813,8 +874,7 @@ impl EspeakNg {
         text: &str,
         options: TextToPhonemesOptions,
     ) -> Result<String> {
-        let translator = self.make_translator()?;
-        translator.text_to_ipa_with_options(
+        self.phoneme_translator()?.text_to_ipa_with_options(
             text,
             options.preserve_punctuation,
             options.flatten_clauses,
@@ -860,17 +920,22 @@ impl EspeakNg {
     /// # Ok::<(), espeak_ng::Error>(())
     /// ```
     pub fn synth(&self, text: &str) -> Result<(PcmBuffer, u32)> {
+        let _scope = RenderScope::enter();
         let rate = self.sample_rate();
 
         // Fast path: no punctuation sound icons → single utterance; markup `<audio>` clips
         // are played by the generator.
         if self.soundicons.is_empty() {
-            let pcm = if self.markup { self.synth_markup(text)? } else { self.synth_text(text)? };
-            return Ok((self.apply_post_fx(pcm), rate));
+            let pcm = if self.markup {
+                self.synth_markup(text)?
+            } else {
+                self.synth_text(text)?
+            };
+            return Ok((self.apply_post_fx(pcm)?, rate));
         }
 
         let (out, _) = self.synth_spliced(text, rate)?;
-        Ok((self.apply_post_fx(out), rate))
+        Ok((self.apply_post_fx(out)?, rate))
     }
 
     /// Split into speakable runs and punctuation sound-icon events, then render each:
@@ -901,13 +966,18 @@ impl EspeakNg {
                     let start = out.len() as u64;
                     let mut s = if self.markup {
                         let (pcm, raw) = self.synth_markup_raw(&t)?;
-                        marks.extend(raw.iter().filter(|(e, _)| e.marker.kind == MarkerKind::Mark).map(|(e, name)| {
-                            let mut ev = marker_event(e, name.as_deref(), 1.0, rate);
-                            ev.sample += start;
-                            ev.audio_position_ms = (ev.sample * 1000 / u64::from(rate.max(1))) as u32;
-                            ev.text_position += piece_start;
-                            ev
-                        }));
+                        marks.extend(
+                            raw.iter()
+                                .filter(|(e, _)| e.marker.kind == MarkerKind::Mark)
+                                .map(|(e, name)| {
+                                    let mut ev = marker_event(e, name.as_deref(), 1.0, rate);
+                                    ev.sample += start;
+                                    ev.audio_position_ms =
+                                        (ev.sample * 1000 / u64::from(rate.max(1))) as u32;
+                                    ev.text_position += piece_start;
+                                    ev
+                                }),
+                        );
                         pcm
                     } else {
                         self.synth_text(&t)?
@@ -932,18 +1002,19 @@ impl EspeakNg {
 
     /// Apply the post-synthesis libsonic tempo/pitch scaling to a rendered PCM
     /// buffer.  A no-op (returns the buffer unchanged) when both factors are
-    /// `1.0`, so the default path is byte-identical.
-    fn apply_post_fx(&self, pcm: PcmBuffer) -> PcmBuffer {
+    /// `1.0`, so the default path is byte-identical.  Fails when the engine's sample rate
+    /// is outside the range `libsonic` accepts.
+    fn apply_post_fx(&self, pcm: PcmBuffer) -> Result<PcmBuffer> {
         let rate = self.sample_rate();
         let pcm = if (self.post_tempo - 1.0).abs() > 1e-3 {
-            crate::synthesize::tempo::change_tempo(&pcm, self.post_tempo, rate)
+            crate::synthesize::tempo::change_tempo(&pcm, self.post_tempo, rate)?
         } else {
             pcm
         };
         if (self.post_pitch - 1.0).abs() > 1e-3 {
             crate::synthesize::tempo::change_pitch(&pcm, self.post_pitch, rate)
         } else {
-            pcm
+            Ok(pcm)
         }
     }
 
@@ -954,15 +1025,27 @@ impl EspeakNg {
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
         let head = self.pending_rate_event(rate);
-        let (mut chunks, raw) = self.synth_markup_chunks(text)?;
-        let events = final_events(head, raw.iter().map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)));
-        let last = chunks.pop().unwrap_or_default();
-        for chunk in &chunks {
-            if callback(chunk, false, &[]) {
-                return Ok(rate);
+        let mut held: Vec<i16> = Vec::new();
+        let mut stopped = false;
+        let parts = self.render_markup_into(text, WHOLE_MARKUP, None, None, &mut |pcm, last| {
+            if last {
+                held = pcm.to_vec();
+            } else {
+                stopped = callback(pcm, false, &[]);
             }
+            stopped
+        })?;
+        if stopped {
+            return Ok(rate);
         }
-        callback(&last, true, &events);
+        let events = final_events(
+            head,
+            parts
+                .named
+                .iter()
+                .map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)),
+        );
+        callback(&held, true, &events);
         Ok(rate)
     }
 
@@ -973,7 +1056,8 @@ impl EspeakNg {
         S: AsRef<str>,
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
-        let mut translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let mut translator = self.make_translator(&installed)?;
         let phdata = self.load_selected_phdata()?;
         let settings = self.ssml_settings();
         let table = std::cell::RefCell::new(self.soundicons.clone());
@@ -983,18 +1067,32 @@ impl EspeakNg {
         let mut clauses = Vec::new();
         let mut names: Vec<String> = Vec::new();
         let mut flags = None;
-        let mut voices: std::collections::HashMap<String, VoiceParams> = std::collections::HashMap::new();
+        let catalog = OnceCell::new();
+        let mut voices: std::collections::HashMap<String, VoiceParams> =
+            std::collections::HashMap::new();
         for text in texts {
-            let doc = translator.translate_ssml_with_hooks(text.as_ref(), settings.clone(), &load, uri_hook)?;
+            let doc = translator.translate_ssml_with_hooks(
+                text.as_ref(),
+                settings.clone(),
+                &load,
+                uri_hook,
+            )?;
             flags = doc.tone_flags.or(flags);
             voices.extend(
                 doc.clauses
                     .iter()
                     .filter_map(|c| c.voice_after.as_deref())
-                    .filter_map(|id| self.voice_params_for_id(id).map(|p| (id.to_string(), p))),
+                    .filter_map(|id| {
+                        self.voice_params_for_id(id, &installed, &catalog)
+                            .map(|p| (id.to_string(), p))
+                    }),
             );
             let mut codes = doc.clause_codes();
-            renumber_marks(&mut codes, |v| doc.mark_name(v).unwrap_or_default().to_string(), &mut names);
+            renumber_marks(
+                &mut codes,
+                |v| doc.mark_name(v).unwrap_or_default().to_string(),
+                &mut names,
+            );
             clauses.extend(codes);
             // The flags a `<voice>` of this input loaded reach the capitals emphasis of the next,
             // as they do from one call to the next.
@@ -1003,19 +1101,44 @@ impl EspeakNg {
                 translator.options.emphasize_allcaps = f & 0x100 != 0;
             }
         }
-        let icons: Vec<Vec<i16>> = (0..table.borrow().len()).map(|ix| table.borrow().samples(ix).to_vec()).collect();
+        let icons: Vec<Vec<i16>> = (0..table.borrow().len())
+            .map(|ix| table.borrow().samples(ix).to_vec())
+            .collect();
         let head = self.pending_rate_event(rate);
-        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
-        let (mut chunks, raw) = synth.synthesize_clauses_chunked(&clauses, &phdata, &voices, &icons)?;
+        let synth =
+            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
+        let mut held: Vec<i16> = Vec::new();
+        let mut stopped = false;
+        let raw = synth.synthesize_clauses_each(
+            &clauses,
+            &phdata,
+            &voices,
+            &icons,
+            &mut |pcm, last| {
+                if last {
+                    held = pcm.to_vec();
+                } else {
+                    stopped = callback(pcm, false, &[]);
+                }
+                stopped
+            },
+        )?;
+        // C leaves the flags the input's voices loaded, even when the callback stops the call.
         self.keep_markup_tone_flags(flags);
-        let events = final_events(head, raw.iter().map(|e| {
-            let name = usize::try_from(e.marker.value).ok().and_then(|ix| names.get(ix)).map(String::as_str);
-            marker_event(e, name, 1.0, rate)
-        }));
-        let last = chunks.pop().unwrap_or_default();
-        if !chunks.iter().any(|chunk| callback(chunk, false, &[])) {
-            callback(&last, true, &events);
+        if stopped {
+            return Ok(());
         }
+        let events = final_events(
+            head,
+            raw.iter().map(|e| {
+                let name = usize::try_from(e.marker.value)
+                    .ok()
+                    .and_then(|ix| names.get(ix))
+                    .map(String::as_str);
+                marker_event(e, name, 1.0, rate)
+            }),
+        );
+        callback(&held, true, &events);
         Ok(())
     }
 
@@ -1026,26 +1149,46 @@ impl EspeakNg {
 
     /// The `SampleRate`, `Word`, `Sentence` and `MsgTerminated` events of markup, with the
     /// word, sentence and mark events as C's `Generate` reports them.
-    fn synth_markup_with_events(&self, text: &str, rate: u32) -> Result<(PcmBuffer, u32, Vec<SynthEvent>)> {
+    fn synth_markup_with_events(
+        &self,
+        text: &str,
+        rate: u32,
+    ) -> Result<(PcmBuffer, u32, Vec<SynthEvent>)> {
         let head = self.pending_rate_event(rate);
         let (pcm, raw) = self.synth_markup_raw(text)?;
         let raw_len = pcm.len();
-        let samples = self.apply_post_fx(pcm);
-        let scale = if raw_len == 0 { 1.0 } else { samples.len() as f64 / raw_len as f64 };
-        let events = final_events(head, raw.iter().map(|(e, name)| marker_event(e, name.as_deref(), scale, rate)));
+        let samples = self.apply_post_fx(pcm)?;
+        let scale = if raw_len == 0 {
+            1.0
+        } else {
+            samples.len() as f64 / raw_len as f64
+        };
+        let events = final_events(
+            head,
+            raw.iter()
+                .map(|(e, name)| marker_event(e, name.as_deref(), scale, rate)),
+        );
         Ok((samples, rate, events))
     }
 
     /// The `SampleRate` event of a voice selected since the last call, which the render about
     /// to start consumes; empty otherwise.
     fn pending_rate_event(&self, rate: u32) -> Vec<SynthEvent> {
-        if self.call_globals().voice_changed() { vec![sample_rate_event(rate)] } else { Vec::new() }
+        if self.call_globals().voice_changed() {
+            vec![sample_rate_event(rate)]
+        } else {
+            Vec::new()
+        }
     }
 
     /// The state this thread's calls carry: the engine's own, or the fresh set of
     /// [`with_isolated_state`](Self::with_isolated_state).
-    fn call_globals(&self) -> crate::synthesize::cgen::SynthGlobals {
-        ISOLATED.with(|slot| slot.borrow().clone()).unwrap_or_else(|| self.globals.clone())
+    fn call_globals(&self) -> SynthGlobals {
+        ISOLATED.with(|slot| match &*slot.borrow() {
+            Isolation::Off => self.globals.clone(),
+            Isolation::Between => SynthGlobals::default(),
+            Isolation::Rendering(globals) => globals.clone(),
+        })
     }
 
     /// The audio and the generator's events, a mark's name resolved from the clause reader.
@@ -1067,7 +1210,12 @@ impl EspeakNg {
     ///
     /// # Errors
     /// As [`synth`](Self::synth).
-    pub fn synth_markup_clauses(&self, text: &str, trace: Option<PhonemeTrace>) -> Result<MarkupSynthesis> {
+    pub fn synth_markup_clauses(
+        &self,
+        text: &str,
+        trace: Option<PhonemeTrace>,
+    ) -> Result<MarkupSynthesis> {
+        let _scope = RenderScope::enter();
         self.clause_synthesis(text, WHOLE_MARKUP, trace)
     }
 
@@ -1077,16 +1225,36 @@ impl EspeakNg {
     ///
     /// # Errors
     /// As [`synth`](Self::synth).
-    pub fn synth_clauses_from(&self, text: &str, start: &StartAt, trace: Option<PhonemeTrace>) -> Result<MarkupSynthesis> {
-        let reading = Reading { ssml: self.markup, start: Some(start) };
+    pub fn synth_clauses_from(
+        &self,
+        text: &str,
+        start: &StartAt,
+        trace: Option<PhonemeTrace>,
+    ) -> Result<MarkupSynthesis> {
+        let _scope = RenderScope::enter();
+        let reading = Reading {
+            ssml: self.markup,
+            start: Some(start),
+        };
         self.clause_synthesis(text, reading, trace)
     }
 
-    fn clause_synthesis(&self, text: &str, reading: Reading<'_>, trace: Option<PhonemeTrace>) -> Result<MarkupSynthesis> {
+    fn clause_synthesis(
+        &self,
+        text: &str,
+        reading: Reading<'_>,
+        trace: Option<PhonemeTrace>,
+    ) -> Result<MarkupSynthesis> {
         let rate = self.sample_rate();
         let head = self.pending_rate_event(rate);
         let parts = self.render_markup(text, reading, trace, None)?;
-        let events = final_events(head, parts.named.iter().map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)));
+        let events = final_events(
+            head,
+            parts
+                .named
+                .iter()
+                .map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)),
+        );
         Ok(MarkupSynthesis {
             chunks: parts.chunks,
             events,
@@ -1103,8 +1271,18 @@ impl EspeakNg {
     ///
     /// # Errors
     /// As [`synth`](Self::synth).
-    pub fn settle_clauses_after_stop(&self, text: &str, start: &StartAt, clause: usize, samples: Option<usize>) -> Result<()> {
-        let reading = Reading { ssml: self.markup, start: Some(start) };
+    pub fn settle_clauses_after_stop(
+        &self,
+        text: &str,
+        start: &StartAt,
+        clause: usize,
+        samples: Option<usize>,
+    ) -> Result<()> {
+        let _scope = RenderScope::enter();
+        let reading = Reading {
+            ssml: self.markup,
+            start: Some(start),
+        };
         self.render_markup(text, reading, None, Some((clause, samples)))?;
         Ok(())
     }
@@ -1115,7 +1293,13 @@ impl EspeakNg {
     ///
     /// # Errors
     /// As [`synth`](Self::synth).
-    pub fn settle_after_stop(&self, text: &str, clause: usize, samples: Option<usize>) -> Result<()> {
+    pub fn settle_after_stop(
+        &self,
+        text: &str,
+        clause: usize,
+        samples: Option<usize>,
+    ) -> Result<()> {
+        let _scope = RenderScope::enter();
         if self.markup && self.soundicons.is_empty() {
             self.render_markup(text, WHOLE_MARKUP, None, Some((clause, samples)))?;
             return Ok(());
@@ -1123,12 +1307,17 @@ impl EspeakNg {
         if self.markup || !self.soundicons.is_empty() {
             return Ok(());
         }
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
-        crate::translate::select_phoneme_table(&mut phdata, &self.data_dir, self.voice_spec.effective_lang())
-            .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
+        crate::translate::select_phoneme_table(
+            &mut phdata,
+            &self.data_dir,
+            self.voice_spec.effective_lang(),
+        )
+        .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
         let clauses = translator.translate_plain_clauses(text)?;
-        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
             .with_stop(clause, samples);
         synth.synthesize_clauses_streaming_with_events(&clauses, &phdata, &mut |_, _| false)?;
@@ -1136,8 +1325,13 @@ impl EspeakNg {
     }
 
     /// The synthesizer of one call: the first `unspoken` clauses are not generated.
-    fn call_synthesizer(&self, unspoken: usize, stop: Option<(usize, Option<usize>)>) -> Synthesizer {
-        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
+    fn call_synthesizer(
+        &self,
+        unspoken: usize,
+        stop: Option<(usize, Option<usize>)>,
+        installed: &[VoiceEntry],
+    ) -> Synthesizer {
+        let synth = Synthesizer::new(self.make_voice_params(installed))
             .with_globals(&self.call_globals())
             .with_unspoken(unspoken);
         match stop {
@@ -1146,8 +1340,32 @@ impl EspeakNg {
         }
     }
 
-    fn render_markup(&self, text: &str, reading: Reading<'_>, trace: Option<PhonemeTrace>, stop: Option<(usize, Option<usize>)>) -> Result<MarkupParts> {
-        let mut translator = self.make_translator()?;
+    fn render_markup(
+        &self,
+        text: &str,
+        reading: Reading<'_>,
+        trace: Option<PhonemeTrace>,
+        stop: Option<(usize, Option<usize>)>,
+    ) -> Result<MarkupParts> {
+        let mut chunks = Vec::new();
+        let mut parts = self.render_markup_into(text, reading, trace, stop, &mut |pcm, _| {
+            chunks.push(pcm.to_vec());
+            false
+        })?;
+        parts.chunks = chunks;
+        Ok(parts)
+    }
+
+    fn render_markup_into(
+        &self,
+        text: &str,
+        reading: Reading<'_>,
+        trace: Option<PhonemeTrace>,
+        stop: Option<(usize, Option<usize>)>,
+        sink: &mut dyn FnMut(&[i16], bool) -> bool,
+    ) -> Result<MarkupParts> {
+        let installed = self.installed_voices();
+        let mut translator = self.make_translator(&installed)?;
         if let Some(t) = trace.as_ref().filter(|t| t.ipa) {
             translator.options.ipa_separator = t.separator;
             translator.options.ipa_tie = t.tie;
@@ -1159,16 +1377,23 @@ impl EspeakNg {
         let load = soundicon_loader(&table, &base);
         let uri_hook = self.uri_hook();
         let doc = translator.translate_message(text, settings, reading, &load, uri_hook)?;
-        let icons: Vec<Vec<i16>> = (0..table.borrow().len()).map(|ix| table.borrow().samples(ix).to_vec()).collect();
+        let icons: Vec<Vec<i16>> = (0..table.borrow().len())
+            .map(|ix| table.borrow().samples(ix).to_vec())
+            .collect();
         let skipped = doc.skipped_clauses();
-        let synth = self.call_synthesizer(skipped, stop);
+        let synth = self.call_synthesizer(skipped, stop, &installed);
+        let catalog = OnceCell::new();
         let voices: std::collections::HashMap<String, VoiceParams> = doc
             .clauses
             .iter()
             .filter_map(|c| c.voice_after.as_deref())
-            .filter_map(|id| self.voice_params_for_id(id).map(|p| (id.to_string(), p)))
+            .filter_map(|id| {
+                self.voice_params_for_id(id, &installed, &catalog)
+                    .map(|p| (id.to_string(), p))
+            })
             .collect();
-        let (pcm, raw) = synth.synthesize_clauses_chunked(&doc.clause_codes(), &phdata, &voices, &icons)?;
+        let raw =
+            synth.synthesize_clauses_each(&doc.clause_codes(), &phdata, &voices, &icons, sink)?;
         // A call stopped in a clause read the markup only that far.
         let kept = match stop {
             Some((clause, _)) => doc.tone_flags_through(clause),
@@ -1178,8 +1403,11 @@ impl EspeakNg {
         let clause_tone_flags = (0..doc.clauses.len()).map(|k| doc.tone_flags_through(k)).collect();
         let named = raw.into_iter().map(|e| {
             use crate::synthesize::cgen::MarkerKind;
-            let name = matches!(e.marker.kind, MarkerKind::Mark | MarkerKind::Play)
-                .then(||doc.mark_name(e.marker.value).unwrap_or_default().to_string());
+            let name = matches!(e.marker.kind, MarkerKind::Mark | MarkerKind::Play).then(|| {
+                doc.mark_name(e.marker.value)
+                    .unwrap_or_default()
+                    .to_string()
+            });
             (e, name)
         });
         let lines = match &trace {
@@ -1188,7 +1416,7 @@ impl EspeakNg {
             None => Vec::new(),
         };
         Ok(MarkupParts {
-            chunks: pcm,
+            chunks: Vec::new(),
             named: named.collect(),
             lines,
             uri_clauses: doc.uri_clauses.clone(),
@@ -1200,8 +1428,9 @@ impl EspeakNg {
 
     /// Synthesize a plain (icon-free) text run through the normal pipeline.
     fn synth_text(&self, text: &str) -> Result<PcmBuffer> {
-        let translator = self.make_translator()?;
-        let mut phdata  = self.load_phdata()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
+        let mut phdata = self.load_phdata()?;
         // A regional locale may have no phoneme table of its own
         // (`en-gb-scotland`, `pt-br`); `select_phoneme_table` honours the
         // voice's `phonemes` directive and then falls back to the base
@@ -1213,10 +1442,10 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
-        let codes   = translator.translate_to_codes(text)?;
+        let codes = translator.translate_to_codes(text)?;
         // Inline embedded commands (`\x01…P/S/A`) adjust the utterance levels.
-        let voice   = self.make_voice_params_levels(self.rate, self.pitch, self.volume);
-        let synth   = Synthesizer::new(voice).with_globals(&self.call_globals());
+        let voice = self.make_voice_params(&installed);
+        let synth = Synthesizer::new(voice).with_globals(&self.call_globals());
         synth.synthesize_codes(&codes, &phdata)
     }
 
@@ -1237,6 +1466,7 @@ impl EspeakNg {
     /// the input for word starts and pairing by index, so it can drift where a
     /// source token expands to several spoken words (numbers, abbreviations).
     pub fn synth_with_events(&self, text: &str) -> Result<(PcmBuffer, u32, Vec<SynthEvent>)> {
+        let _scope = RenderScope::enter();
         let rate = self.sample_rate();
 
         // Icon splicing reorders audio; word-level timing isn't tracked through it, so
@@ -1249,8 +1479,12 @@ impl EspeakNg {
             let mut events = self.pending_rate_event(rate);
             let (raw, marks) = self.synth_spliced(text, rate)?;
             let raw_len = raw.len();
-            let samples = self.apply_post_fx(raw);
-            let scale = if raw_len == 0 { 1.0 } else { samples.len() as f64 / raw_len as f64 };
+            let samples = self.apply_post_fx(raw)?;
+            let scale = if raw_len == 0 {
+                1.0
+            } else {
+                samples.len() as f64 / raw_len as f64
+            };
             events.extend(marks.into_iter().map(|mut e| {
                 e.sample = (e.sample as f64 * scale) as u64;
                 e.audio_position_ms = (e.sample * 1000 / u64::from(rate.max(1))) as u32;
@@ -1269,8 +1503,12 @@ impl EspeakNg {
         // applies this pass, so without it the event path also returned audio
         // that differed from `synth()` for the same text.
         let raw_len = samples.len();
-        let samples = self.apply_post_fx(samples);
-        let scale = if raw_len == 0 { 1.0 } else { samples.len() as f64 / raw_len as f64 };
+        let samples = self.apply_post_fx(samples)?;
+        let scale = if raw_len == 0 {
+            1.0
+        } else {
+            samples.len() as f64 / raw_len as f64
+        };
         events.extend(raw.iter().map(|e| marker_event(e, None, scale, rate)));
         events.push(terminated_event());
         Ok((samples, rate, events))
@@ -1313,7 +1551,10 @@ impl EspeakNg {
         S: AsRef<str> + Sync,
     {
         use rayon::prelude::*;
-        texts.par_iter().map(|t| self.with_isolated_state(|| self.synth(t.as_ref()))).collect()
+        texts
+            .par_iter()
+            .map(|t| self.with_isolated_state(|| self.synth(t.as_ref())))
+            .collect()
     }
 
     /// Synthesize `text` incrementally *and* deliver its events.
@@ -1330,8 +1571,12 @@ impl EspeakNg {
     where
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
+        let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool, events: &[SynthEvent]| {
+            outside_render(|| callback(pcm, last, events))
+        };
         let rate = self.sample_rate();
-        let post_fx =(self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
+        let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
 
         // The same cases `synth_streaming` can't split, plus anything needing
         // the post-fx pass over the whole buffer.
@@ -1344,7 +1589,8 @@ impl EspeakNg {
             return Ok(rate);
         }
 
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
@@ -1354,7 +1600,8 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
         let clauses = translator.translate_plain_clauses(text)?;
         let head = self.pending_rate_event(rate);
-        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
+        let synth =
+            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
 
         let mut stopped = false;
         let (tail, raw) = {
@@ -1400,6 +1647,8 @@ impl EspeakNg {
     where
         F: FnMut(&[i16], bool) -> bool,
     {
+        let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool| outside_render(|| callback(pcm, last));
         let rate = self.sample_rate();
         let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
 
@@ -1412,7 +1661,8 @@ impl EspeakNg {
             return Ok(rate);
         }
 
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
@@ -1422,7 +1672,8 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
         let codes = translator.translate_to_codes(text)?;
-        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
+        let synth =
+            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
         synth.synthesize_codes_streaming(&codes, &phdata, &mut callback)?;
         Ok(rate)
     }
@@ -1446,11 +1697,19 @@ impl EspeakNg {
     /// [`synth_streaming_texts`](Self::synth_streaming_texts) that also delivers
     /// the events, with the final chunk. Event sample offsets count from the
     /// start of the first input.
-    pub fn synth_streaming_texts_with_events<S, F>(&self, texts: &[S], mut callback: F) -> Result<u32>
+    pub fn synth_streaming_texts_with_events<S, F>(
+        &self,
+        texts: &[S],
+        mut callback: F,
+    ) -> Result<u32>
     where
         S: AsRef<str>,
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
+        let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool, events: &[SynthEvent]| {
+            outside_render(|| callback(pcm, last, events))
+        };
         let rate = self.sample_rate();
         let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
         if self.markup && self.soundicons.is_empty() && !post_fx {
@@ -1461,7 +1720,8 @@ impl EspeakNg {
             return self.stream_texts_one_by_one(texts, rate, callback);
         }
 
-        let translator = self.make_translator()?;
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
         let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
@@ -1475,7 +1735,8 @@ impl EspeakNg {
             clauses.extend(translator.translate_plain_clauses(text.as_ref())?);
         }
         let head = self.pending_rate_event(rate);
-        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
+        let synth =
+            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
         let mut stopped = false;
         let (tail, raw) = {
             let mut sink = |chunk: &[i16], _final: bool| -> bool {
@@ -1508,7 +1769,8 @@ impl EspeakNg {
         for (ix, text) in texts.iter().enumerate() {
             let last_text = ix + 1 == texts.len();
             self.synth_streaming_with_events(text.as_ref(), |chunk, fin, events| {
-                let keep = |e: &&SynthEvent| last_text || !matches!(e.kind, EventKind::MsgTerminated);
+                let keep =
+                    |e: &&SynthEvent| last_text || !matches!(e.kind, EventKind::MsgTerminated);
                 let place = |e: &SynthEvent| match e.kind {
                     EventKind::MsgTerminated => e.clone(),
                     _ => shift_event(e, played, rate),
@@ -1516,7 +1778,11 @@ impl EspeakNg {
                 pending.extend(events.iter().filter(keep).map(place));
                 played += chunk.len() as u64;
                 let done = fin && last_text;
-                let delivered = if done { std::mem::take(&mut pending) } else { Vec::new() };
+                let delivered = if done {
+                    std::mem::take(&mut pending)
+                } else {
+                    Vec::new()
+                };
                 stopped = callback(chunk, done, &delivered);
                 stopped
             })?;
@@ -1529,9 +1795,13 @@ impl EspeakNg {
 
     /// Plain-text render (like [`synth_text`](Self::synth_text)) that also
     /// returns the generator's events.
-    fn synth_plain_raw(&self, text: &str) -> Result<(PcmBuffer, Vec<crate::synthesize::cgen::RawEvent>)> {
-        let translator = self.make_translator()?;
-        let mut phdata  = self.load_phdata()?;
+    fn synth_plain_raw(
+        &self,
+        text: &str,
+    ) -> Result<(PcmBuffer, Vec<crate::synthesize::cgen::RawEvent>)> {
+        let installed = self.installed_voices();
+        let translator = self.make_translator(&installed)?;
+        let mut phdata = self.load_phdata()?;
         crate::translate::select_phoneme_table(
             &mut phdata,
             &self.data_dir,
@@ -1540,9 +1810,14 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
         let clauses = translator.translate_plain_clauses(text)?;
-        let voice = self.make_voice_params_levels(self.rate, self.pitch, self.volume);
+        let voice = self.make_voice_params(&installed);
         let synth = Synthesizer::new(voice).with_globals(&self.call_globals());
-        synth.synthesize_clauses_with_events(&clauses, &phdata, &std::collections::HashMap::new(), &[])
+        synth.synthesize_clauses_with_events(
+            &clauses,
+            &phdata,
+            &std::collections::HashMap::new(),
+            &[],
+        )
     }
 
     // ── Info ─────────────────────────────────────────────────────────────
@@ -1566,35 +1841,52 @@ impl EspeakNg {
 
     // ── Helpers ──────────────────────────────────────────────────────────
 
-    fn make_translator(&self) -> Result<Translator> {
-        let mut t = Translator::new(
-            self.voice_spec.effective_lang(),
-            Some(&self.data_dir),
-        )?;
+    fn installed_voices(&self) -> Vec<VoiceEntry> {
+        crate::voices::list_voices(&self.data_dir)
+    }
+
+    fn phoneme_translator(&self) -> Result<Translator> {
+        let installed = match self.voice_file {
+            Some(_) => Vec::new(),
+            None => self.installed_voices(),
+        };
+        self.make_translator(&installed)
+    }
+
+    fn make_translator(&self, installed: &[VoiceEntry]) -> Result<Translator> {
+        let mut t = Translator::new(self.voice_spec.effective_lang(), Some(&self.data_dir))?;
+        t.set_phoneme_input(self.phoneme_input);
         // Carry the runtime text options through to the audio path so `-g`,
         // `-k` and `--punct` affect synthesis, not just `-x`/`--ipa`.
         t.options.word_gap = self.word_gap;
         t.options.capitals = self.capitals;
         t.options.emphasize_allcaps = self.current_tone_flags() & 0x100 != 0;
         t.options.punct = self.punct.clone();
-        if let Some(bits) = self.base_voice_entry().and_then(|v| v.apostrophe) {
+        if let Some(bits) = self.base_voice_entry(installed).and_then(|v| v.apostrophe) {
             t.options.number_grammar.apostrophe = bits as u8;
         }
         Ok(t)
     }
 
     fn load_phdata(&self) -> Result<PhonemeData> {
-        PhonemeData::load(&self.data_dir)
-            .map_err(|_| Error::VoiceNotFound(
-                format!("phoneme data not found in {}", self.data_dir.display())
-            ))
+        PhonemeData::load(&self.data_dir).map_err(|err| match err {
+            Error::Io(_) => Error::VoiceNotFound(format!(
+                "phoneme data not found in {}",
+                self.data_dir.display()
+            )),
+            damaged => damaged,
+        })
     }
 
     /// Phoneme data with the phoneme table of the effective language selected.
     fn load_selected_phdata(&self) -> Result<PhonemeData> {
         let mut phdata = self.load_phdata()?;
-        crate::translate::select_phoneme_table(&mut phdata, &self.data_dir, self.voice_spec.effective_lang())
-            .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
+        crate::translate::select_phoneme_table(
+            &mut phdata,
+            &self.data_dir,
+            self.voice_spec.effective_lang(),
+        )
+        .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
         Ok(phdata)
     }
 
@@ -1607,65 +1899,92 @@ impl EspeakNg {
     }
 
     fn uri_hook(&self) -> Option<&crate::translate::readclause::ssml_tag::UriCallback> {
-        self.uri_callback.as_deref().map(|f| f as &crate::translate::readclause::ssml_tag::UriCallback)
+        self.uri_callback
+            .as_deref()
+            .map(|f| f as &crate::translate::readclause::ssml_tag::UriCallback)
     }
-
 
     /// The voice definition behind the selected language: the file given to
     /// [`set_voice_file`](Self::set_voice_file), else the installed voice.
-    fn base_voice_entry(&self) -> Option<crate::voices::VoiceEntry> {
+    fn base_voice_entry(&self, installed: &[VoiceEntry]) -> Option<VoiceEntry> {
         self.voice_file.clone().or_else(|| {
             let lang = self.voice_spec.effective_lang();
-            let voices = crate::voices::list_voices(&self.data_dir);
-            let query = crate::voices::VoiceQuery { language: Some(lang.to_string()), ..Default::default() };
-            voices
-                .iter()
-                .find(|v| v.language.eq_ignore_ascii_case(lang))
-                .or_else(|| crate::voices::find_voice(&voices, &query))
+            let query = crate::voices::VoiceQuery {
+                language: Some(lang.to_string()),
+                ..Default::default()
+            };
+            language_voice(installed, lang)
+                .or_else(|| crate::voices::find_voice(installed, &query))
                 .cloned()
         })
     }
 
-    fn voice_file_texts(&self, spec: &VoiceSpec, entry: Option<&crate::voices::VoiceEntry>) -> Vec<String> {
+    fn voice_file_texts(&self, spec: &VoiceSpec, entry: Option<&VoiceEntry>) -> Vec<String> {
         crate::voices::voice_file_texts(&self.data_dir, entry, spec.variant.as_deref())
     }
 
-    fn make_voice_params_levels(&self, rate: u32, pitch: u32, volume: u32) -> VoiceParams {
-        let mut params = self.voice_params_for(&self.voice_spec, self.base_voice_entry(), self.voice_pitch, rate, pitch, volume);
-        if let Some(g) = self.intonation_group {
-            params.intonation_group = g;
+    fn make_voice_params(&self, installed: &[VoiceEntry]) -> VoiceParams {
+        let mut params = self.voice_params_for(
+            &self.voice_spec,
+            self.base_voice_entry(installed),
+            self.voice_pitch,
+            installed,
+        );
+        // `espeak_SetParameter(espeakINTONATION)` applies to the current voice only; a voice
+        // selected later takes its own group.
+        if let Some(group) = self.intonation_group {
+            params.intonation_group = group;
         }
-        params.intonation_param = Some(crate::synthesize::IntonationParam { group: self.intonation_group, tone_flags: Some(self.current_tone_flags()) });
+        params.intonation_param = Some(crate::synthesize::IntonationParam {
+            group: self.intonation_group,
+            tone_flags: Some(self.current_tone_flags()),
+        });
         params
     }
 
     /// The parameters of the voice an SSML `<voice>` selected by `id` (a voice file name,
     /// optionally with a `+variant`), at this engine's rate, pitch and volume.
-    fn voice_params_for_id(&self, id: &str) -> Option<VoiceParams> {
+    fn voice_params_for_id(
+        &self,
+        id: &str,
+        installed: &[VoiceEntry],
+        catalog: &OnceCell<Vec<VoiceEntry>>,
+    ) -> Option<VoiceParams> {
         let (file, variant) = crate::translate::split_voice_variant(id);
-        let entry = crate::voices::list_catalog(&self.data_dir).into_iter().find(|v| v.file == file)?;
+        let entry = catalog
+            .get_or_init(|| crate::voices::list_catalog(&self.data_dir))
+            .iter()
+            .find(|v| v.file == file)?
+            .clone();
         let mut spec = VoiceSpec::by_name(&entry.language);
         spec.variant = variant.map(str::to_string);
-        Some(self.voice_params_for(&spec, Some(entry), None, self.rate, self.pitch, self.volume))
+        Some(self.voice_params_for(&spec, Some(entry), None, installed))
     }
 
     fn voice_params_for(
         &self,
         spec: &VoiceSpec,
-        entry: Option<crate::voices::VoiceEntry>,
+        entry: Option<VoiceEntry>,
         file_pitch: Option<(i32, i32)>,
-        rate: u32,
-        pitch: u32,
-        volume: u32,
+        installed: &[VoiceEntry],
     ) -> VoiceParams {
+        let (rate, pitch, volume) = (self.rate, self.pitch, self.volume);
+        let language = language_voice(installed, spec.effective_lang());
+        let data_pitch = file_pitch.or_else(|| language.and_then(|v| v.pitch));
         let variant = spec
             .variant
             .as_deref()
             .and_then(|v| crate::voices::load_variant(&self.data_dir, v));
-        let speed = variant.as_ref().and_then(|v| v.speed).or(entry.as_ref().and_then(|e| e.speed));
-        let scaled_rate = speed.filter(|&s| s > 0).map_or(rate, |s| (rate as i64 * s as i64 / 100) as u32);
+        let speed = variant
+            .as_ref()
+            .and_then(|v| v.speed)
+            .or(entry.as_ref().and_then(|e| e.speed));
+        let scaled_rate = speed
+            .filter(|&s| s > 0)
+            .map_or(rate, |s| (rate as i64 * s as i64 / 100) as u32);
         let stress_lengths = stress_lengths_with_adds(
-            crate::synthesize::cgen::voice::LangSynth::for_lang(spec.effective_lang()).stress_lengths,
+            crate::synthesize::cgen::voice::LangSynth::for_lang(spec.effective_lang())
+                .stress_lengths,
             entry.as_ref(),
             variant.as_ref().map_or(&[][..], |v| &v.stress_add),
         );
@@ -1697,17 +2016,13 @@ impl EspeakNg {
         const DEFAULT_PITCH_BASE: i32 = 0x47000;
         const DEFAULT_PITCH_RANGE: i32 = 4104;
         const DEFAULT_PITCH1: f64 = ((DEFAULT_PITCH_BASE >> 12) + 9) as f64;
-        const DEFAULT_PITCH2: f64 =
-            DEFAULT_PITCH1 + (DEFAULT_PITCH_RANGE as f64) / 108.0;
+        const DEFAULT_PITCH2: f64 = DEFAULT_PITCH1 + (DEFAULT_PITCH_RANGE as f64) / 108.0;
 
         // A voice file may declare its own `pitch <base> <range>`.
-        let (voice_pitch1, voice_pitch2) =
-            match file_pitch.or_else(|| {
-                crate::voices::voice_pitch(&self.data_dir, spec.effective_lang())
-            }) {
-                Some((p1, p2)) => (p1 as f64, p2 as f64),
-                None => (DEFAULT_PITCH1, DEFAULT_PITCH2),
-            };
+        let (voice_pitch1, voice_pitch2) = match data_pitch {
+            Some((p1, p2)) => (p1 as f64, p2 as f64),
+            None => (DEFAULT_PITCH1, DEFAULT_PITCH2),
+        };
         let mut pitch_hz =
             crate::synthesize::intonation::base_pitch_hz(voice_pitch1, pitch).round() as u32;
         let pitch_range_units = (voice_pitch2 - voice_pitch1) * 108.0;
@@ -1727,29 +2042,34 @@ impl EspeakNg {
         let (mut echo_delay_samples, mut echo_amp) = (0usize, 0i32);
         let mut flutter = 0i32;
         let mut stress_amps = [0i32; 8];
-        let mut tone_adjust =
-            crate::synthesize::wavegen::set_tone_adjust(&crate::synthesize::wavegen::DEFAULT_TONE_POINTS);
-        if let Some(var) = &spec.variant {
-            if let Some(vp) = crate::voices::load_variant(&self.data_dir, var) {
-                pitch_hz = variant_scaled_pitch(pitch_hz, &vp);
-                if let Some((p1, _)) = vp.pitch {
-                    let factor = (p1 as f64 - DEFAULT_PITCH1) / DEFAULT_PITCH1;
-                    formant_factor = ((1.0 + factor / 4.0) * 256.0).round() as i32;
+        let mut tone_adjust = crate::synthesize::wavegen::set_tone_adjust(
+            &crate::synthesize::wavegen::DEFAULT_TONE_POINTS,
+        );
+        if let Some(vp) = &variant {
+            pitch_hz = variant_scaled_pitch(pitch_hz, vp);
+            if let Some((p1, _)) = vp.pitch {
+                let factor = (p1 as f64 - DEFAULT_PITCH1) / DEFAULT_PITCH1;
+                formant_factor = ((1.0 + factor / 4.0) * 256.0).round() as i32;
+            }
+            variant_formant_pct(
+                &mut formant_freq_pct,
+                &mut formant_height_pct,
+                &mut formant_width_pct,
+                vp,
+            );
+            if let Some((delay_ms, amp)) = vp.echo {
+                if delay_ms > 0 && amp > 0 {
+                    echo_delay_samples =
+                        (self.sample_rate() as i64 * delay_ms as i64 / 1000).max(0) as usize;
+                    echo_amp = amp;
                 }
-                variant_formant_pct(&mut formant_freq_pct, &mut formant_height_pct, &mut formant_width_pct, &vp);
-                if let Some((delay_ms, amp)) = vp.echo {
-                    if delay_ms > 0 && amp > 0 {
-                        echo_delay_samples = (self.sample_rate() as i64 * delay_ms as i64 / 1000).max(0) as usize;
-                        echo_amp = amp;
-                    }
-                }
-                flutter = vp.flutter.unwrap_or(0).max(0);
-                for (i, &a) in vp.stress_amp.iter().take(8).enumerate() {
-                    stress_amps[i] = a.max(0);
-                }
-                if let Some(points) = vp.tone {
-                    tone_adjust = crate::synthesize::wavegen::set_tone_adjust(&points);
-                }
+            }
+            flutter = vp.flutter.unwrap_or(0).max(0);
+            for (i, &a) in vp.stress_amp.iter().take(8).enumerate() {
+                stress_amps[i] = a.max(0);
+            }
+            if let Some(points) = vp.tone {
+                tone_adjust = crate::synthesize::wavegen::set_tone_adjust(&points);
             }
         }
 
@@ -1773,9 +2093,10 @@ impl EspeakNg {
             klatt,
             // `intonation <n>` from the language's voice file, when it sets one
             // (upstream #1466: read the language configuration from data).
-            // `make_voice_params_levels` applies `espeak_SetParameter(espeakINTONATION)` to the
+            // `make_voice_params` applies `espeak_SetParameter(espeakINTONATION)` to the
             // current voice only.
-            intonation_group: crate::voices::voice_intonation(&self.data_dir, spec.effective_lang())
+            intonation_group: language
+                .and_then(|v| v.intonation)
                 .map(usize::from)
                 .unwrap_or(1),
             intonation_param: None,
@@ -1789,18 +2110,19 @@ impl EspeakNg {
             stress_amps,
             phoneme_events: self.phoneme_events,
             lang: spec.effective_lang().to_string(),
-            voice_pitch: spec
-                .variant
-                .as_ref()
-                .and_then(|var| crate::voices::load_variant(&self.data_dir, var))
-                .and_then(|vp| vp.pitch)
-                .or(file_pitch)
-                .or_else(|| crate::voices::voice_pitch(&self.data_dir, spec.effective_lang())),
+            voice_pitch: variant.as_ref().and_then(|vp| vp.pitch).or(data_pitch),
             data_dir: Some(self.data_dir.clone()),
             voice_files: self.voice_file_texts(spec, entry.as_ref()),
             ..VoiceParams::default()
         }
     }
+}
+
+/// The first installed voice whose language is `lang`.
+fn language_voice<'a>(installed: &'a [VoiceEntry], lang: &str) -> Option<&'a VoiceEntry> {
+    installed
+        .iter()
+        .find(|v| v.language.eq_ignore_ascii_case(lang))
 }
 
 /// The language's stress lengths (`base`, from `SelectTranslator`) after the
@@ -1812,7 +2134,9 @@ fn stress_lengths_with_adds(
     entry: Option<&crate::voices::VoiceEntry>,
     variant_add: &[i32],
 ) -> Option<[u32; 8]> {
-    let set = entry.and_then(|e| e.stress_length.as_deref()).unwrap_or(&[]);
+    let set = entry
+        .and_then(|e| e.stress_length.as_deref())
+        .unwrap_or(&[]);
     let file_add = entry.map_or(&[][..], |e| &e.stress_add);
     if set.is_empty() && file_add.is_empty() && variant_add.is_empty() {
         return None;
@@ -1823,7 +2147,7 @@ fn stress_lengths_with_adds(
     }
     for add in [file_add, variant_add] {
         for (slot, &x) in out.iter_mut().zip(add) {
-            *slot += x;
+            *slot = slot.saturating_add(x);
         }
     }
     Some(out.map(|x| x.max(0) as u32))
@@ -1862,7 +2186,11 @@ fn event_at(kind: EventKind, text_position: u32, sample: usize, rate: u32) -> Sy
 /// `event` moved `samples` later in the stream.
 fn shift_event(event: &SynthEvent, samples: u64, rate: u32) -> SynthEvent {
     let sample = event.sample + samples;
-    SynthEvent { sample, audio_position_ms: (sample * 1000 / u64::from(rate.max(1))) as u32, ..event.clone() }
+    SynthEvent {
+        sample,
+        audio_position_ms: (sample * 1000 / u64::from(rate.max(1))) as u32,
+        ..event.clone()
+    }
 }
 
 /// The form of the phoneme line of each clause (`espeak_SetPhonemeTrace`'s mode).
@@ -1903,13 +2231,21 @@ struct MarkupParts {
     clause_tone_flags: Vec<Option<i32>>,
 }
 
-const WHOLE_MARKUP: Reading<'static> = Reading { ssml: true, start: None };
+const WHOLE_MARKUP: Reading<'static> = Reading {
+    ssml: true,
+    start: None,
+};
 
 /// A generator event with the `<mark>` name its value addresses.
 type NamedEvent = (crate::synthesize::cgen::RawEvent, Option<String>);
 
 /// The event for a word, sentence or mark marker.
-fn marker_event(e: &crate::synthesize::cgen::RawEvent, name: Option<&str>, scale: f64, rate: u32) -> SynthEvent {
+fn marker_event(
+    e: &crate::synthesize::cgen::RawEvent,
+    name: Option<&str>,
+    scale: f64,
+    rate: u32,
+) -> SynthEvent {
     use crate::synthesize::cgen::MarkerKind;
     let kind = match e.marker.kind {
         MarkerKind::Word => EventKind::Word(e.marker.value as u32),
@@ -1932,7 +2268,10 @@ fn sample_rate_event(rate: u32) -> SynthEvent {
 
 /// The events of a message's final chunk: the pending `head`, the `markers`, then the one
 /// `MsgTerminated`.
-fn final_events(mut head: Vec<SynthEvent>, markers: impl IntoIterator<Item = SynthEvent>) -> Vec<SynthEvent> {
+fn final_events(
+    mut head: Vec<SynthEvent>,
+    markers: impl IntoIterator<Item = SynthEvent>,
+) -> Vec<SynthEvent> {
     head.extend(markers);
     head.push(terminated_event());
     head
@@ -2001,22 +2340,22 @@ fn variant_formant_pct(
 /// Obtain one from [`EspeakNg::builder()`].
 #[derive(Debug)]
 pub struct Builder {
-    lang:     String,
-    rate:     u32,
-    volume:   u32,
-    pitch:    u32,
-    range:    u32,
+    lang: String,
+    rate: u32,
+    volume: u32,
+    pitch: u32,
+    range: u32,
     data_dir: Option<PathBuf>,
 }
 
 impl Default for Builder {
     fn default() -> Self {
         Builder {
-            lang:     "en".to_string(),
-            rate:     175,
-            volume:   100,
-            pitch:    50,
-            range:    50,
+            lang: "en".to_string(),
+            rate: 175,
+            volume: 100,
+            pitch: 50,
+            range: 50,
             data_dir: None,
         }
     }
@@ -2070,14 +2409,15 @@ impl Builder {
     /// # Errors
     /// Returns [`Error::DataPath`] if the data directory does not exist.
     pub fn build(self) -> Result<EspeakNg> {
-        let dir = self.data_dir
+        let dir = self
+            .data_dir
             .unwrap_or_else(|| PathBuf::from(default_data_dir()));
 
         let mut engine = EspeakNg::with_data_dir(&self.lang, &dir)?;
-        engine.rate   = self.rate;
+        engine.rate = self.rate;
         engine.volume = self.volume;
-        engine.pitch  = self.pitch;
-        engine.range  = self.range;
+        engine.pitch = self.pitch;
+        engine.range = self.range;
         Ok(engine)
     }
 }
@@ -2089,13 +2429,41 @@ impl Builder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_data;
+
+    #[test]
+    fn markup_streaming_stops_at_the_clause_the_callback_refuses() {
+        let Some(mut e) = test_data::engine("en") else {
+            return;
+        };
+        e.set_markup(true);
+        let text = "<speak>One two. Three four. Five six. Seven eight.</speak>";
+        let mut calls = 0;
+        e.synth_streaming_with_events(text, |_, _, _| {
+            calls += 1;
+            true
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        let (mut chunks, mut finals, mut events_on_last) = (0, 0, false);
+        e.synth_streaming_with_events(text, |_, last, events| {
+            chunks += 1;
+            finals += usize::from(last);
+            events_on_last |= last && !events.is_empty();
+            false
+        })
+        .unwrap();
+        assert!(chunks > 2);
+        assert_eq!(finals, 1);
+        assert!(events_on_last);
+    }
 
     #[test]
     fn builder_default_values() {
         let b = Builder::default();
-        assert_eq!(b.lang,   "en");
-        assert_eq!(b.rate,   175);
-        assert_eq!(b.pitch,  50);
+        assert_eq!(b.lang, "en");
+        assert_eq!(b.rate, 175);
+        assert_eq!(b.pitch, 50);
         assert_eq!(b.volume, 100);
     }
 
@@ -2105,10 +2473,30 @@ mod tests {
         let (mut freq, mut height, mut width) = ([100i32; 7], [100i32; 7], [100i32; 7]);
         let vp = VariantParams {
             formants: vec![
-                VariantFormant { index: 1, freq: 120, height: 75, width: 150 },
-                VariantFormant { index: 2, freq: 135, height: 70, width: 160 },
-                VariantFormant { index: 9, freq: 110, height: 70, width: 150 }, // out of range
-                VariantFormant { index: 3, freq: 0,   height: 80, width: 0 },   // freq/width 0 → skip those
+                VariantFormant {
+                    index: 1,
+                    freq: 120,
+                    height: 75,
+                    width: 150,
+                },
+                VariantFormant {
+                    index: 2,
+                    freq: 135,
+                    height: 70,
+                    width: 160,
+                },
+                VariantFormant {
+                    index: 9,
+                    freq: 110,
+                    height: 70,
+                    width: 150,
+                }, // out of range
+                VariantFormant {
+                    index: 3,
+                    freq: 0,
+                    height: 80,
+                    width: 0,
+                }, // freq/width 0 → skip those
             ],
             ..Default::default()
         };
@@ -2117,7 +2505,11 @@ mod tests {
         assert_eq!((height[2], width[2]), (70, 160));
         assert_eq!(freq[0], 100, "untouched formant stays unity");
         assert_eq!(freq[3], 100, "freq 0 leaves unity");
-        assert_eq!((height[3], width[3]), (80, 100), "height applies, width 0 skipped");
+        assert_eq!(
+            (height[3], width[3]),
+            (80, 100),
+            "height applies, width 0 skipped"
+        );
         assert_eq!(freq[6], 100, "out-of-range index ignored (no panic)");
     }
 
@@ -2136,12 +2528,24 @@ mod tests {
     #[test]
     fn variant_pitch_scales_directionally() {
         use crate::voices::VariantParams;
-        let f3 = VariantParams { pitch: Some((140, 240)), ..Default::default() };
-        let m3 = VariantParams { pitch: Some((80, 122)), ..Default::default() };
-        let none = VariantParams { pitch: None, ..Default::default() };
+        let f3 = VariantParams {
+            pitch: Some((140, 240)),
+            ..Default::default()
+        };
+        let m3 = VariantParams {
+            pitch: Some((80, 122)),
+            ..Default::default()
+        };
+        let none = VariantParams {
+            pitch: None,
+            ..Default::default()
+        };
 
         // Female variant raises the base pitch; male stays about the same.
-        assert!(variant_scaled_pitch(118, &f3) > 118, "f3 should raise pitch");
+        assert!(
+            variant_scaled_pitch(118, &f3) > 118,
+            "f3 should raise pitch"
+        );
         assert!(
             variant_scaled_pitch(118, &f3) > variant_scaled_pitch(118, &m3),
             "f3 must be higher than m3"
@@ -2149,14 +2553,17 @@ mod tests {
         // No `pitch` line → unchanged.
         assert_eq!(variant_scaled_pitch(118, &none), 118);
         // Clamped into a sane vocal range.
-        let extreme = VariantParams { pitch: Some((10000, 0)), ..Default::default() };
+        let extreme = VariantParams {
+            pitch: Some((10000, 0)),
+            ..Default::default()
+        };
         assert!(variant_scaled_pitch(118, &extreme) <= 600);
     }
 
     #[test]
     fn voice_spec_parses_variant_suffix() {
         // `en+f3`: base language selects the data, `+f3` is stored as the
-        // acoustic variant (not yet applied).
+        // acoustic variant.
         let v = VoiceSpec::by_name("en+f3");
         assert_eq!(v.effective_lang(), "en");
         assert_eq!(v.variant.as_deref(), Some("f3"));
@@ -2193,17 +2600,17 @@ mod tests {
 
     #[test]
     fn engine_sample_rate() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.exists() { return; }
-        let engine = EspeakNg::new("en").unwrap();
+        let Some(engine) = test_data::engine("en") else {
+            return;
+        };
         assert_eq!(engine.sample_rate(), 22050);
     }
 
     #[test]
     fn engine_set_get_parameter() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.exists() { return; }
-        let mut engine = EspeakNg::new("en").unwrap();
+        let Some(mut engine) = test_data::engine("en") else {
+            return;
+        };
 
         engine.set_parameter(Parameter::Rate, 200);
         assert_eq!(engine.get_parameter(Parameter::Rate), 200);
@@ -2220,10 +2627,17 @@ mod tests {
     }
 
     #[test]
+    fn stress_adds_saturate() {
+        let out = stress_lengths_with_adds([i32::MAX; 8], None, &[1]);
+
+        assert_eq!(out.map(|lengths| lengths[0]), Some(i32::MAX as u32));
+    }
+
+    #[test]
     fn engine_set_parameter_relative() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.exists() { return; }
-        let mut engine = EspeakNg::new("en").unwrap();
+        let Some(mut engine) = test_data::engine("en") else {
+            return;
+        };
         engine.set_parameter(Parameter::Pitch, 50);
         engine.set_parameter_relative(Parameter::Pitch, 10);
         assert_eq!(engine.get_parameter(Parameter::Pitch), 60);
@@ -2231,18 +2645,18 @@ mod tests {
 
     #[test]
     fn engine_text_to_phonemes_en() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.join("en_dict").exists() { return; }
-        let engine = EspeakNg::new("en").unwrap();
+        let Some(engine) = test_data::engine("en") else {
+            return;
+        };
         let ipa = engine.text_to_phonemes("hello").unwrap();
         assert!(ipa.contains('h'), "expected IPA with 'h', got: {ipa}");
     }
 
     #[test]
     fn engine_synth_returns_samples() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.join("en_dict").exists() { return; }
-        let engine = EspeakNg::new("en").unwrap();
+        let Some(engine) = test_data::engine("en") else {
+            return;
+        };
         let (samples, rate) = engine.synth("hello").unwrap();
         assert_eq!(rate, 22050);
         assert!(!samples.is_empty());
@@ -2255,17 +2669,19 @@ mod tests {
 
     #[test]
     fn engine_builder_chain() {
-        let data_dir = PathBuf::from(default_data_dir());
-        if !data_dir.exists() { return; }
+        let Some(data_dir) = test_data::dir() else {
+            return;
+        };
         let engine = EspeakNg::builder()
+            .data_dir(&data_dir)
             .voice("en")
             .rate(200)
             .pitch(60)
             .volume(80)
             .build()
             .unwrap();
-        assert_eq!(engine.get_parameter(Parameter::Rate),   200);
-        assert_eq!(engine.get_parameter(Parameter::Pitch),   60);
-        assert_eq!(engine.get_parameter(Parameter::Volume),  80);
+        assert_eq!(engine.get_parameter(Parameter::Rate), 200);
+        assert_eq!(engine.get_parameter(Parameter::Pitch), 60);
+        assert_eq!(engine.get_parameter(Parameter::Volume), 80);
     }
 }

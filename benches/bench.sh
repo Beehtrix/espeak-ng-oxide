@@ -27,7 +27,6 @@ RUN_BENCH=true
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 RESULTS_DIR="$SCRIPT_DIR/results"
-CRITERION_DIR="$REPO_ROOT/target/criterion"
 OUTPUT_MD="$REPO_ROOT/BENCHMARK.md"
 
 while [[ $# -gt 0 ]]; do
@@ -47,12 +46,21 @@ done
 # 1. Run benchmarks
 # ---------------------------------------------------------------------------
 
+cd "$REPO_ROOT"
+CRITERION_DIR="$(cargo metadata --format-version 1 --no-deps |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/criterion"
+
+RUN_MARKER="$(mktemp)"
+TSV_FILE="$(mktemp)"
+trap 'rm -f "$RUN_MARKER" "$TSV_FILE"' EXIT
+THIS_RUN=()
+
 if $RUN_BENCH; then
   echo "==> Running benchmarks…"
   CARGO_ARGS=(bench)
   [[ -n "$FEATURES" ]] && CARGO_ARGS+=(--features "$FEATURES")
   [[ -n "$BENCH_FILTER" ]] && CARGO_ARGS+=(-- "$BENCH_FILTER")
-  cd "$REPO_ROOT"
+  THIS_RUN=(-newer "$RUN_MARKER")
   cargo "${CARGO_ARGS[@]}"
   echo ""
 fi
@@ -80,7 +88,12 @@ while IFS= read -r est_json; do
   cp "$est_json"   "$dest_dir/estimates.json"
   cp "$bench_json" "$dest_dir/benchmark.json"
   JSON_COUNT=$((JSON_COUNT + 1))
-done < <(find "$CRITERION_DIR" -path "*/new/estimates.json" 2>/dev/null | sort)
+done < <(find "$CRITERION_DIR" -path "*/new/estimates.json" ${THIS_RUN[@]+"${THIS_RUN[@]}"} 2>/dev/null | sort)
+
+if $RUN_BENCH && [[ "$JSON_COUNT" -eq 0 ]]; then
+  echo "error: this run left no Criterion results under $CRITERION_DIR" >&2
+  exit 1
+fi
 
 # --- SVGs: top-level group report images only ---
 # violin.svg  — always present; shows distribution of all inputs/functions
@@ -96,7 +109,7 @@ while IFS= read -r svg; do
   mkdir -p "$(dirname "$dest")"
   cp "$svg" "$dest"
   SVG_COUNT=$((SVG_COUNT + 1))
-done < <(find "$CRITERION_DIR" -maxdepth 3 \( -name "violin.svg" -o -name "lines.svg" \) 2>/dev/null | sort)
+done < <(find "$CRITERION_DIR" -maxdepth 3 \( -name "violin.svg" -o -name "lines.svg" \) ${THIS_RUN[@]+"${THIS_RUN[@]}"} 2>/dev/null | sort)
 
 echo "    saved $JSON_COUNT JSON entries, $SVG_COUNT SVG charts"
 
@@ -104,9 +117,6 @@ echo "    saved $JSON_COUNT JSON entries, $SVG_COUNT SVG charts"
 # 3. Parse all JSON snapshots into a TSV
 #    columns: group_id | function | input | mean_str | err_str | throughput | dir_name
 # ---------------------------------------------------------------------------
-
-TSV_FILE="$(mktemp)"
-trap 'rm -f "$TSV_FILE"' EXIT
 
 python3 - "$RESULTS_DIR" "$TSV_FILE" <<'PYEOF'
 import json, os, sys
@@ -188,9 +198,7 @@ eSpeak NG: \`$ESPEAK_VER\`
 > Times are wall-clock per operation (lower is better).  
 > Throughput is input bytes or elements processed per second (higher is better).  
 > **Rust** rows show the pure-Rust implementation; rows marked **c\_cli** call
-> the \`espeak-ng\` binary as a subprocess (includes process-spawn overhead).  
-> During the stub phase, Rust \`text_to_ipa\` rows measure error-path overhead
-> only and will be replaced by real numbers as each module is implemented.
+> the \`espeak-ng\` binary as a subprocess (includes process-spawn overhead).
 
 ---
 

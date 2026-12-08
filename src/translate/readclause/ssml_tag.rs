@@ -4,7 +4,10 @@
 //! Terminators are the raw `u32` C values (`translate.h`); 0 means "no clause
 //! end, keep reading".
 
-use super::attrs::{attr_copy, attr_eq, attr_lookup, attr_number, get_ssml_attribute, is_space, prosody_value, AttrVal};
+use super::attrs::{
+    attr_copy, attr_eq, attr_lookup, attr_number, get_ssml_attribute, is_space, prosody_value,
+    AttrVal,
+};
 use super::voice_stack::{BaseVoice, VoiceCatalog, VoiceStack, TAG_CLOSE};
 
 pub const N_SPEECH_PARAM: usize = 15;
@@ -57,31 +60,79 @@ pub const HTML_BREAK: u32 = 15;
 pub const HTML_NOSPACE: u32 = 16;
 
 const TAGS: [(&str, u32); 32] = [
-    ("speak", SSML_SPEAK), ("voice", SSML_VOICE), ("prosody", SSML_PROSODY), ("say-as", SSML_SAYAS),
-    ("mark", SSML_MARK), ("s", SSML_SENTENCE), ("p", SSML_PARAGRAPH), ("phoneme", SSML_PHONEME),
-    ("sub", SSML_SUB), ("tts:style", SSML_STYLE), ("audio", SSML_AUDIO), ("emphasis", SSML_EMPHASIS),
-    ("break", SSML_BREAK), ("metadata", SSML_IGNORE_TEXT), ("br", HTML_BREAK), ("li", HTML_BREAK),
-    ("dd", HTML_BREAK), ("img", HTML_BREAK), ("td", HTML_BREAK), ("h1", SSML_PARAGRAPH),
-    ("h2", SSML_PARAGRAPH), ("h3", SSML_PARAGRAPH), ("h4", SSML_PARAGRAPH), ("hr", SSML_PARAGRAPH),
-    ("script", SSML_IGNORE_TEXT), ("style", SSML_IGNORE_TEXT), ("font", HTML_NOSPACE),
-    ("b", HTML_NOSPACE), ("i", HTML_NOSPACE), ("strong", HTML_NOSPACE), ("em", HTML_NOSPACE),
+    ("speak", SSML_SPEAK),
+    ("voice", SSML_VOICE),
+    ("prosody", SSML_PROSODY),
+    ("say-as", SSML_SAYAS),
+    ("mark", SSML_MARK),
+    ("s", SSML_SENTENCE),
+    ("p", SSML_PARAGRAPH),
+    ("phoneme", SSML_PHONEME),
+    ("sub", SSML_SUB),
+    ("tts:style", SSML_STYLE),
+    ("audio", SSML_AUDIO),
+    ("emphasis", SSML_EMPHASIS),
+    ("break", SSML_BREAK),
+    ("metadata", SSML_IGNORE_TEXT),
+    ("br", HTML_BREAK),
+    ("li", HTML_BREAK),
+    ("dd", HTML_BREAK),
+    ("img", HTML_BREAK),
+    ("td", HTML_BREAK),
+    ("h1", SSML_PARAGRAPH),
+    ("h2", SSML_PARAGRAPH),
+    ("h3", SSML_PARAGRAPH),
+    ("h4", SSML_PARAGRAPH),
+    ("hr", SSML_PARAGRAPH),
+    ("script", SSML_IGNORE_TEXT),
+    ("style", SSML_IGNORE_TEXT),
+    ("font", HTML_NOSPACE),
+    ("b", HTML_NOSPACE),
+    ("i", HTML_NOSPACE),
+    ("strong", HTML_NOSPACE),
+    ("em", HTML_NOSPACE),
     ("code", HTML_NOSPACE),
 ];
 
 /// `ignore_if_self_closing`, indexed by tag type (`code` shares `HTML_NOSPACE`).
 const IGNORE_IF_SELF_CLOSING: [bool; 19] = [
-    false, true, true, true, true, false, false, false, false, true, true, false, true, false, true,
-    false, false, false, false,
+    false, true, true, true, true, false, false, false, false, true, true, false, true, false,
+    true, false, false, false, false,
 ];
 
-const MNEM_VOLUME: [(&str, i32); 7] =
-    [("default", 100), ("silent", 0), ("x-soft", 30), ("soft", 65), ("medium", 100), ("loud", 150), ("x-loud", 230)];
-const MNEM_RATE: [(&str, i32); 6] =
-    [("default", 100), ("x-slow", 60), ("slow", 80), ("medium", 100), ("fast", 125), ("x-fast", 160)];
-const MNEM_PITCH: [(&str, i32); 6] =
-    [("default", 100), ("x-low", 70), ("low", 85), ("medium", 100), ("high", 110), ("x-high", 120)];
-const MNEM_RANGE: [(&str, i32); 6] =
-    [("default", 100), ("x-low", 20), ("low", 50), ("medium", 100), ("high", 140), ("x-high", 180)];
+const MNEM_VOLUME: [(&str, i32); 7] = [
+    ("default", 100),
+    ("silent", 0),
+    ("x-soft", 30),
+    ("soft", 65),
+    ("medium", 100),
+    ("loud", 150),
+    ("x-loud", 230),
+];
+const MNEM_RATE: [(&str, i32); 6] = [
+    ("default", 100),
+    ("x-slow", 60),
+    ("slow", 80),
+    ("medium", 100),
+    ("fast", 125),
+    ("x-fast", 160),
+];
+const MNEM_PITCH: [(&str, i32); 6] = [
+    ("default", 100),
+    ("x-low", 70),
+    ("low", 85),
+    ("medium", 100),
+    ("high", 110),
+    ("x-high", 120),
+];
+const MNEM_RANGE: [(&str, i32); 6] = [
+    ("default", 100),
+    ("x-low", 20),
+    ("low", 50),
+    ("medium", 100),
+    ("high", 140),
+    ("x-high", 180),
+];
 const MNEM_PUNCT: [(&str, i32); 3] = [("none", 1), ("all", 2), ("some", 3)];
 const MNEM_CAPITALS: [(&str, i32); 4] = [("no", 0), ("icon", 1), ("spelling", 2), ("pitch", 20)];
 const MNEM_INTERPRET_AS: [(&str, i32); 5] = [
@@ -91,13 +142,28 @@ const MNEM_INTERPRET_AS: [(&str, i32); 5] = [
     ("tts:digits", sayas::DIGITS),
     ("telephone", sayas::DIGITS1),
 ];
-const MNEM_BREAK: [(&str, i32); 6] =
-    [("none", 0), ("x-weak", 1), ("weak", 2), ("medium", 3), ("strong", 4), ("x-strong", 5)];
-const MNEM_EMPHASIS: [(&str, i32); 5] =
-    [("none", 1), ("reduced", 2), ("moderate", 3), ("strong", 4), ("x-strong", 5)];
+const MNEM_BREAK: [(&str, i32); 6] = [
+    ("none", 0),
+    ("x-weak", 1),
+    ("weak", 2),
+    ("medium", 3),
+    ("strong", 4),
+    ("x-strong", 5),
+];
+const MNEM_EMPHASIS: [(&str, i32); 5] = [
+    ("none", 1),
+    ("reduced", 2),
+    ("moderate", 3),
+    ("strong", 4),
+    ("x-strong", 5),
+];
 const BREAK_VALUE: [i32; 6] = [0, 7, 14, 21, 40, 80];
-const KEY_NAMES: [(&str, char); 4] =
-    [("space ", '\u{e020}'), ("tab ", '\u{e009}'), ("underscore ", '\u{e05f}'), ("double-quote ", '"')];
+const KEY_NAMES: [(&str, char); 4] = [
+    ("space ", '\u{e020}'),
+    ("tab ", '\u{e009}'),
+    ("underscore ", '\u{e05f}'),
+    ("double-quote ", '"'),
+];
 const EMPHASIS_RANGE: [i32; 6] = [50, 50, 40, 70, 90, 100];
 const EMPHASIS_VOLUME_TONE: [i32; 6] = [100, 100, 70, 110, 135, 150];
 const EMPHASIS_VOLUME: [i32; 6] = [100, 100, 75, 100, 120, 150];
@@ -173,7 +239,10 @@ pub struct SsmlState {
 impl SsmlState {
     /// `InitText2` with `param_stack[0]` holding `defaults`.
     pub fn new(defaults: [i32; N_SPEECH_PARAM], base: BaseVoice, base_variant: &str) -> SsmlState {
-        let blank = ParamFrame { tag_type: 0, parameter: [-1; N_SPEECH_PARAM] };
+        let blank = ParamFrame {
+            tag_type: 0,
+            parameter: [-1; N_SPEECH_PARAM],
+        };
         let mut param_stack = vec![blank; N_PARAM_STACK];
         param_stack[0].parameter = defaults;
         SsmlState {
@@ -202,7 +271,10 @@ impl SsmlState {
         if self.n_param_stack < N_PARAM_STACK - 1 {
             self.n_param_stack += 1;
         }
-        self.param_stack[ix] = ParamFrame { tag_type, parameter: [-1; N_SPEECH_PARAM] };
+        self.param_stack[ix] = ParamFrame {
+            tag_type,
+            parameter: [-1; N_SPEECH_PARAM],
+        };
         ix
     }
 
@@ -255,23 +327,32 @@ impl SsmlState {
         };
         let value = attr_lookup(Some(attr), table, -1);
         if value >= 0 {
-            self.param_stack[sp].parameter[param] = self.param_stack[0].parameter[param].wrapping_mul(value) / 100;
+            self.param_stack[sp].parameter[param] =
+                percent_of(self.param_stack[0].parameter[param], value);
             return;
         }
         let (sign, value) = prosody_value(param == P_RATE, attr);
         let current = self.speech_parameters[param];
         self.param_stack[sp].parameter[param] = match sign {
             0 => value,
-            2 => current.wrapping_mul(value) / 100,
-            _ => current.wrapping_add(value.wrapping_mul(sign)),
+            2 => percent_of(current, value),
+            _ => current.saturating_add(value.saturating_mul(sign)),
         };
     }
+}
+
+/// `percent` percent of `base`, saturating at the `i32` limits.
+fn percent_of(base: i32, percent: i32) -> i32 {
+    let scaled = i64::from(base) * i64::from(percent) / 100;
+    scaled.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 type AttrFn<'a> = dyn Fn(&str) -> Option<AttrVal<'a>> + 'a;
 
 fn lookup_tag(name: &[u8]) -> u32 {
-    TAGS.iter().find(|(n, _)| n.as_bytes() == name).map_or(0, |&(_, t)| t)
+    TAGS.iter()
+        .find(|(n, _)| n.as_bytes() == name)
+        .map_or(0, |&(_, t)| t)
 }
 
 fn tag_name_of(tag: &[char]) -> (Vec<u8>, usize) {
@@ -300,20 +381,37 @@ pub fn process_ssml_tag(st: &mut SsmlState, env: &SsmlEnv, tag: &[char], out: &m
     if base != HTML_NOSPACE {
         out.push(' ');
     }
-    if !closing && self_closing && IGNORE_IF_SELF_CLOSING.get(base as usize).copied().unwrap_or(false) {
+    if !closing
+        && self_closing
+        && IGNORE_IF_SELF_CLOSING
+            .get(base as usize)
+            .copied()
+            .unwrap_or(false)
+    {
         return 0;
     }
     let tag_type = if closing { base + TAG_CLOSE } else { base };
     dispatch(st, env, &buf, px, tag_type, self_closing, out)
 }
 
-fn dispatch(st: &mut SsmlState, env: &SsmlEnv, buf: &[char], px: usize, tag_type: u32, self_closing: bool, out: &mut String) -> u32 {
+fn dispatch(
+    st: &mut SsmlState,
+    env: &SsmlEnv,
+    buf: &[char],
+    px: usize,
+    tag_type: u32,
+    self_closing: bool,
+    out: &mut String,
+) -> u32 {
     let attr = |name: &str| get_ssml_attribute(buf, px, name);
     match tag_type {
         SSML_STYLE => style_open(st, &attr, out),
         SSML_PROSODY => prosody_open(st, &attr, out),
         SSML_EMPHASIS => emphasis_open(st, env, &attr, out),
-        t if t == SSML_STYLE + TAG_CLOSE || t == SSML_PROSODY + TAG_CLOSE || t == SSML_EMPHASIS + TAG_CLOSE => {
+        t if t == SSML_STYLE + TAG_CLOSE
+            || t == SSML_PROSODY + TAG_CLOSE
+            || t == SSML_EMPHASIS + TAG_CLOSE =>
+        {
             st.pop_param(t, out);
         }
         SSML_PHONEME => phoneme(env, &attr, out),
@@ -321,7 +419,9 @@ fn dispatch(st: &mut SsmlState, env: &SsmlEnv, buf: &[char], px: usize, tag_type
         t if t == SSML_SAYAS + TAG_CLOSE => sayas_close(st, out),
         SSML_SUB => sub_open(st, env, &attr, out),
         SSML_IGNORE_TEXT => st.ignore_text = true,
-        t if t == SSML_SUB + TAG_CLOSE || t == SSML_IGNORE_TEXT + TAG_CLOSE => st.ignore_text = false,
+        t if t == SSML_SUB + TAG_CLOSE || t == SSML_IGNORE_TEXT + TAG_CLOSE => {
+            st.ignore_text = false
+        }
         SSML_MARK => return mark(st, &attr, out),
         SSML_AUDIO => return audio_open(st, env, &attr, self_closing, out),
         t if t == SSML_AUDIO + TAG_CLOSE => {
@@ -348,7 +448,12 @@ fn style_open(st: &mut SsmlState, attr: &AttrFn<'_>, out: &mut String) {
 
 fn prosody_open(st: &mut SsmlState, attr: &AttrFn<'_>, out: &mut String) {
     let sp = st.push_param(SSML_PROSODY);
-    for (param, name) in [(P_RATE, "rate"), (P_VOLUME, "volume"), (P_PITCH, "pitch"), (P_RANGE, "range")] {
+    for (param, name) in [
+        (P_RATE, "rate"),
+        (P_VOLUME, "volume"),
+        (P_PITCH, "pitch"),
+        (P_RANGE, "range"),
+    ] {
         if let Some(a) = attr(name) {
             st.set_prosody(sp, param, &a);
         }
@@ -375,7 +480,10 @@ fn phoneme(env: &SsmlEnv, attr: &AttrFn<'_>, out: &mut String) {
     let alphabet = attr("alphabet");
     if attr_lookup(alphabet.as_ref(), &[("espeak", 1)], -1) == 1 {
         out.push_str("[[");
-        out.push_str(&attr_copy(attr("ph").as_ref(), env.n_outbuf.saturating_sub(out.len())));
+        out.push_str(&attr_copy(
+            attr("ph").as_ref(),
+            env.n_outbuf.saturating_sub(out.len()),
+        ));
         out.push_str("]]");
     }
 }
@@ -387,7 +495,11 @@ fn sayas_open(st: &mut SsmlState, attr: &AttrFn<'_>, out: &mut String) {
     }
     let detail = attr_number(attr("detail").as_ref(), 0, false);
     if value == sayas::DIGITS {
-        value = if detail <= 1 { sayas::DIGITS1 } else { sayas::DIGITS.wrapping_add(detail) };
+        value = if detail <= 1 {
+            sayas::DIGITS1
+        } else {
+            sayas::DIGITS.wrapping_add(detail)
+        };
     }
     out.push_str(&format!("\u{1}{value}Y"));
     st.sayas_start = out.len();
@@ -413,12 +525,17 @@ fn replace_key_name(out: &mut String, start: usize) {
 fn sub_open(st: &mut SsmlState, env: &SsmlEnv, attr: &AttrFn<'_>, out: &mut String) {
     if let Some(alias) = attr("alias") {
         st.ignore_text = true;
-        out.push_str(&attr_copy(Some(&alias), env.n_outbuf.saturating_sub(out.len())));
+        out.push_str(&attr_copy(
+            Some(&alias),
+            env.n_outbuf.saturating_sub(out.len()),
+        ));
     }
 }
 
 fn mark(st: &mut SsmlState, attr: &AttrFn<'_>, out: &mut String) -> u32 {
-    let Some(name_attr) = attr("name") else { return 0 };
+    let Some(name_attr) = attr("name") else {
+        return 0;
+    };
     let name = attr_copy(Some(&name_attr), 160);
     if !name.is_empty() && st.skip_marker == name {
         st.clear_skipping_text = true;
@@ -430,7 +547,13 @@ fn mark(st: &mut SsmlState, attr: &AttrFn<'_>, out: &mut String) -> u32 {
     0
 }
 
-fn audio_open(st: &mut SsmlState, env: &SsmlEnv, attr: &AttrFn<'_>, self_closing: bool, out: &mut String) -> u32 {
+fn audio_open(
+    st: &mut SsmlState,
+    env: &SsmlEnv,
+    attr: &AttrFn<'_>,
+    self_closing: bool,
+    out: &mut String,
+) -> u32 {
     let sp = st.push_param(SSML_AUDIO);
     if let Some(src) = attr("src") {
         audio_source(st, env, sp, &attr_copy(Some(&src), 160), out);
@@ -501,9 +624,17 @@ fn break_time(st: &mut SsmlState, env: &SsmlEnv, ms: i32) -> i32 {
     let wpm = st.speech_parameters[P_RATE];
     st.param_stack[0].parameter[P_RATE] = wpm;
     let (pause, clause_pause) = (env.pause_factors)(wpm);
-    let scaled = |factor: i32| ms.wrapping_mul(256).checked_div(factor.wrapping_mul(10)).unwrap_or(0);
+    let scaled = |factor: i32| {
+        ms.wrapping_mul(256)
+            .checked_div(factor.wrapping_mul(10))
+            .unwrap_or(0)
+    };
     let value = scaled(clause_pause);
-    if value < 200 { scaled(pause) } else { value }
+    if value < 200 {
+        scaled(pause)
+    } else {
+        value
+    }
 }
 
 fn voice_tags(st: &mut SsmlState, env: &SsmlEnv, buf: &[char], px: usize, tag_type: u32) -> u32 {
@@ -539,20 +670,34 @@ fn voice_open(st: &mut SsmlState, env: &SsmlEnv, buf: &[char], px: usize, tag_ty
     }
 }
 
-fn voice_close(st: &mut SsmlState, env: &SsmlEnv, buf: &[char], px: usize, base: u32, tag_type: u32) -> u32 {
+fn voice_close(
+    st: &mut SsmlState,
+    env: &SsmlEnv,
+    buf: &[char],
+    px: usize,
+    base: u32,
+    tag_type: u32,
+) -> u32 {
     while st.voice.depth > 1 && st.voice.top_tag() != base {
         st.voice.depth -= 1;
     }
     let change = st.voice.get_voice_attributes(env.voices, buf, px, tag_type);
-    if base == SSML_SPEAK { clause::PERIOD + change } else { change }
+    if base == SSML_SPEAK {
+        clause::PERIOD + change
+    } else {
+        change
+    }
 }
 
 fn para_open(st: &mut SsmlState, env: &SsmlEnv, buf: &[char], px: usize, tag_type: u32) -> u32 {
     let mut flag = 0;
     for outer in [SSML_SENTENCE, SSML_PARAGRAPH] {
-        let applies = st.voice.top_tag() == outer && (outer == tag_type || tag_type == SSML_PARAGRAPH);
+        let applies =
+            st.voice.top_tag() == outer && (outer == tag_type || tag_type == SSML_PARAGRAPH);
         if applies {
-            flag |= st.voice.get_voice_attributes(env.voices, buf, px, outer + TAG_CLOSE);
+            flag |= st
+                .voice
+                .get_voice_attributes(env.voices, buf, px, outer + TAG_CLOSE);
         }
     }
     flag |= st.voice.get_voice_attributes(env.voices, buf, px, tag_type);
@@ -595,4 +740,32 @@ pub fn parse_ssml_reference(reference: &str, c2: &mut u32) -> Option<u32> {
 fn scan_number(text: &str, radix: u32) -> Option<u32> {
     let digits: String = text.chars().take_while(|c| c.is_digit(radix)).collect();
     u32::from_str_radix(&digits, radix).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_prosody_rate_saturates() {
+        let rate_for = |text: &str| {
+            let mut defaults = [0; N_SPEECH_PARAM];
+            defaults[P_RATE] = 175;
+            let mut state = SsmlState::new(defaults, BaseVoice::default(), "");
+            let rest: Vec<char> = text.chars().collect();
+            state.set_prosody(
+                1,
+                P_RATE,
+                &AttrVal {
+                    rest: &rest,
+                    quote: Some('"'),
+                },
+            );
+            state.param_stack[1].parameter[P_RATE]
+        };
+        let huge = "9".repeat(20);
+        let relative = rate_for(&format!("+{huge}\""));
+        let absolute = rate_for(&format!("{huge}\""));
+        assert_eq!((relative, absolute), (i32::MAX, i32::MAX));
+    }
 }

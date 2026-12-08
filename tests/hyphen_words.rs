@@ -4,12 +4,13 @@
 // TranslateClause).  "well-known" reads as "well known", "X-ray" as "eks ray".
 // Previously the port kept the hyphen and joined the parts ("wellknown").
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn hyphen_between_letters_splits_words() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -22,7 +23,11 @@ fn hyphen_between_letters_splits_words() {
     assert_eq!(ipa("X-ray"), joined("X ray"));
     assert_eq!(ipa("mother-in-law"), joined("mother in law"));
     assert_eq!(ipa("well-known"), "wˈɛlnˈəʊn");
-    assert!(!ipa("state-of-the-art").contains(' '), "one word: {}", ipa("state-of-the-art"));
+    assert!(
+        !ipa("state-of-the-art").contains(' '),
+        "one word: {}",
+        ipa("state-of-the-art")
+    );
     // …and each part still carries its own stress mark.
     assert_eq!(ipa("state-of-the-art").matches('ˈ').count(), 2);
 }

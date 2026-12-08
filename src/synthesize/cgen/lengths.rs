@@ -29,10 +29,19 @@ fn at(list: &[Ph], i: usize) -> &Ph {
 /// Set `length`, `prepause`, `amp` and the consonants' pitch for a clause.
 /// `speed_at` gives the speed in force at each phoneme (embedded `S`).
 pub fn calc_lengths(list: &mut [Ph], tr: &LangSynth, speed_at: &dyn Fn(usize) -> Speed) {
-    let mut st = State { more_syllables: 0, pre_sonorant: false, pre_voiced: false, last_pitch: 0 };
+    let mut st = State {
+        more_syllables: 0,
+        pre_sonorant: false,
+        pre_voiced: false,
+        last_pitch: 0,
+    };
     for ix in 1..list.len() {
         let sp = speed_at(ix);
-        let typ = if list[ix].synthflags & SFLAG_SYLLABLE != 0 { PH_VOWEL } else { list[ix].typ };
+        let typ = if list[ix].synthflags & SFLAG_SYLLABLE != 0 {
+            PH_VOWEL
+        } else {
+            list[ix].typ
+        };
         match typ {
             PH_PAUSE => st.last_pitch = 0,
             PH_STOP => stop(list, ix, tr, &mut st),
@@ -88,7 +97,11 @@ fn fricative(list: &mut [Ph], ix: usize, tr: &LangSynth, typ: u8, st: &mut State
         p.prepause = 30;
     }
     p.length = if p.ph.phflags & PH_SIBILANT != 0 && next.typ == PH_STOP && next.newword == 0 {
-        if prev.typ == PH_VOWEL { 200 } else { 150 }
+        if prev.typ == PH_VOWEL {
+            200
+        } else {
+            150
+        }
     } else {
         256
     };
@@ -106,7 +119,11 @@ fn vstop(list: &mut [Ph], ix: usize, tr: &LangSynth, st: &mut State) {
     let prev = list[ix - 1].clone();
     let next = at(list, ix + 1).clone();
     let p = &mut list[ix];
-    if prev.typ == PH_VFRICATIVE || prev.typ == PH_FRICATIVE || prev.ph.phflags & PH_SIBILANT != 0 || prev.typ == PH_LIQUID {
+    if prev.typ == PH_VFRICATIVE
+        || prev.typ == PH_FRICATIVE
+        || prev.ph.phflags & PH_SIBILANT != 0
+        || prev.typ == PH_LIQUID
+    {
         p.prepause = 30;
     }
     if next.typ == PH_VOWEL || next.typ == PH_LIQUID {
@@ -117,7 +134,11 @@ fn vstop(list: &mut [Ph], ix: usize, tr: &LangSynth, st: &mut State) {
         if prev.typ == PH_VOWEL {
             p.prepause = 0;
         } else if prev.typ == PH_PAUSE {
-            p.prepause = if prev.length < p.prepause { p.prepause - prev.length } else { 0 };
+            p.prepause = if prev.length < p.prepause {
+                p.prepause - prev.length
+            } else {
+                0
+            };
         } else if p.newword == 0 {
             if prev.typ == PH_LIQUID {
                 p.prepause = 20;
@@ -138,7 +159,10 @@ fn vstop(list: &mut [Ph], ix: usize, tr: &LangSynth, st: &mut State) {
 fn sonorant(list: &mut [Ph], ix: usize, tr: &LangSynth, sp: &Speed, st: &mut State) {
     let prev = list[ix - 1].clone();
     let next = at(list, ix + 1).clone();
-    let later_pitch2 = list[ix..].iter().find(|q| q.typ == PH_VOWEL).map(|q| q.pitch2);
+    let later_pitch2 = list[ix..]
+        .iter()
+        .find(|q| q.typ == PH_VOWEL)
+        .map(|q| q.pitch2);
     let p = &mut list[ix];
     p.amp = tr.stress_amps[0];
     p.length = 256;
@@ -215,7 +239,10 @@ fn vowel_length_mod(list: &[Ph], ix: usize, tr: &LangSynth, sp: &Speed, more: i3
         };
     } else {
         length_mod = tr.length_mods[(next2type * 10 + next_lm).min(99)] as i32;
-        if next.typ == PH_NASAL && (next2.typ == PH_STOP || next2.typ == PH_VSTOP) && next3.ph.phflags & PH_VOICELESS != 0 {
+        if next.typ == PH_NASAL
+            && (next2.typ == PH_STOP || next2.typ == PH_VSTOP)
+            && next3.ph.phflags & PH_VOICELESS != 0
+        {
             length_mod -= 15;
         }
     }
@@ -233,7 +260,11 @@ fn vowel(list: &mut [Ph], ix: usize, tr: &LangSynth, sp: &Speed, st: &mut State)
     if stress <= 1 {
         stress ^= 1;
     }
-    let mut amp = if st.pre_sonorant { tr.stress_amps[stress] - 1 } else { tr.stress_amps[stress] };
+    let mut amp = if st.pre_sonorant {
+        tr.stress_amps[stress] - 1
+    } else {
+        tr.stress_amps[stress]
+    };
     if emphasized {
         amp = 25;
     }
@@ -252,13 +283,26 @@ fn vowel(list: &mut [Ph], ix: usize, tr: &LangSynth, sp: &Speed, st: &mut State)
     } else if emphasized {
         length_mod += tr.lengthen_tonic;
     }
-    let len = if tr.stress_lengths[stress] == 0 { tr.stress_lengths[6] } else { tr.stress_lengths[stress] };
+    let len = if tr.stress_lengths[stress] == 0 {
+        tr.stress_lengths[6]
+    } else {
+        tr.stress_lengths[stress]
+    };
     length_mod *= len;
-    if let Some(pct) = list[ix].tone.as_ref().map(|t| t.std_length as i32).filter(|&v| v > 0) {
+    if let Some(pct) = list[ix]
+        .tone
+        .as_ref()
+        .map(|t| t.std_length as i32)
+        .filter(|&v| v > 0)
+    {
         length_mod = length_mod * pct / 100;
     }
     if eoc && tr.stress_flags & S_NO_EOC_LENGTHEN == 0 {
-        let len = if tr.stress_flags & S_EO_CLAUSE1 != 0 { 200 } else { list[ix].ph.std_length as i32 * 2 };
+        let len = if tr.stress_flags & S_EO_CLAUSE1 != 0 {
+            200
+        } else {
+            list[ix].ph.std_length as i32 * 2
+        };
         length_mod = length_mod * (256 + (280 - len) / 3) / 256;
     }
     length_mod = length_mod.min(tr.max_lengthmod * sp.len_speeds[0]) / 128;
@@ -274,7 +318,8 @@ fn vowel(list: &mut [Ph], ix: usize, tr: &LangSynth, sp: &Speed, st: &mut State)
     if min_drop > 0 && (p.pitch2 - p.pitch1) < min_drop {
         p.pitch1 = (p.pitch2 - min_drop).max(0);
     }
-    st.last_pitch = p.pitch1 + ((p.pitch2 - p.pitch1) * ENVELOPE_DATA[p.env.min(19)][127] as i32) / 256;
+    st.last_pitch =
+        p.pitch1 + ((p.pitch2 - p.pitch1) * ENVELOPE_DATA[p.env.min(19)][127] as i32) / 256;
     st.pre_sonorant = false;
     st.pre_voiced = false;
 }
@@ -282,7 +327,11 @@ fn vowel(list: &mut [Ph], ix: usize, tr: &LangSynth, sp: &Speed, st: &mut State)
 fn pre_vocalic(list: &mut [Ph], ix: usize, st: &mut State, length_mod: i32) {
     let env2 = list[ix].env + 1;
     let p = &list[ix];
-    let first = if p.tone.is_some() { p.tone_env.first } else { ENVELOPE_DATA[env2.min(19)][0] as i32 };
+    let first = if p.tone.is_some() {
+        p.tone_env.first
+    } else {
+        ENVELOPE_DATA[env2.min(19)][0] as i32
+    };
     let pitch_start = p.pitch1 + ((p.pitch2 - p.pitch1) * first) / 256;
     if !(st.pre_sonorant || st.pre_voiced) {
         return;

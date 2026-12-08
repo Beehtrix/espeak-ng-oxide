@@ -5,6 +5,7 @@
 
 #[path = "common/bundled.rs"]
 mod bundled;
+mod repo_data;
 
 fn mnemonics(text: &str) -> Option<String> {
     bundled::mnemonics("nl", "nl", text, " ")
@@ -13,7 +14,10 @@ fn mnemonics(text: &str) -> Option<String> {
 #[test]
 fn consonant_before_a_pause_word_stays_voiced() {
     let cases = [
-        ("een hond en twee katten", "_|@n h'Ond_:_: _|En tv#'e: k'At@n"),
+        (
+            "een hond en twee katten",
+            "_|@n h'Ond_:_: _|En tv#'e: k'At@n",
+        ),
         ("een bed en twee", "_|@n b'Ed_:_: _|En tv#'e:"),
         ("hond en twee", "h'Ont _|En tv#'e:"),
         // After a `$pause` word the next two words may not pause again.

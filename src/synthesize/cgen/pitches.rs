@@ -2,8 +2,8 @@
 
 use super::phlist::{Ph, SFLAG_SYLLABLE};
 use super::tone::calc_pitches_tone;
-use crate::phoneme::PhonemeData;
 use super::voice::LangSynth;
+use crate::phoneme::PhonemeData;
 use crate::phoneme::PHON_PAUSE_CLAUSE;
 use crate::synthesize::intonation::{
     calc_pitches_table, calc_pitches_tune, count_pitch_vowels, tone_for_clause, Syllable, Tune,
@@ -32,9 +32,20 @@ impl Ctx<'_> {
         self.apply(syls, start, end, tone, &layout);
     }
 
-    fn apply(&self, syls: &mut [Syllable], start: usize, end: usize, tone: usize, layout: &crate::synthesize::intonation::Layout) {
+    fn apply(
+        &self,
+        syls: &mut [Syllable],
+        start: usize,
+        end: usize,
+        tone: usize,
+        layout: &crate::synthesize::intonation::Layout,
+    ) {
         let moved = layout.on_penultimate();
-        let layout = if self.tr.option_tone_flags & OPTION_EMPHASIZE_PENULTIMATE != 0 { &moved } else { layout };
+        let layout = if self.tr.option_tone_flags & OPTION_EMPHASIZE_PENULTIMATE != 0 {
+            &moved
+        } else {
+            layout
+        };
         if self.tr.intonation_group == 0 {
             if let Some(t) = self.tunes.get(tone) {
                 calc_pitches_tune(syls, start, end, t, layout, self.no_tonic);
@@ -96,7 +107,13 @@ fn emphasis_step(syls: &mut [Syllable], st_ix: usize, st_start: usize) {
 }
 
 /// Assign `env`, `pitch1` and `pitch2` to each syllable of the clause.
-pub fn calc_pitches(list: &mut [Ph], tr: &LangSynth, tunes: &[Tune], clause_type: usize, phdata: &PhonemeData) {
+pub fn calc_pitches(
+    list: &mut [Ph],
+    tr: &LangSynth,
+    tunes: &[Tune],
+    clause_type: usize,
+    phdata: &PhonemeData,
+) {
     let (mut syls, n_primary) = collect(list);
     let n_st = syls.len();
     if n_st == 0 {
@@ -106,9 +123,16 @@ pub fn calc_pitches(list: &mut [Ph], tr: &LangSynth, tunes: &[Tune], clause_type
         calc_pitches_tone(list, kind, phdata);
         return;
     }
-    let ctx = Ctx { tr, tunes, no_tonic: clause_type == 4 };
+    let ctx = Ctx {
+        tr,
+        tunes,
+        no_tonic: clause_type == 4,
+    };
     let (group_tone, group_tone_comma) = ctx.group_tone(clause_type);
-    let mut scan = ClauseScan { st_start: 0, group_tone };
+    let mut scan = ClauseScan {
+        st_start: 0,
+        group_tone,
+    };
     let mut count_primary = 0;
     for st_ix in 0..n_st {
         if syls[st_ix].stress >= 4 {
@@ -118,7 +142,14 @@ pub fn calc_pitches(list: &mut [Ph], tr: &LangSynth, tunes: &[Tune], clause_type
             emphasis_step(&mut syls, st_ix, scan.st_start);
         }
         if syls[st_ix].stress == 6 {
-            close_emphasis_group(&ctx, &mut syls, st_ix, n_primary - count_primary > 1, clause_type, &mut scan);
+            close_emphasis_group(
+                &ctx,
+                &mut syls,
+                st_ix,
+                n_primary - count_primary > 1,
+                clause_type,
+                &mut scan,
+            );
         }
         if scan.st_start < st_ix && syls[st_ix].flags & SYL_END_CLAUSE != 0 {
             let end = st_ix + 1;
@@ -166,7 +197,11 @@ fn close_emphasis_group(
     let ix = tonic_run_end(syls, st_ix, u32::from(more_primaries_follow));
     ctx.calc(syls, scan.st_start, ix, scan.group_tone);
     if ix < syls.len() || clause_type == 0 {
-        scan.group_tone = if clause_type == 1 || clause_type == 2 { ctx.tr.tunes[1] } else { ctx.tr.tunes[0] };
+        scan.group_tone = if clause_type == 1 || clause_type == 2 {
+            ctx.tr.tunes[1]
+        } else {
+            ctx.tr.tunes[0]
+        };
     }
     scan.st_start = ix;
 }

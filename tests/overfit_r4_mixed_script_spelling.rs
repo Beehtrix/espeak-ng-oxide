@@ -9,7 +9,9 @@ fn cli(mode: &str, lang: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 #[test]
@@ -17,10 +19,30 @@ fn mixed_script_letters_join_as_c_does() {
     let cases = [
         ("-x", "ku", "α ب", "(el)'alfa_: (en)'ar@bIk(ku)b'a:?"),
         ("--ipa", "ku", "α ب", "(el)ˈalfa (en)ˈaɹəbɪk(ku)bˈaːʔ"),
-        ("-x", "ku", "ב ج", "_:(en)h'i:bru:_:(he)v'et_: (en)'ar@bIk(ku)dZ'i:m"),
-        ("-x", "ku", "ب क", "_:(en)'ar@bIk(ku)b'a:?_: (en)h'Indi(ku)k'@"),
-        ("--ipa", "ku", "ب Ա", "(en)ˈaɹəbɪk(ku)bˈaːʔ (en)ɑːmˈiːniən(ku)ˈaː"),
-        ("-x", "ku", "ж ب", "_:(en)sI2r'IlIk_:Z'E:_: 'ar@bIk(ku)b'a:?"),
+        (
+            "-x",
+            "ku",
+            "ב ج",
+            "_:(en)h'i:bru:_:(he)v'et_: (en)'ar@bIk(ku)dZ'i:m",
+        ),
+        (
+            "-x",
+            "ku",
+            "ب क",
+            "_:(en)'ar@bIk(ku)b'a:?_: (en)h'Indi(ku)k'@",
+        ),
+        (
+            "--ipa",
+            "ku",
+            "ب Ա",
+            "(en)ˈaɹəbɪk(ku)bˈaːʔ (en)ɑːmˈiːniən(ku)ˈaː",
+        ),
+        (
+            "-x",
+            "ku",
+            "ж ب",
+            "_:(en)sI2r'IlIk_:Z'E:_: 'ar@bIk(ku)b'a:?",
+        ),
         ("-x", "sq", "α ب", "(el)'alfa_: (en)'ar@bIk(sq)b'a:?"),
     ];
     let failures: Vec<String> = cases

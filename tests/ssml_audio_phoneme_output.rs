@@ -6,6 +6,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn icon_wav() -> Vec<u8> {
     let n = 5500usize;
     let mut w = Vec::new();
@@ -35,15 +37,17 @@ fn run(flag: &str, text: &str) -> String {
 
 #[test]
 fn audio_alternative_text_is_not_printed() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let dir = std::env::temp_dir().join(format!("ssml_audio_phoneme_{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let wav = dir.join("clip.wav");
     std::fs::write(&wav, icon_wav()).expect("write wav");
-    let text = format!("<speak><audio src=\"{}\">alt</audio> done.</speak>", wav.display());
+    let text = format!(
+        "<speak><audio src=\"{}\">alt</audio> done.</speak>",
+        wav.display()
+    );
     let ipa = run("--ipa", &text);
     let mnemonics = run("-x", &text);
     let _ = std::fs::remove_dir_all(&dir);

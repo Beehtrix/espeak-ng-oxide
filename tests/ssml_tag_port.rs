@@ -24,7 +24,11 @@ impl VoiceCatalog for Stub {
 
     fn select(&self, sel: &VoiceSelect) -> Option<String> {
         let lang: String = sel.language.chars().filter(|c| *c > ' ').take(2).collect();
-        Some(if lang.is_empty() { sel.name.clone() } else { lang })
+        Some(if lang.is_empty() {
+            sel.name.clone()
+        } else {
+            lang
+        })
     }
 }
 
@@ -64,7 +68,12 @@ fn sound_3(name: &str) -> Option<i32> {
     (name == "a.wav").then_some(3)
 }
 
-fn tag_with(st: &mut SsmlState, tone: bool, load: &dyn Fn(&str) -> Option<i32>, tag: &str) -> (u32, String) {
+fn tag_with(
+    st: &mut SsmlState,
+    tone: bool,
+    load: &dyn Fn(&str) -> Option<i32>,
+    tag: &str,
+) -> (u32, String) {
     let env = SsmlEnv {
         voices: &Stub,
         tone_language: tone,
@@ -102,23 +111,53 @@ fn sentence_paragraph_and_html_kinds() {
 #[test]
 fn break_strength_and_time() {
     let mut st = state();
-    assert_eq!(tag(&mut st, "break strength=\"weak\"/"), (0, " \u{1}2B".into()));
-    assert_eq!(tag(&mut st, "break strength=\"x-weak\"/"), (0, " \u{1}1B".into()));
+    assert_eq!(
+        tag(&mut st, "break strength=\"weak\"/"),
+        (0, " \u{1}2B".into())
+    );
+    assert_eq!(
+        tag(&mut st, "break strength=\"x-weak\"/"),
+        (0, " \u{1}1B".into())
+    );
     assert_eq!(tag(&mut st, "break/"), (clause::NONE + 21, " ".into()));
-    assert_eq!(tag(&mut st, "break strength=\"strong\"/"), (clause::NONE + 40, " ".into()));
-    assert_eq!(tag(&mut st, "break strength=\"x-strong\"/"), (clause::NONE + 80, " ".into()));
-    assert_eq!(tag(&mut st, "break strength=\"none\"/"), (0, " \u{1}0B".into()));
-    assert_eq!(tag(&mut st, "break strength=bogus/"), (0, " \u{1}2B".into()));
+    assert_eq!(
+        tag(&mut st, "break strength=\"strong\"/"),
+        (clause::NONE + 40, " ".into())
+    );
+    assert_eq!(
+        tag(&mut st, "break strength=\"x-strong\"/"),
+        (clause::NONE + 80, " ".into())
+    );
+    assert_eq!(
+        tag(&mut st, "break strength=\"none\"/"),
+        (0, " \u{1}0B".into())
+    );
+    assert_eq!(
+        tag(&mut st, "break strength=bogus/"),
+        (0, " \u{1}2B".into())
+    );
 }
 
 #[test]
 fn break_time_scales_by_pause_factors() {
     let mut st = state();
-    assert_eq!(tag(&mut st, "break time=\"500ms\"/"), (clause::NONE + 800, " ".into()));
-    assert_eq!(tag(&mut st, "break time=\"100ms\"/"), (clause::NONE + 213, " ".into()));
-    assert_eq!(tag(&mut st, "break time=\"2s\"/"), (clause::NONE + 3200, " ".into()));
+    assert_eq!(
+        tag(&mut st, "break time=\"500ms\"/"),
+        (clause::NONE + 800, " ".into())
+    );
+    assert_eq!(
+        tag(&mut st, "break time=\"100ms\"/"),
+        (clause::NONE + 213, " ".into())
+    );
+    assert_eq!(
+        tag(&mut st, "break time=\"2s\"/"),
+        (clause::NONE + 3200, " ".into())
+    );
     st.speech_parameters[10] = 50;
-    assert_eq!(tag(&mut st, "break time=\"500ms\"/"), (clause::NONE + 400, " ".into()));
+    assert_eq!(
+        tag(&mut st, "break time=\"500ms\"/"),
+        (clause::NONE + 400, " ".into())
+    );
 }
 
 #[test]
@@ -151,15 +190,34 @@ fn break_time_stores_the_current_rate_as_the_base_rate() {
 fn say_as_modes() {
     let mut st = state();
     let say = |st: &mut SsmlState, t: &str| tag(st, t);
-    assert_eq!(say(&mut st, "say-as interpret-as=\"characters\"").1, " \u{1}18Y");
-    assert_eq!(say(&mut st, "say-as interpret-as=\"tts:char\"").1, " \u{1}20Y");
-    assert_eq!(say(&mut st, "say-as interpret-as=\"telephone\"").1, " \u{1}193Y");
-    assert_eq!(say(&mut st, "say-as interpret-as=\"tts:digits\"").1, " \u{1}193Y");
+    assert_eq!(
+        say(&mut st, "say-as interpret-as=\"characters\"").1,
+        " \u{1}18Y"
+    );
+    assert_eq!(
+        say(&mut st, "say-as interpret-as=\"tts:char\"").1,
+        " \u{1}20Y"
+    );
+    assert_eq!(
+        say(&mut st, "say-as interpret-as=\"telephone\"").1,
+        " \u{1}193Y"
+    );
+    assert_eq!(
+        say(&mut st, "say-as interpret-as=\"tts:digits\"").1,
+        " \u{1}193Y"
+    );
     assert_eq!(
         say(&mut st, "say-as interpret-as=\"tts:digits\" detail=\"2\"").1,
         " \u{1}66Y"
     );
-    assert_eq!(say(&mut st, "say-as interpret-as=\"characters\" format=\"glyphs\"").1, " \u{1}19Y");
+    assert_eq!(
+        say(
+            &mut st,
+            "say-as interpret-as=\"characters\" format=\"glyphs\""
+        )
+        .1,
+        " \u{1}19Y"
+    );
     assert_eq!(say(&mut st, "say-as interpret-as=\"date\"").1, " \u{1}-1Y");
     assert_eq!(st.sayas_mode, -1);
     assert_eq!(say(&mut st, "/say-as"), (0, " \u{1}Y".into()));
@@ -189,9 +247,15 @@ fn say_as_key_replaces_key_names_on_close() {
 #[test]
 fn prosody_writes_embedded_commands_and_close_restores() {
     let mut st = state();
-    assert_eq!(tag(&mut st, "prosody rate=\"slow\""), (0, " \u{1}140S".into()));
+    assert_eq!(
+        tag(&mut st, "prosody rate=\"slow\""),
+        (0, " \u{1}140S".into())
+    );
     assert_eq!(tag(&mut st, "/prosody"), (0, " \u{1}175S".into()));
-    assert_eq!(tag(&mut st, "prosody volume=\"loud\""), (0, " \u{1}150A".into()));
+    assert_eq!(
+        tag(&mut st, "prosody volume=\"loud\""),
+        (0, " \u{1}150A".into())
+    );
     assert_eq!(tag(&mut st, "/prosody").1, " \u{1}100A");
     assert_eq!(tag(&mut st, "prosody pitch=\"+10%\"").1, " \u{1}55P");
     assert_eq!(tag(&mut st, "/prosody").1, " \u{1}50P");
@@ -206,7 +270,10 @@ fn prosody_writes_embedded_commands_and_close_restores() {
 #[test]
 fn prosody_emits_parameters_in_index_order_and_nests() {
     let mut st = state();
-    let (_, out) = tag(&mut st, "prosody range=\"x-high\" rate=\"fast\" pitch=\"high\"");
+    let (_, out) = tag(
+        &mut st,
+        "prosody range=\"x-high\" rate=\"fast\" pitch=\"high\"",
+    );
     assert_eq!(out, " \u{1}218S\u{1}55P\u{1}90R");
     let (_, inner) = tag(&mut st, "prosody rate=\"+10%\"");
     assert_eq!(inner, " \u{1}239S");
@@ -226,9 +293,15 @@ fn emphasis_sets_volume_and_level_or_range_for_tone_languages() {
     let mut st = state();
     assert_eq!(tag(&mut st, "emphasis"), (0, " \u{1}3F".into()));
     assert_eq!(tag(&mut st, "/emphasis").1, " \u{1}0F");
-    assert_eq!(tag(&mut st, "emphasis level=\"strong\"").1, " \u{1}120A\u{1}4F");
+    assert_eq!(
+        tag(&mut st, "emphasis level=\"strong\"").1,
+        " \u{1}120A\u{1}4F"
+    );
     assert_eq!(tag(&mut st, "/emphasis").1, " \u{1}100A\u{1}0F");
-    assert_eq!(tag(&mut st, "emphasis level=\"reduced\"").1, " \u{1}75A\u{1}2F");
+    assert_eq!(
+        tag(&mut st, "emphasis level=\"reduced\"").1,
+        " \u{1}75A\u{1}2F"
+    );
     assert_eq!(tag(&mut st, "/emphasis").1, " \u{1}100A\u{1}0F");
     let mut st = state();
     let (_, out) = tag_with(&mut st, true, &no_sound, "emphasis");
@@ -242,15 +315,24 @@ fn phoneme_is_written_only_for_the_espeak_alphabet() {
         tag(&mut st, "phoneme alphabet=\"espeak\" ph=\"h@l'oU\""),
         (0, " [[h@l'oU]]".into())
     );
-    assert_eq!(tag(&mut st, "phoneme alphabet=\"ipa\" ph=\"x\""), (0, " ".into()));
+    assert_eq!(
+        tag(&mut st, "phoneme alphabet=\"ipa\" ph=\"x\""),
+        (0, " ".into())
+    );
 }
 
 #[test]
 fn style_sets_punctuation_and_capitals_options() {
     let mut st = state();
-    assert_eq!(tag(&mut st, "tts:style field=\"punctuation\" mode=\"all\""), (0, " ".into()));
+    assert_eq!(
+        tag(&mut st, "tts:style field=\"punctuation\" mode=\"all\""),
+        (0, " ".into())
+    );
     assert_eq!(st.option_punctuation, 1);
-    tag(&mut st, "tts:style field=\"capital_letters\" mode=\"spelling\"");
+    tag(
+        &mut st,
+        "tts:style field=\"capital_letters\" mode=\"spelling\"",
+    );
     assert_eq!(st.option_capitals, 2);
     tag(&mut st, "/tts:style");
     tag(&mut st, "/tts:style");
@@ -264,7 +346,10 @@ fn mark_adds_names_by_byte_offset() {
     assert_eq!(tag(&mut st, "mark name=\"m2\"/"), (0, " \u{1}3M".into()));
     assert_eq!(st.names.get(3), Some("m2"));
     st.skip_marker = "m3".into();
-    assert_eq!(tag(&mut st, "mark name=\"m3\"/"), (clause::NONE, " ".into()));
+    assert_eq!(
+        tag(&mut st, "mark name=\"m3\"/"),
+        (clause::NONE, " ".into())
+    );
     assert!(st.clear_skipping_text);
 }
 
@@ -322,7 +407,10 @@ fn self_closing_audio_pops_itself() {
 #[test]
 fn sub_and_ignored_elements_set_ignore_text() {
     let mut st = state();
-    assert_eq!(tag(&mut st, "sub alias=\"world wide web\""), (0, " world wide web".into()));
+    assert_eq!(
+        tag(&mut st, "sub alias=\"world wide web\""),
+        (0, " world wide web".into())
+    );
     assert!(st.ignore_text);
     tag(&mut st, "/sub");
     assert!(!st.ignore_text);
@@ -346,7 +434,10 @@ fn self_closing_tags_in_the_ignore_table_do_nothing() {
     let mut st = state();
     assert_eq!(tag(&mut st, "voice xml:lang=\"fr\"/"), (0, " ".into()));
     assert_eq!(tag(&mut st, "prosody rate=\"slow\"/"), (0, " ".into()));
-    assert_eq!(tag(&mut st, "say-as interpret-as=\"characters\"/"), (0, " ".into()));
+    assert_eq!(
+        tag(&mut st, "say-as interpret-as=\"characters\"/"),
+        (0, " ".into())
+    );
     assert_eq!(tag(&mut st, "s/").0, 0x80046);
     assert_eq!(st.voice.current_voice_id, "en");
 }
@@ -361,7 +452,10 @@ fn voice_with_the_base_language_is_no_change() {
 #[test]
 fn voice_change_and_return_to_base() {
     let mut st = state();
-    assert_eq!(tag(&mut st, "voice xml:lang=\"fr\""), (clause::VOICE, " ".into()));
+    assert_eq!(
+        tag(&mut st, "voice xml:lang=\"fr\""),
+        (clause::VOICE, " ".into())
+    );
     assert_eq!(st.voice.current_voice_id, "fr");
     assert_eq!(tag(&mut st, "/voice"), (VOICE_CHANGE, " ".into()));
     assert_eq!(st.voice.current_voice_id, "en");
@@ -423,7 +517,10 @@ fn attribute_values_quoted_unquoted_and_empty() {
     assert_eq!(attr_copy(get("e").as_ref(), 40), "");
     assert!(get("zz").is_none());
     let weak: Vec<char> = "break strength=weak".chars().collect();
-    assert!(!attr_eq(get_ssml_attribute(&weak, 5, "strength").as_ref(), "weak"));
+    assert!(!attr_eq(
+        get_ssml_attribute(&weak, 5, "strength").as_ref(),
+        "weak"
+    ));
 }
 
 #[test]
@@ -441,7 +538,9 @@ fn attribute_numbers_and_lookup() {
 
 #[test]
 fn prosody_value_forms() {
-    let buf: Vec<char> = "x a=\"+10%\" b=\"-3st\" c=\"1.5\" d=\"+20\" e=\"junk\" f=\"50%\"".chars().collect();
+    let buf: Vec<char> = "x a=\"+10%\" b=\"-3st\" c=\"1.5\" d=\"+20\" e=\"junk\" f=\"50%\""
+        .chars()
+        .collect();
     let v = |n: &str| prosody_value(false, &get_ssml_attribute(&buf, 1, n).expect("attr"));
     assert_eq!(v("a"), (2, 110));
     assert_eq!(v("b"), (2, 84));

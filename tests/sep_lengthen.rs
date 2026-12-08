@@ -4,8 +4,9 @@
 // `H_'a:_l_i_k`, never `H_'a_:_l_i_k`.  Expectations taken from upstream
 // `espeak-ng` (f0fb11a8) `-q -x --sep=_`.
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn run(args: &[&str]) -> String {
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -15,8 +16,7 @@ fn run(args: &[&str]) -> String {
 
 #[test]
 fn arabic_long_vowels_keep_the_mark_attached() {
-    if !Path::new("espeak-ng-data/ar_dict").exists() {
-        eprintln!("[SKIP] no ar data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("ar_dict"))).is_none() {
         return;
     }
     assert_eq!(
@@ -31,8 +31,7 @@ fn arabic_long_vowels_keep_the_mark_attached() {
 
 #[test]
 fn english_long_vowels_keep_the_mark_attached() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no en data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     assert_eq!(

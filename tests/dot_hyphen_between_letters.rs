@@ -18,11 +18,31 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 const CASES: [Case; 6] = [
-    ("en", "<speak>a<mark name=\"q\"/>.-b</speak>", "ˌeɪbˈiː", ",eIb'i:"),
-    ("en", "<speak>I<mark name=\"q\"/>.-x</speak>", "ˌaɪˈɛks", ",aI'Eks"),
-    ("pl", "<speak>a<mark name=\"q\"/>.-b</speak>", "ˌabˈɛ", ",ab'E"),
+    (
+        "en",
+        "<speak>a<mark name=\"q\"/>.-b</speak>",
+        "ˌeɪbˈiː",
+        ",eIb'i:",
+    ),
+    (
+        "en",
+        "<speak>I<mark name=\"q\"/>.-x</speak>",
+        "ˌaɪˈɛks",
+        ",aI'Eks",
+    ),
+    (
+        "pl",
+        "<speak>a<mark name=\"q\"/>.-b</speak>",
+        "ˌabˈɛ",
+        ",ab'E",
+    ),
     ("en", "x .-y", "ˌɛkswˈaɪ", ",Eksw'aI"),
-    ("el", "<speak>9<mark name=\"q\"/>.-b</speak>", "enˈea telˈia(en)bˈiː(el)", "en'ea tel'i;a(en)b'i:(el)"),
+    (
+        "el",
+        "<speak>9<mark name=\"q\"/>.-b</speak>",
+        "enˈea telˈia(en)bˈiː(el)",
+        "en'ea tel'i;a(en)b'i:(el)",
+    ),
     ("en", "a .-b .-c", "ˌeɪbˌiːsˈiː", ",eIb,i:s'i:"),
 ];
 

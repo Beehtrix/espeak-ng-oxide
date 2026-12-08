@@ -11,13 +11,48 @@ mod spoken;
 use spoken::assert_spoken;
 
 /// (voice, input, `-x`, `--ipa`, samples, PCM hash)
-type Case = (&'static str, &'static str, &'static str, &'static str, usize, u64);
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    u64,
+);
 
 const CASES: [Case; 6] = [
-    ("en", "a //// b", "a# sl'aSsla#Ssl,aS b'i:", "ɐ slˈaʃslɐʃslˌaʃ bˈiː", 33472, 0x3393588675d5b57e),
-    ("en", "a ##### b", "a# h'aSha#Sh,aS b'i:", "ɐ hˈaʃhɐʃhˌaʃ bˈiː", 30772, 0xa2144eb395547ab1),
-    ("de", "a ##### b", "_!'A: n'Um3n,Um3n,Um3 b'e:", "ˈɑː nˈʊmɜnˌʊmɜnˌʊmɜ bˈeː", 30117, 0x87cdc2962801fc84),
-    ("en", "a ////////////////////////////////////////  b", "a# sl'aSsla#Ssl,aS b'i:", "ɐ slˈaʃslɐʃslˌaʃ bˈiː", 33472, 0x3393588675d5b57e),
+    (
+        "en",
+        "a //// b",
+        "a# sl'aSsla#Ssl,aS b'i:",
+        "ɐ slˈaʃslɐʃslˌaʃ bˈiː",
+        33472,
+        0x3393588675d5b57e,
+    ),
+    (
+        "en",
+        "a ##### b",
+        "a# h'aSha#Sh,aS b'i:",
+        "ɐ hˈaʃhɐʃhˌaʃ bˈiː",
+        30772,
+        0xa2144eb395547ab1,
+    ),
+    (
+        "de",
+        "a ##### b",
+        "_!'A: n'Um3n,Um3n,Um3 b'e:",
+        "ˈɑː nˈʊmɜnˌʊmɜnˌʊmɜ bˈeː",
+        30117,
+        0x87cdc2962801fc84,
+    ),
+    (
+        "en",
+        "a ////////////////////////////////////////  b",
+        "a# sl'aSsla#Ssl,aS b'i:",
+        "ɐ slˈaʃslɐʃslˌaʃ bˈiː",
+        33472,
+        0x3393588675d5b57e,
+    ),
     (
         "en",
         "a //// b //// c",
@@ -38,6 +73,8 @@ const CASES: [Case; 6] = [
 
 #[test]
 fn a_symbol_repeated_in_one_word_is_read_three_times() {
-    let cases = CASES.map(|(voice, input, x, ipa, samples, hash)| (vec!["-v", voice], input, (x, ipa, 2 * samples, hash)));
+    let cases = CASES.map(|(voice, input, x, ipa, samples, hash)| {
+        (vec!["-v", voice], input, (x, ipa, 2 * samples, hash))
+    });
     assert_spoken((&[], &["--"]), cases);
 }

@@ -6,13 +6,18 @@
 // normal pipeline already handles, so we verify **self-consistency** —
 // `text_to_ipa_ssml(markup)` must equal `text_to_ipa(plain_equivalent)`.
 // This is independent of which espeak-ng data version is installed, so it
-// needs no C oracle.  Tests skip automatically when language data is absent.
+// needs no C oracle.  Skips when `espeak-ng-data` is absent.
+
+mod repo_data;
 
 use espeak_ng::Translator;
 
+fn tr(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
+
 fn en() -> Option<Translator> {
-    // Uses the default data resolution (ESPEAK_DATA_PATH / ./espeak-ng-data).
-    Translator::new("en", None).ok()
+    tr("en")
 }
 
 /// Assert that markup input yields the same IPA as its plain equivalent.
@@ -24,7 +29,7 @@ fn assert_markup_eq_plain(t: &Translator, markup: &str, plain: &str) {
 
 #[test]
 fn formatting_tags_are_stripped_content_kept() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     assert_markup_eq_plain(&t, "a <emphasis>b</emphasis> c", "a b c");
     assert_markup_eq_plain(&t, "a <prosody rate=\"50\">b</prosody> c", "a b c");
     assert_markup_eq_plain(&t, "x <foo bar='1'>y</foo> z", "x y z");
@@ -33,7 +38,7 @@ fn formatting_tags_are_stripped_content_kept() {
 
 #[test]
 fn entities_are_decoded() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     assert_markup_eq_plain(&t, "Tom &amp; Jerry", "Tom & Jerry");
     assert_markup_eq_plain(&t, "x &#65; y", "x A y");
     assert_markup_eq_plain(&t, "x &#x41; y", "x A y");
@@ -42,18 +47,20 @@ fn entities_are_decoded() {
 
 #[test]
 fn say_as_digits_reads_each_digit() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     // C knows `tts:digits`, not bare `digits` (which reads the whole number).  C
     // `espeak-ng -q -m -v en --ipa` prints `fˈɔːtˈuː` for `tts:digits` 42: the digit names are
     // one word.
-    let got = t.text_to_ipa_ssml(r#"<say-as interpret-as="tts:digits">42</say-as>"#).expect("ssml ipa");
+    let got = t
+        .text_to_ipa_ssml(r#"<say-as interpret-as="tts:digits">42</say-as>"#)
+        .expect("ssml ipa");
     assert_eq!(got, "fˈɔːtˈuː");
     assert_markup_eq_plain(&t, r#"<say-as interpret-as="digits">42</say-as>"#, "42");
 }
 
 #[test]
 fn say_as_ordinal_reads_ordinals() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     // C has no `ordinal` mode: the number reads as a cardinal.
     assert_markup_eq_plain(&t, r#"<say-as interpret-as="ordinal">3</say-as>"#, "3");
     assert_markup_eq_plain(&t, r#"<say-as interpret-as="ordinal">21</say-as>"#, "21");
@@ -66,19 +73,28 @@ fn say_as_ordinal_reads_ordinals() {
 
 #[test]
 fn voice_name_resolves_in_ssml() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     // A `<voice name="…">` human name resolves like the equivalent language tag.
-    let by_name = t.text_to_ipa_ssml(r#"x <voice name="French (France)">bonjour</voice> y"#).unwrap();
-    let by_lang = t.text_to_ipa_ssml(r#"x <voice xml:lang="fr">bonjour</voice> y"#).unwrap();
-    assert_eq!(by_name, by_lang, "voice name should resolve like the language tag");
+    let by_name = t
+        .text_to_ipa_ssml(r#"x <voice name="French (France)">bonjour</voice> y"#)
+        .unwrap();
+    let by_lang = t
+        .text_to_ipa_ssml(r#"x <voice xml:lang="fr">bonjour</voice> y"#)
+        .unwrap();
+    assert_eq!(
+        by_name, by_lang,
+        "voice name should resolve like the language tag"
+    );
     // An unresolvable name falls back to the base voice (no error).
-    let fallback = t.text_to_ipa_ssml(r#"<voice name="Nonsense Voice">hello</voice>"#).unwrap();
+    let fallback = t
+        .text_to_ipa_ssml(r#"<voice name="Nonsense Voice">hello</voice>"#)
+        .unwrap();
     assert_eq!(fallback.trim(), t.text_to_ipa("hello").unwrap());
 }
 
 #[test]
 fn say_as_date_and_time() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     // C has no `date`/`time` modes: the content reads as ordinary text.
     assert_markup_eq_plain(
         &t,
@@ -90,51 +106,62 @@ fn say_as_date_and_time() {
 
 #[test]
 fn phoneme_ph_matches_inline_phonemes() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(mut t) = en() else { return };
+    t.set_phoneme_input(true);
     // C honours only `alphabet="espeak"`, and still reads the content.
-    assert_markup_eq_plain(&t, r#"<phoneme alphabet="espeak" ph="k">see</phoneme>"#, "[[k]]see");
-    assert_markup_eq_plain(&t, r#"x <phoneme alphabet="espeak" ph="t"/> y"#, "x [[t]] y");
+    assert_markup_eq_plain(
+        &t,
+        r#"<phoneme alphabet="espeak" ph="k">see</phoneme>"#,
+        "[[k]]see",
+    );
+    assert_markup_eq_plain(
+        &t,
+        r#"x <phoneme alphabet="espeak" ph="t"/> y"#,
+        "x [[t]] y",
+    );
     // Without it the tag has no effect and the content is read.
-    assert_markup_eq_plain(&t, r#"say <phoneme ph="k">see</phoneme> now"#, "say see now");
+    assert_markup_eq_plain(
+        &t,
+        r#"say <phoneme ph="k">see</phoneme> now"#,
+        "say see now",
+    );
     assert_markup_eq_plain(&t, "<phoneme>hello</phoneme>", "hello");
 }
 
 #[test]
 fn sub_uses_alias() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     // C gives alias words past charix_top sourceix 0, so it writes no word gaps.
-    let got = t.text_to_ipa_ssml("<sub alias=\"World Health Organization\">WHO</sub>").expect("ssml ipa");
+    let got = t
+        .text_to_ipa_ssml("<sub alias=\"World Health Organization\">WHO</sub>")
+        .expect("ssml ipa");
     assert_eq!(got, "wˈɜːldhˈɛlθˌɔːɡɐnaɪzˈeɪʃən");
 }
 
 #[test]
 fn comments_and_pis_discarded() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     assert_markup_eq_plain(&t, "hello<!-- secret -->world", "hello world");
     assert_markup_eq_plain(&t, "<?xml version='1.0'?>hi there", "hi there");
 }
 
 #[test]
 fn break_splits_into_two_clauses() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     let ipa = t.text_to_ipa_ssml("one<break time=\"500ms\"/>two").unwrap();
     // Two clause lines, no spurious sentinel character in the output.
     let lines: Vec<&str> = ipa.lines().filter(|l| !l.trim().is_empty()).collect();
     assert_eq!(lines.len(), 2, "expected 2 clauses, got {ipa:?}");
-    assert!(!ipa.contains('\u{E000}'), "break sentinel leaked into output: {ipa:?}");
+    assert!(
+        !ipa.contains('\u{E000}'),
+        "break sentinel leaked into output: {ipa:?}"
+    );
 }
 
 #[test]
 fn voice_switches_language_per_span() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
-    // Requires French data.
-    let fr_ok = Translator::new("fr", None)
-        .and_then(|tr| tr.text_to_ipa("bonjour"))
-        .is_ok();
-    if !fr_ok {
-        eprintln!("[SKIP] no fr data");
-        return;
-    }
+    let Some(t) = en() else { return };
+    let Some(fr) = tr("fr") else { return };
     // Confirmed byte-identical to `espeak-ng -q --ipa -m -v en`.
     let ipa = t
         .text_to_ipa_ssml(r#"hello <voice xml:lang="fr">bonjour</voice> bye"#)
@@ -142,13 +169,15 @@ fn voice_switches_language_per_span() {
     assert_eq!(ipa, "həlˈəʊ\nbɔ̃ʒˈuʁ\nbˈaɪ");
 
     // The middle span must equal a direct French translation.
-    let fr = Translator::new("fr", None).unwrap();
-    assert_eq!(ipa.lines().nth(1).unwrap(), fr.text_to_ipa("bonjour").unwrap());
+    assert_eq!(
+        ipa.lines().nth(1).unwrap(),
+        fr.text_to_ipa("bonjour").unwrap()
+    );
 }
 
 #[test]
 fn plain_text_is_unaffected_by_markup_mode() {
-    let Some(t) = en() else { eprintln!("[SKIP] no en data"); return };
+    let Some(t) = en() else { return };
     // Text with no markup should be identical with or without -m.
     for s in ["hello world", "the quick brown fox", "42 cats"] {
         assert_eq!(
@@ -162,25 +191,33 @@ fn plain_text_is_unaffected_by_markup_mode() {
 #[test]
 fn mark_events_are_emitted() {
     use espeak_ng::{EspeakNg, EventKind};
-    let Ok(mut e) = EspeakNg::new("en") else { eprintln!("[SKIP] no en data"); return };
-    e.set_markup(true);
-    let text = r#"hello <mark name="m1"/> world <mark name="done"/>"#;
-    let Ok((samples, rate, events)) = e.synth_with_events(text) else {
-        eprintln!("[SKIP] synth failed");
+    let Some(mut e) = repo_data::load(|dir| EspeakNg::with_data_dir("en", dir)) else {
         return;
     };
+    e.set_markup(true);
+    let text = r#"hello <mark name="m1"/> world <mark name="done"/>"#;
+    let (samples, rate, events) = e.synth_with_events(text).expect("synth");
     assert!(!samples.is_empty());
-    let marks: Vec<&str> = events.iter().filter_map(|ev| match &ev.kind {
-        EventKind::Mark(n) => Some(n.as_str()),
-        _ => None,
-    }).collect();
+    let marks: Vec<&str> = events
+        .iter()
+        .filter_map(|ev| match &ev.kind {
+            EventKind::Mark(n) => Some(n.as_str()),
+            _ => None,
+        })
+        .collect();
     assert_eq!(marks, vec!["m1", "done"], "mark names/order");
     // The sample rate opens the list and the zeroed message-terminated event
     // closes it, as in C's retrieval mode.
-    assert!(matches!(events.first().unwrap().kind, EventKind::SampleRate(_)));
+    assert!(matches!(
+        events.first().unwrap().kind,
+        EventKind::SampleRate(_)
+    ));
     let last = events.last().unwrap();
     assert_eq!(last.kind, EventKind::MsgTerminated);
-    assert_eq!((last.text_position, last.audio_position_ms, last.sample), (0, 0, 0));
+    assert_eq!(
+        (last.text_position, last.audio_position_ms, last.sample),
+        (0, 0, 0)
+    );
     // Marks fall within the clip.
     let end_ms = samples.len() as u32 * 1000 / rate;
     assert!(events.iter().all(|e| e.audio_position_ms <= end_ms));

@@ -4,12 +4,19 @@ on:
   push:
     branches: ["main"]
   pull_request:
+  # release.yaml runs this on the commit it is about to publish.
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # A release run gets its own group, so no later run can cancel its tests.
+  group: ${{ github.workflow }}-${{ inputs.release && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,9 +29,16 @@ jobs:
       matrix:
         include:
           - name: test (baseline)
-            command: cargo test
+            command: cargo test --locked
           - name: test (c-oracle parity)
-            command: cargo test --features "c-oracle,bundled-espeak"
+            command: cargo test --locked --features "c-oracle,bundled-espeak"
+          - name: test (bundled data)
+            command: cargo test --locked --release -p espeak-ng-oxide --features bundled-data --test bundled_data_complete
+          # Without `bundled-data`, so the tests can assert that other languages stay absent.
+          - name: test (bundled data, selected languages)
+            command: cargo test --locked --release -p espeak-ng-oxide --features bundled-data-en,bundled-data-uk,bundled-data-de --test bundled_data_selective
+          - name: test (wav analysis)
+            command: cargo test --locked --release -p espeak-ng-oxide --features wav-analysis --lib --test synthesis_analysis
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -68,6 +82,9 @@ jobs:
       - name: Publish budget against stub cargo and curl
         run: bash tests/publish/budget.sh
 
+      - name: Publish failure paths against stub cargo and curl
+        run: bash tests/publish/failures.sh
+
   # No audio device or C library is involved: the default build is pure Rust.
   cross-platform:
     name: test (${{ matrix.os }})
@@ -95,7 +112,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Tests
-        run: cargo test --release --no-fail-fast -p espeak-ng-oxide
+        run: cargo test --locked --release --no-fail-fast -p espeak-ng-oxide
 
   wasm:
     name: build (${{ matrix.target }})

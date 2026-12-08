@@ -13,7 +13,7 @@ hand. It resolves the order from `cargo metadata`:
 
 1. `espeak-ng-oxide-data-phonemes` — phoneme tables, language and voice definitions
 2. `espeak-ng-oxide-data-dict-<lang>` — the per-language dictionaries
-3. `espeak-ng-oxide-data-dicts` — the aggregate of all non-Russian dictionaries
+3. `espeak-ng-oxide-data-dicts` — the aggregate of every dictionary except `ru`, `fo` and `ps`
 4. `espeak-ng-oxide` — the library, last, once its dependencies resolve
 
 ```bash
@@ -55,6 +55,11 @@ upload it polls the index until the new version is visible, because the CDN in
 front of it lags by a few seconds and the next crate may depend on what was
 just published.
 
+The run also stops, with a non-zero status, when `cargo metadata` or the index
+query that builds the work list fails, or when `--from` names a crate the
+workspace does not publish. A crate that stays invisible on the index after an
+upload only produces a warning.
+
 A failed crate stops the run and prints the exact resume command:
 
 ```bash
@@ -82,7 +87,13 @@ not abort):
 - the working tree is clean (or `--allow-dirty`)
 - `[patch.crates-io]` is absent from the root `Cargo.toml`
 - crates.io credentials are available
-- **every data crate matches `espeak-ng-data/`**
+- `python3` is 3.11 or later, because the data ownership check reads the crate
+  manifests with `tomllib`
+- **every data crate matches `espeak-ng-data/`**, each file there belongs to
+  exactly one data crate (counting the files each crate's `include` list
+  packages), and `espeak-ng-oxide-data-dicts` repeats every dictionary except
+  `ru`, `fo` and `ps`. The script only warns and skips these checks when
+  `espeak-ng-data/` is absent, and `--skip-data-check` skips them too.
 
 That last check exists because of a failure mode specific to this workspace.
 The data crates are snapshots of `espeak-ng-data/`. If a snapshot drifts from
@@ -104,12 +115,6 @@ Add `--test` to run the test suite as part of preflight.
 
 `--limit` is useful for spreading a release across sessions: it stops cleanly
 and prints the `--from` command to pick up where it left off.
-
-### Legacy script
-
-`scripts/publish_all_crates.py` predates `publish.sh` and does the same job
-with a fixed 10-second inter-crate delay and no freshness or index checks. It
-is kept for reference; prefer the shell script.
 
 ## Before publishing the main crate
 
@@ -145,7 +150,8 @@ Releases run from GitHub Actions, in two workflows:
    `scripts/bump-version.sh` and opens a `chore: bump version to X.Y.Z NO_ISSUE`
    PR. Merging that PR is the release decision.
 2. **Release** (`release.yaml`) runs when the bump commit lands on `main`. It
-   tags `vX.Y.Z`, runs `scripts/publish.sh package` for every crate and builds
+   first runs the CI jobs of `ci.yml` and the golden ratchets of `golden.yml`
+   on that commit, and a failure of either stops the release before the tag. It then tags `vX.Y.Z`, runs `scripts/publish.sh package` for every crate and builds
    the C library, then publishes to crates.io with `scripts/publish.sh publish`
    and creates the GitHub Release with the `libespeak-ng` tarball.
 

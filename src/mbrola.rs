@@ -25,7 +25,7 @@
 //! against the shipped `*_phtrans` tables byte-for-byte.  See GAPS §1.4.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Output, Stdio};
 
 use crate::error::{Error, Result};
 use crate::phoneme::{PH_LIQUID, PH_NASAL, PH_PAUSE, PH_STOP, PH_VOWEL};
@@ -108,12 +108,18 @@ impl MbrolaTable {
     /// [<name2>]`; `//` starts a comment and `volume <n>` sets the output
     /// volume.  Lines with fewer than 5 fields are ignored, as in C.
     pub fn compile(source: &str) -> Self {
-        let mut table = MbrolaTable { volume: 20, entries: Vec::new() };
+        let mut table = MbrolaTable {
+            volume: 20,
+            entries: Vec::new(),
+        };
 
         for raw in source.lines() {
             // C reads at most 39 bytes per line (`fgets(buf, sizeof(phoneme))`),
             // so a longer line is truncated rather than wrapped.
-            let line = &raw[..raw.len().min(39)];
+            let line = &raw[..(0..=raw.len().min(39))
+                .rev()
+                .find(|&i| raw.is_char_boundary(i))
+                .unwrap_or(0)];
             let line = match line.find("//") {
                 Some(ix) => &line[..ix],
                 None => line,
@@ -142,7 +148,11 @@ impl MbrolaTable {
                     "VWL" => NEXT_ANY_VOWEL,
                     other => string_to_word(other),
                 },
-                mbr_name: if f[4] == "NULL" { 0 } else { string_to_word(f[4]) },
+                mbr_name: if f[4] == "NULL" {
+                    0
+                } else {
+                    string_to_word(f[4])
+                },
                 mbr_name2: f.get(5).map(|s| string_to_word(s)).unwrap_or(0),
                 percent,
                 control,
@@ -160,7 +170,10 @@ impl MbrolaTable {
         let rd = |o: usize| -> u32 {
             u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]])
         };
-        let mut table = MbrolaTable { volume: rd(0), entries: Vec::new() };
+        let mut table = MbrolaTable {
+            volume: rd(0),
+            entries: Vec::new(),
+        };
         let mut o = 4;
         while o + 24 <= bytes.len() {
             let name = rd(o);
@@ -185,8 +198,14 @@ impl MbrolaTable {
         let mut out = Vec::with_capacity(4 + (self.entries.len() + 1) * 24);
         out.extend_from_slice(&self.volume.to_le_bytes());
         for e in &self.entries {
-            for w in [e.name, e.next_phoneme, e.mbr_name, e.mbr_name2, e.percent as u32, e.control]
-            {
+            for w in [
+                e.name,
+                e.next_phoneme,
+                e.mbr_name,
+                e.mbr_name2,
+                e.percent as u32,
+                e.control,
+            ] {
                 out.extend_from_slice(&w.to_le_bytes());
             }
         }
@@ -209,29 +228,33 @@ impl MbrolaTable {
     /// consumed (and cleared) by the next phoneme.
     pub fn mbr_name(&self, ctx: &MbrContext, prefix: &mut u32) -> MbrName {
         let mut mnem = string_to_word(&ctx.mnemonic);
-        let mut out = MbrName { name: mnem, name2: 0, split: 0, control: 0 };
+        let mut out = MbrName {
+            name: mnem,
+            name2: 0,
+            split: 0,
+            control: 0,
+        };
 
         for pr in &self.entries {
             if mnem != pr.name {
                 continue;
             }
-            let mut found = if pr.next_phoneme == 0
-                || (pr.next_phoneme == u32::from(b':') && ctx.lengthen)
-            {
-                true
-            } else {
-                let other = if pr.control & MBR_MATCH_PREV != 0 {
-                    (string_to_word(&ctx.prev_mnemonic), ctx.prev_type)
-                } else if pr.control & MBR_NO_CROSS_WORD != 0 && ctx.next_newword {
-                    // Don't match the next phoneme over a word boundary.
-                    (string_to_word("_"), PH_PAUSE)
+            let mut found =
+                if pr.next_phoneme == 0 || (pr.next_phoneme == u32::from(b':') && ctx.lengthen) {
+                    true
                 } else {
-                    (string_to_word(&ctx.next_mnemonic), ctx.next_type)
+                    let other = if pr.control & MBR_MATCH_PREV != 0 {
+                        (string_to_word(&ctx.prev_mnemonic), ctx.prev_type)
+                    } else if pr.control & MBR_NO_CROSS_WORD != 0 && ctx.next_newword {
+                        // Don't match the next phoneme over a word boundary.
+                        (string_to_word("_"), PH_PAUSE)
+                    } else {
+                        (string_to_word(&ctx.next_mnemonic), ctx.next_type)
+                    };
+                    pr.next_phoneme == other.0
+                        || (pr.next_phoneme == NEXT_ANY_VOWEL && other.1 == PH_VOWEL)
+                        || (pr.next_phoneme == u32::from(b'_') && other.1 == PH_PAUSE)
                 };
-                pr.next_phoneme == other.0
-                    || (pr.next_phoneme == NEXT_ANY_VOWEL && other.1 == PH_VOWEL)
-                    || (pr.next_phoneme == u32::from(b'_') && other.1 == PH_PAUSE)
-            };
 
             if pr.control & MBR_WORD_START != 0 && !ctx.newword {
                 found = false;
@@ -565,7 +588,11 @@ pub fn set_pitch2(
     pitch1: i32,
     pitch2: i32,
 ) -> (i32, i32) {
-    let (pitch1, pitch2) = if pitch1 > pitch2 { (pitch2, pitch1) } else { (pitch1, pitch2) };
+    let (pitch1, pitch2) = if pitch1 > pitch2 {
+        (pitch2, pitch1)
+    } else {
+        (pitch1, pitch2)
+    };
     let base = voice_pitch_base;
     let range = voice_pitch_range;
     let pitch_base = base + pitch1 * range / 2;
@@ -609,23 +636,48 @@ pub fn write_pho(lines: &[PhoLine]) -> String {
 /// Resolve an eSpeak MBROLA voice reference to its diphone-database name:
 /// `mb-en1` / `mb/en1` → `en1`; a non-MBROLA voice → `None`.
 pub fn mbrola_database(voice: &str) -> Option<&str> {
-    voice.strip_prefix("mb-").or_else(|| voice.strip_prefix("mb/"))
+    voice
+        .strip_prefix("mb-")
+        .or_else(|| voice.strip_prefix("mb/"))
 }
 
-/// Locate an MBROLA diphone database directory under `data_dir`, returning
-/// [`Error::MbrolaVoiceNotFound`] if none is present.
+/// Locates an MBROLA diphone database file as `LoadMbrolaTable` does:
+/// `<data_dir>/mbrola/<db>`, then on Unix `mbrola/<db>`, `mbrola/<db>/<db>` and
+/// `mbrola/voices/<db>` under each `XDG_DATA_DIRS` entry (default
+/// `/usr/local/share:/usr/share`), then `<db>` relative to the current directory.
+/// Returns [`Error::MbrolaVoiceNotFound`] if no candidate is a non-empty file.
 pub fn find_database(data_dir: &Path, db: &str) -> Result<PathBuf> {
-    for cand in [
-        data_dir.join("mbrola").join(db),
-        data_dir.join("mbrola").join(db).join(db),
-        data_dir.join("mbrola").join("voices").join(db),
-        data_dir.join("voices").join("mb").join(db),
-    ] {
-        if cand.exists() {
-            return Ok(cand);
-        }
-    }
-    Err(Error::MbrolaVoiceNotFound)
+    find_database_in(data_dir, db, &system_data_dirs())
+}
+
+fn find_database_in(data_dir: &Path, db: &str, system_dirs: &[PathBuf]) -> Result<PathBuf> {
+    let system = system_dirs.iter().flat_map(|dir| {
+        let mbrola = dir.join("mbrola");
+        [
+            mbrola.join(db),
+            mbrola.join(db).join(db),
+            mbrola.join("voices").join(db),
+        ]
+    });
+    std::iter::once(data_dir.join("mbrola").join(db))
+        .chain(system)
+        .chain(std::iter::once(PathBuf::from(db)))
+        .find(|path| std::fs::metadata(path).is_ok_and(|m| !m.is_dir() && m.len() > 0))
+        .ok_or(Error::MbrolaVoiceNotFound)
+}
+
+#[cfg(unix)]
+fn system_data_dirs() -> Vec<PathBuf> {
+    let dirs =
+        std::env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    std::env::split_paths(&dirs)
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .collect()
+}
+
+#[cfg(not(unix))]
+fn system_data_dirs() -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// Synthesize a `.pho` script through the external `mbrola` binary against the
@@ -633,34 +685,97 @@ pub fn find_database(data_dir: &Path, db: &str) -> Result<PathBuf> {
 ///
 /// Returns [`Error::MbrolaNotFound`] if the binary cannot be launched.
 pub fn synthesize(pho: &str, database: &Path) -> Result<PcmBuffer> {
-    use std::io::Write;
-    // `mbrola <database> - -.raw` → reads .pho from stdin, writes raw PCM to stdout.
-    let mut child = Command::new("mbrola")
-        .arg(database)
-        .arg("-")
-        .arg("-.raw")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| Error::MbrolaNotFound)?;
+    synthesize_with_rate(pho, database).map(|(pcm, _)| pcm)
+}
 
-    child
-        .stdin
-        .take()
-        .ok_or(Error::MbrolaNotFound)?
-        .write_all(pho.as_bytes())
-        .map_err(Error::Io)?;
+/// Like [`synthesize`], also returning the database's sample rate in Hz. The
+/// rate is `0` when `mbrola` writes nothing.
+///
+/// Returns [`Error::Io`] if `mbrola` exits unsuccessfully, or its output does
+/// not start with a WAV header.
+pub fn synthesize_with_rate(pho: &str, database: &Path) -> Result<(PcmBuffer, u32)> {
+    parse_wav(&run_mbrola(mbrola_command(database), pho)?)
+}
 
-    let out = child.wait_with_output().map_err(Error::Io)?;
-    let pcm = out
-        .stdout
+fn mbrola_command(database: &Path) -> Command {
+    let mut command = Command::new("mbrola");
+    command.arg("-e").arg(database).arg("-").arg("-.wav");
+    command
+}
+
+/// Parses `mbrola` output. Empty input is no audio at rate 0; anything else needs
+/// the 44-byte WAV header `start_mbrola` reads, with the rate at byte 24.
+fn parse_wav(bytes: &[u8]) -> Result<(PcmBuffer, u32)> {
+    if bytes.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    let (header, data) = bytes
+        .split_first_chunk::<44>()
+        .filter(|(h, _)| h.starts_with(b"RIFF") && h[8..16] == *b"WAVEfmt ")
+        .ok_or_else(|| {
+            Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "mbrola did not return a .wav header",
+            ))
+        })?;
+    let rate = u32::from_le_bytes([header[24], header[25], header[26], header[27]]);
+    let pcm = data
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .map(|b| i16::from_le_bytes(*b))
         .collect();
-    Ok(pcm)
+    Ok((pcm, rate))
+}
+
+fn run_mbrola(mut command: Command, pho: &str) -> Result<Vec<u8>> {
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|_| Error::MbrolaNotFound)?;
+
+    let stdin = child.stdin.take().ok_or(Error::MbrolaNotFound)?;
+    Ok(feed_and_drain(child, stdin, pho)?.stdout)
+}
+
+/// Writes `pho` to `child` while reading its output, so that a long script
+/// cannot fill both pipes.
+fn feed_and_drain(mut child: Child, mut stdin: ChildStdin, pho: &str) -> std::io::Result<Output> {
+    use std::io::Write;
+    std::thread::scope(|scope| {
+        let feed = move || stdin.write_all(pho.as_bytes());
+        let writer = match std::thread::Builder::new().spawn_scoped(scope, feed) {
+            Ok(writer) => writer,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        };
+        let out = child.wait_with_output()?;
+        let written = writer.join();
+        if !out.status.success() {
+            return Err(failed_run(&out));
+        }
+        match written {
+            Ok(Err(e)) if e.kind() != std::io::ErrorKind::BrokenPipe || !out.stdout.is_empty() => {
+                Err(e)
+            }
+            Ok(_) => Ok(out),
+            Err(_) => Err(std::io::Error::other("the mbrola input writer panicked")),
+        }
+    })
+}
+
+fn failed_run(out: &Output) -> std::io::Error {
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let reason = stderr
+        .lines()
+        .rfind(|line| !line.trim().is_empty())
+        .unwrap_or_default();
+    std::io::Error::other(format!("mbrola failed ({}): {reason}", out.status))
 }
 
 #[cfg(test)]
@@ -679,11 +794,26 @@ mod tests {
         // C writes `"%s\t"` then `"%d\t%s"` where the pitch string starts with
         // a space, so a line with pitch reads `name<TAB>ms<TAB> 0 120`.
         let lines = vec![
-            PhoLine { phoneme: "_".into(), duration_ms: 50, pitch: vec![] },
-            PhoLine { phoneme: "h".into(), duration_ms: 61, pitch: vec![(0, 120)] },
-            PhoLine { phoneme: "@".into(), duration_ms: 76, pitch: vec![(0, 118), (50, 115)] },
+            PhoLine {
+                phoneme: "_".into(),
+                duration_ms: 50,
+                pitch: vec![],
+            },
+            PhoLine {
+                phoneme: "h".into(),
+                duration_ms: 61,
+                pitch: vec![(0, 120)],
+            },
+            PhoLine {
+                phoneme: "@".into(),
+                duration_ms: 76,
+                pitch: vec![(0, 118), (50, 115)],
+            },
         ];
-        assert_eq!(write_pho(&lines), "_\t50\nh\t61\t 0 120\n@\t76\t 0 118 50 115\n");
+        assert_eq!(
+            write_pho(&lines),
+            "_\t50\nh\t61\t 0 120\n@\t76\t 0 118 50 115\n"
+        );
     }
 
     #[test]
@@ -693,7 +823,7 @@ mod tests {
         assert_eq!(mbrola_database("en"), None);
         // Absent database → typed error, never a panic.
         assert!(matches!(
-            find_database(Path::new("/nonexistent"), "en1"),
+            find_database(Path::new("/nonexistent"), "no-such-voice"),
             Err(Error::MbrolaVoiceNotFound)
         ));
     }
@@ -705,8 +835,170 @@ mod tests {
         match synthesize("_\t50\n", Path::new("/nonexistent/en1")) {
             Err(Error::MbrolaNotFound) => {}
             Ok(pcm) => assert!(pcm.is_empty(), "unexpected audio from a missing database"),
+            Err(Error::Io(e)) if e.to_string().starts_with("mbrola failed") => {}
             Err(e) => panic!("unexpected error: {e:?}"),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_script_larger_than_both_pipes_does_not_deadlock() {
+        let pho = "_\t50\n".repeat(1 << 20);
+        let bytes = pho.len();
+        let (done, result) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut echo = Command::new("sh");
+            echo.args(["-c", "exec cat"]);
+            let _ = done.send(run_mbrola(echo, &pho));
+        });
+        let pcm = result
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("run_mbrola deadlocked")
+            .expect("run_mbrola failed");
+        assert_eq!(pcm.len(), bytes);
+    }
+
+    /// `LoadMbrolaTable` falls back to the bare name, which `mbrola` opens from
+    /// the current directory (the package root here).
+    #[test]
+    fn a_database_in_the_current_directory_is_the_last_resort() {
+        let found = find_database_in(Path::new("/nonexistent"), "Cargo.toml", &[]);
+        assert!(
+            matches!(&found, Ok(path) if path == Path::new("Cargo.toml")),
+            "{found:?}"
+        );
+    }
+
+    /// `start_mbrola` passes `-e`, so an unknown diphone does not end the run.
+    #[test]
+    fn mbrola_runs_with_the_e_flag() {
+        let command = mbrola_command(Path::new("db"));
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["-e", "db", "-", "-.wav"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failing_mbrola_is_an_error_even_with_audio() {
+        let mut failing = Command::new("sh");
+        failing.args([
+            "-c",
+            "cat >/dev/null; printf abcd; echo 'bad segment' >&2; exit 3",
+        ]);
+        let message = match run_mbrola(failing, "_\t50\n") {
+            Err(e) => e.to_string(),
+            Ok(out) => panic!("a failed run returned {} bytes", out.len()),
+        };
+        assert!(message.contains("exit status: 3"), "{message}");
+        assert!(message.contains("bad segment"), "{message}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_early_exit_without_audio_is_an_error() {
+        let mut quitter = Command::new("sh");
+        quitter.args(["-c", "exit 1"]);
+        let message = match run_mbrola(quitter, &"_\t50\n".repeat(1 << 20)) {
+            Err(e) => e.to_string(),
+            Ok(out) => panic!("a failed run returned {} bytes", out.len()),
+        };
+        assert!(message.contains("exit status: 1"), "{message}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_early_exit_after_some_audio_is_an_error() {
+        let mut truncated = Command::new("sh");
+        truncated.args(["-c", "printf abcd"]);
+        let pcm = run_mbrola(truncated, &"_\t50\n".repeat(1 << 20));
+        assert!(matches!(pcm, Err(Error::Io(_))), "{pcm:?}");
+    }
+
+    fn wav(rate: u32, samples: &[i16]) -> Vec<u8> {
+        let mut bytes = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        bytes.extend_from_slice(&rate.to_le_bytes());
+        bytes.extend_from_slice(&(rate * 2).to_le_bytes());
+        bytes.extend_from_slice(b"\x02\0\x10\0data\0\0\0\0");
+        bytes.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
+        bytes
+    }
+
+    #[test]
+    fn the_wav_header_gives_the_sample_rate() {
+        let parsed = parse_wav(&wav(16_000, &[1, -2, 300]));
+        assert_eq!(parsed.ok(), Some((vec![1, -2, 300], 16_000)));
+    }
+
+    #[test]
+    fn no_output_is_no_audio() {
+        assert_eq!(parse_wav(&[]).ok(), Some((vec![], 0)));
+    }
+
+    #[test]
+    fn output_without_a_wav_header_is_an_error() {
+        for bytes in [&b"abcd"[..], &[0_u8; 64][..]] {
+            assert!(matches!(parse_wav(bytes), Err(Error::Io(_))), "{bytes:?}");
+        }
+    }
+
+    struct ScratchDir(PathBuf);
+
+    impl ScratchDir {
+        fn new(name: &str) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("oxide-mbrola-{}-{name}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("create scratch dir");
+            Self(dir)
+        }
+
+        fn file(&self, relative: &str, contents: &str) -> PathBuf {
+            let path = self.0.join(relative);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("create parent");
+            std::fs::write(&path, contents).expect("write file");
+            path
+        }
+    }
+
+    impl Drop for ScratchDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// `LoadMbrolaTable` tries three layouts under each system data directory.
+    #[test]
+    fn voices_are_found_in_every_system_layout() {
+        for layout in ["mbrola/en1", "mbrola/en1/en1", "mbrola/voices/en1"] {
+            let scratch = ScratchDir::new(&layout.replace('/', "-"));
+            let voice = scratch.file(&format!("share/{layout}"), "diphones");
+            let dirs = [scratch.0.join("missing"), scratch.0.join("share")];
+            let found = find_database_in(&scratch.0.join("data"), "en1", &dirs);
+            assert_eq!(found.ok(), Some(voice), "{layout}");
+        }
+    }
+
+    #[test]
+    fn data_dir_voice_wins_over_system_voice() {
+        let scratch = ScratchDir::new("precedence");
+        let own = scratch.file("data/mbrola/en1", "diphones");
+        scratch.file("share/mbrola/en1", "diphones");
+        let dirs = [scratch.0.join("share")];
+        let found = find_database_in(&scratch.0.join("data"), "en1", &dirs);
+        assert_eq!(found.ok(), Some(own));
+    }
+
+    /// `GetFileLength` rejects directories and empty files.
+    #[test]
+    fn directories_and_empty_files_are_not_voices() {
+        let scratch = ScratchDir::new("unusable");
+        scratch.file("data/mbrola/en1/readme", "not the voice");
+        scratch.file("share/mbrola/en1", "");
+        let dirs = [scratch.0.join("share")];
+        let found = find_database_in(&scratch.0.join("data"), "en1", &dirs);
+        assert!(
+            matches!(found, Err(Error::MbrolaVoiceNotFound)),
+            "{found:?}"
+        );
     }
 
     /// `StringToWord` packs the first character into the low byte.
@@ -731,8 +1023,8 @@ mod tests {
         for entry in std::fs::read_dir(&dir).expect("mbrola_ph directory") {
             let path = entry.unwrap().path();
             let bytes = std::fs::read(&path).unwrap();
-            let table = MbrolaTable::parse(&bytes)
-                .unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
+            let table =
+                MbrolaTable::parse(&bytes).unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
             assert_eq!(
                 table.to_bytes(),
                 bytes,
@@ -741,7 +1033,10 @@ mod tests {
             );
             checked += 1;
         }
-        assert!(checked >= 40, "expected the full set of phtrans tables, saw {checked}");
+        assert!(
+            checked >= 40,
+            "expected the full set of phtrans tables, saw {checked}"
+        );
     }
 
     /// The `compilembrola.c` source format compiles to exactly the bytes the
@@ -833,7 +1128,11 @@ mod tests {
         assert_eq!(prefix, string_to_word("?"));
 
         let m = t.mbr_name(&ctx("a", "t", PH_STOP), &mut prefix);
-        assert_eq!(word_to_string(m.name), "?a", "prefix moved onto the next name");
+        assert_eq!(
+            word_to_string(m.name),
+            "?a",
+            "prefix moved onto the next name"
+        );
         assert_eq!(prefix, 0, "the prefix is consumed");
     }
 
@@ -846,20 +1145,32 @@ mod tests {
         let mut c = ctx("h", "a", PH_VOWEL);
         assert_eq!(word_to_string(t.mbr_name(&c, &mut prefix).name), "H");
         c.newword = false;
-        assert_eq!(word_to_string(t.mbr_name(&c, &mut prefix).name), "h", "not word-initial");
+        assert_eq!(
+            word_to_string(t.mbr_name(&c, &mut prefix).name),
+            "h",
+            "not word-initial"
+        );
 
         let mut c = ctx("a", "t", PH_STOP);
         c.stress_level = 4;
         c.word_stress = 4;
         assert_eq!(word_to_string(t.mbr_name(&c, &mut prefix).name), "A");
         c.stress_level = 1;
-        assert_eq!(word_to_string(t.mbr_name(&c, &mut prefix).name), "a", "unstressed");
+        assert_eq!(
+            word_to_string(t.mbr_name(&c, &mut prefix).name),
+            "a",
+            "unstressed"
+        );
 
         let mut c = ctx("n", "t", PH_STOP);
         c.next_newword = true;
         assert_eq!(word_to_string(t.mbr_name(&c, &mut prefix).name), "N");
         c.next_newword = false;
-        assert_eq!(word_to_string(t.mbr_name(&c, &mut prefix).name), "n", "not word-final");
+        assert_eq!(
+            word_to_string(t.mbr_name(&c, &mut prefix).name),
+            "n",
+            "not word-final"
+        );
     }
 
     fn vowel(mnem: &str, env: u8) -> MbrPhoneme {
@@ -885,7 +1196,10 @@ mod tests {
     fn pitch_targets_span_the_phoneme() {
         let p = vowel("a", 3);
         let pts = write_pitch(&p, 0, false);
-        assert!(pts.len() >= 3, "expected several pitch targets, got {pts:?}");
+        assert!(
+            pts.len() >= 3,
+            "expected several pitch targets, got {pts:?}"
+        );
         assert_eq!(pts[0].0, 0, "first target is at the phoneme start");
         assert_eq!(pts.last().unwrap().0, 100, "last target is at the end");
         for &(pos, hz) in &pts {
@@ -893,7 +1207,10 @@ mod tests {
             assert!((50..400).contains(&hz), "{hz} Hz is not a plausible F0");
         }
         // Positions must be non-decreasing, or MBROLA rejects the line.
-        assert!(pts.windows(2).all(|w| w[0].0 <= w[1].0), "{pts:?} is not monotonic");
+        assert!(
+            pts.windows(2).all(|w| w[0].0 <= w[1].0),
+            "{pts:?} is not monotonic"
+        );
 
         // `final_only` collapses to a single end-of-phoneme target.
         let f = write_pitch(&p, 0, true);
@@ -905,7 +1222,10 @@ mod tests {
     #[test]
     fn linear_envelopes_have_no_intermediate_targets() {
         let pts = write_pitch(&vowel("a", 1), 0, false);
-        assert_eq!(pts.iter().map(|p| p.0).collect::<Vec<_>>(), vec![0, 80, 100]);
+        assert_eq!(
+            pts.iter().map(|p| p.0).collect::<Vec<_>>(),
+            vec![0, 80, 100]
+        );
     }
 
     /// End to end: a phoneme list becomes a `.pho` script, with the vowel's
@@ -921,7 +1241,10 @@ mod tests {
                 newword: true,
                 ..Default::default()
             },
-            MbrPhoneme { mnemonic: "oU".into(), ..vowel("oU", 3) },
+            MbrPhoneme {
+                mnemonic: "oU".into(),
+                ..vowel("oU", 3)
+            },
             MbrPhoneme {
                 mnemonic: "_".into(),
                 ph_type: PH_PAUSE,
@@ -944,7 +1267,10 @@ mod tests {
     #[test]
     fn a_split_vowel_becomes_two_lines() {
         let t = MbrolaTable::compile("0  aI@ NULL 60 aI @\n");
-        let phonemes = vec![MbrPhoneme { mnemonic: "aI@".into(), ..vowel("aI@", 3) }];
+        let phonemes = vec![MbrPhoneme {
+            mnemonic: "aI@".into(),
+            ..vowel("aI@", 3)
+        }];
         let lines = t.translate(&phonemes);
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].phoneme, "aI");

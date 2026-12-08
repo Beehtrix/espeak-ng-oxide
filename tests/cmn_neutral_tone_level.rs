@@ -3,6 +3,7 @@
 
 #[path = "common/bundled.rs"]
 mod bundled;
+mod repo_data;
 
 fn mnemonics(text: &str) -> Option<String> {
     bundled::mnemonics("cmn", "cmn", text, "/")

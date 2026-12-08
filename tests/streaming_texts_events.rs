@@ -8,7 +8,11 @@ use espeak_ng::EspeakNg;
 use std::path::Path;
 
 fn engine() -> EspeakNg {
-    EspeakNg::builder().voice("en").data_dir(Path::new("espeak-ng-data")).build().expect("engine")
+    EspeakNg::builder()
+        .voice("en")
+        .data_dir(Path::new("espeak-ng-data"))
+        .build()
+        .expect("engine")
 }
 
 fn collect(engine: &EspeakNg, texts: &[&str]) -> (Vec<bool>, Vec<SynthEvent>) {
@@ -39,7 +43,13 @@ fn mark(kind: &EventKind) -> Option<&str> {
 fn markup_texts_keep_each_documents_mark_names() {
     let mut e = engine();
     e.set_markup(true);
-    let (_, events) = collect(&e, &["<speak>one <mark name=\"first\"/> two</speak>", "<speak>three <mark name=\"second\"/> four</speak>"]);
+    let (_, events) = collect(
+        &e,
+        &[
+            "<speak>one <mark name=\"first\"/> two</speak>",
+            "<speak>three <mark name=\"second\"/> four</speak>",
+        ],
+    );
     assert_eq!(kinds(&events, mark), ["first", "second"]);
 }
 
@@ -47,7 +57,10 @@ fn markup_texts_keep_each_documents_mark_names() {
 fn one_by_one_texts_end_with_a_single_terminated_event_on_the_final_chunk() {
     let e = engine().with_post_tempo(1.5);
     let (finals, events) = collect(&e, &["One.", "Two."]);
-    let terminated = events.iter().filter(|ev| matches!(ev.kind, EventKind::MsgTerminated)).count();
+    let terminated = events
+        .iter()
+        .filter(|ev| matches!(ev.kind, EventKind::MsgTerminated))
+        .count();
     assert_eq!(terminated, 1);
     let last = events.last().expect("events");
     assert!(matches!(last.kind, EventKind::MsgTerminated));
@@ -58,7 +71,12 @@ fn one_by_one_texts_end_with_a_single_terminated_event_on_the_final_chunk() {
 #[test]
 fn sample_rate_event_comes_once_per_voice_change() {
     let e = engine();
-    let rate_events = |events: &[SynthEvent]| events.iter().filter(|ev| matches!(ev.kind, EventKind::SampleRate(_))).count();
+    let rate_events = |events: &[SynthEvent]| {
+        events
+            .iter()
+            .filter(|ev| matches!(ev.kind, EventKind::SampleRate(_)))
+            .count()
+    };
     let (_, first) = collect(&e, &["One."]);
     let (_, second) = collect(&e, &["Two."]);
     assert_eq!((rate_events(&first), rate_events(&second)), (1, 0));

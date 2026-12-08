@@ -9,10 +9,12 @@
 // nine language arms.  Expectations are byte-identical to a locally built
 // upstream `espeak-ng` (`ba90c8e`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]
@@ -33,13 +35,17 @@ fn bulgarian_reads_a_bare_hyphen_as_nothing() {
     // Two bugs met here: `groups3` was also indexed by the raw first byte, so
     // Bulgarian matched the rule for `ь` on the ASCII hyphen of `-5` ("j пет"),
     // and bg had no regressive-voicing setting (C: 0x107).
-    let Some(bg) = tr("bg") else { eprintln!("[SKIP] no bg data"); return };
+    let Some(bg) = tr("bg") else {
+        return;
+    };
     assert_eq!(bg.text_to_ipa("-5").unwrap(), bg.text_to_ipa("5").unwrap());
 }
 
 #[test]
 fn russian_assimilation_still_works() {
     // The pre-existing case, unchanged: `світ` voices its /s/ before /v/.
-    let Some(ru) = tr("ru") else { eprintln!("[SKIP] no ru data"); return };
+    let Some(ru) = tr("ru") else {
+        return;
+    };
     assert_eq!(ru.text_to_ipa("світ").unwrap(), "svˈit");
 }

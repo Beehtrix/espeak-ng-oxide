@@ -4,13 +4,12 @@
 // followed by letters as the cardinal, then the letters as a word ("2e" is
 // "deux" + "e"), not as "deuxième".  Expected output is from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(text: &str) -> Option<String> {
-    let Ok(t) = Translator::new("fr", None) else {
-        eprintln!("[SKIP] no fr data");
-        return None;
-    };
+    let t = repo_data::load(|dir| Translator::new("fr", Some(dir)))?;
     Some(t.text_to_ipa(text).unwrap())
 }
 

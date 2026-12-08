@@ -3,6 +3,8 @@
 // spelled-out word keeps only its first primary stress. Expected strings are
 // from C espeak-ng master f0fb11a8.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 const CASES: &[(&str, &str, &str)] = &[
@@ -20,10 +22,9 @@ const CASES: &[(&str, &str, &str)] = &[
 #[test]
 fn spelled_words_keep_only_the_first_primary_stress() {
     for &(lang, word, want) in CASES {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
-        assert_eq!(t.text_to_ipa(word).unwrap_or_default(), want, "{lang} {word}");
+        assert_eq!(t.text_to_ipa(word).unwrap(), want, "{lang} {word}");
     }
 }

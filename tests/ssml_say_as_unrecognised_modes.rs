@@ -7,6 +7,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", flag, "-m", text])
@@ -17,12 +19,15 @@ fn run(flag: &str, text: &str) -> String {
 
 #[test]
 fn unrecognised_interpret_as_reads_plain_text() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let cases = [
-        ("<speak><say-as interpret-as=\"ordinal\">3</say-as></speak>", "θɹˈiː", "Tr'i:"),
+        (
+            "<speak><say-as interpret-as=\"ordinal\">3</say-as></speak>",
+            "θɹˈiː",
+            "Tr'i:",
+        ),
         (
             "<speak><say-as interpret-as=\"ordinal\">21</say-as> floor</speak>",
             "twˈɛnti wˈɒn flˈɔː",
@@ -33,7 +38,11 @@ fn unrecognised_interpret_as_reads_plain_text() {
             "wˈɒn θˈaʊzənd tˈuːhˈʌndɹɪdən θˈɜːti fˈɔː",
             "w'0n T'aUz@nd t'u:h'VndrI2d@n T'3:ti f'o@",
         ),
-        ("<speak><say-as interpret-as=\"spell-out\">hi</say-as></speak>", "hˈaɪ", "h'aI"),
+        (
+            "<speak><say-as interpret-as=\"spell-out\">hi</say-as></speak>",
+            "hˈaɪ",
+            "h'aI",
+        ),
         (
             "<speak><say-as interpret-as=\"time\">14:30</say-as></speak>",
             "fˈɔːtiːn θˈɜːti",

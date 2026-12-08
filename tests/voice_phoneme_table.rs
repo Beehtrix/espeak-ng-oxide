@@ -7,18 +7,19 @@
 // instead of silently falling back to en (which turned bs's `U:` into "ts").
 
 use espeak_ng::translate::resolve_phoneme_table;
-use std::path::Path;
+
+mod repo_data;
 
 #[test]
 fn voice_phonemes_directive_is_resolved() {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("lang/zls/bs").exists() {
-        eprintln!("[SKIP] no bs voice");
+    let Some(dir) = repo_data::load(|dir| {
+        std::fs::metadata(dir.join("lang/zls/bs")).map(|_| dir.to_path_buf())
+    }) else {
         return;
-    }
+    };
     // Declared `phonemes <name>` overrides.
-    assert_eq!(resolve_phoneme_table(dir, "bs"), "hr");
-    assert_eq!(resolve_phoneme_table(dir, "nb"), "no");
+    assert_eq!(resolve_phoneme_table(&dir, "bs"), "hr");
+    assert_eq!(resolve_phoneme_table(&dir, "nb"), "no");
     // A language with no directive resolves to its own code.
-    assert_eq!(resolve_phoneme_table(dir, "en"), "en");
+    assert_eq!(resolve_phoneme_table(&dir, "en"), "en");
 }

@@ -6,6 +6,8 @@
 // another number or by punctuation stays a cardinal.  The port used to turn
 // every "N." into an ordinal.  Expected output is from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
@@ -13,7 +15,11 @@ fn dot_ordinal_needs_a_lowercase_word_after_it() {
     let cases = [
         ("de", "am 3. Mai", "am dɾˈaɪ | mˈaɪ"),
         ("de", "3. Platz", "dɾˈaɪ | plˈats"),
-        ("de", "am 21. Dezember 2020", "am ˈaɪn ʊnttsvˈantsɪç | deːtsˈɛmbɜ tsvˈaɪ tˈaʊzənt tsvˈantsɪç"),
+        (
+            "de",
+            "am 21. Dezember 2020",
+            "am ˈaɪn ʊnttsvˈantsɪç | deːtsˈɛmbɜ tsvˈaɪ tˈaʊzənt tsvˈantsɪç",
+        ),
         ("de", "3. 4", "dɾˈaɪ | fˈiːɾ"),
         ("de", "am 3. mai", "am dɾˈɪtə mˈaɪ"),
         ("de", "im 20. jahrhundert", "ɪm tsvˈantsɪçstə jɑːɾhˈʊndɜt"),
@@ -27,9 +33,8 @@ fn dot_ordinal_needs_a_lowercase_word_after_it() {
     ];
     let mut failures = Vec::new();
     for (lang, text, expected) in cases {
-        let Ok(t) = Translator::new(lang, None) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         let got = t.text_to_ipa(text).unwrap().replace('\n', " | ");
         if got != expected {

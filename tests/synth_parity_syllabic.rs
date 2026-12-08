@@ -4,6 +4,8 @@
 // syllabic marker `-` after a consonant.  Each expected value is the FNV-1a 64
 // hash of the PCM samples the C binary writes, plus its sample count.
 
+mod repo_data;
+
 #[path = "common/pcm_cases.rs"]
 mod pcm_cases;
 

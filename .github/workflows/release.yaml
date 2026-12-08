@@ -27,14 +27,35 @@ on:
 permissions: {}
 
 jobs:
-  tag-and-release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+  tests:
+    name: tests on the released commit
     # github.event_name keeps the top-level caller's event through workflow_call, so the override
     # path is detected by inputs.new_tag instead.
     if: >-
       inputs.new_tag != '' ||
       startsWith(github.event.head_commit.message, 'chore: bump version to ')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    with:
+      release: true
+
+  golden:
+    name: golden ratchets on the released commit
+    if: >-
+      inputs.new_tag != '' ||
+      startsWith(github.event.head_commit.message, 'chore: bump version to ')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/golden.yml # zizmor: ignore[self-repository]
+    with:
+      release: true
+
+  # Runs only after `tests` and `golden` pass, so a failure of either creates no tag.
+  tag-and-release:
+    needs: [tests, golden]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     outputs:

@@ -77,21 +77,23 @@
 // Modules
 // ---------------------------------------------------------------------------
 
-pub mod encoding;
-pub mod phoneme;
-pub mod dictionary;
-pub mod translate;
-pub mod synthesize;
-pub mod soundicon;
-pub mod voices;
-pub mod phoneme_text;
-pub mod getopt;
 pub mod async_synth;
+pub mod dictionary;
+pub mod encoding;
+pub mod engine;
+pub mod error;
+pub mod getopt;
+pub mod mbrola;
+pub mod phoneme;
+pub mod phoneme_text;
+pub mod soundicon;
+pub mod synthesize;
+#[cfg(test)]
+mod test_data;
 #[cfg(feature = "tokio-runtime")]
 pub mod tokio_synth;
-pub mod mbrola;
-pub mod error;
-pub mod engine;
+pub mod translate;
+pub mod voices;
 
 pub use translate::ipa_table;
 
@@ -120,10 +122,10 @@ pub mod analysis;
 /// Install all bundled eSpeak NG data files into `dest_dir`.
 ///
 /// Only available when the `bundled-data` Cargo feature is enabled.  The
-/// three data sub-crates (`espeak-ng-data-phonemes`, `espeak-ng-data-dict-ru`,
-/// `espeak-ng-data-dicts`) embed every data file at compile time; this
-/// function extracts them to a user-supplied directory so the engine can
-/// read them.
+/// data sub-crates (`espeak-ng-data-phonemes`, `espeak-ng-data-dicts` and the
+/// `ru`, `fo` and `ps` dictionary crates) embed every data file at compile
+/// time; this function extracts them to a user-supplied directory so the
+/// engine can read them.
 ///
 /// The call is **idempotent** — running it multiple times on the same
 /// directory is safe (files are simply overwritten).
@@ -162,10 +164,7 @@ pub fn install_bundled_data(dest_dir: &std::path::Path) -> std::io::Result<()> {
 mod bundled_data_generated;
 
 pub use bundled_data_generated::{
-    bundled_languages,
-    has_bundled_language,
-    install_bundled_language,
-    install_bundled_languages,
+    bundled_languages, has_bundled_language, install_bundled_language, install_bundled_languages,
     BUNDLED_LANGUAGES,
 };
 
@@ -178,31 +177,32 @@ pub use error::{Error, Result};
 /// Text encoding enum and decoder.
 ///
 /// Re-exported from [`encoding`] for convenience.
-pub use encoding::{Encoding, TextDecoder, DecodeMode};
+pub use encoding::{DecodeMode, Encoding, TextDecoder};
 
 /// Phoneme data types.
 ///
 /// Re-exported from [`phoneme`] for convenience.
-pub use phoneme::{PhonemeData, PhonemeTab, PhonemeFeature};
+pub use phoneme::{PhonemeData, PhonemeFeature, PhonemeTab};
 
 /// Text translator.
 ///
 /// Re-exported from [`translate`] for convenience.
-pub use translate::{Translator, PhonemeCode, WordPhonemes};
+pub use translate::{PhonemeCode, Translator, WordPhonemes};
 
 /// Synthesizer and voice parameters.
 ///
 /// Re-exported from [`synthesize`] for convenience.
-pub use synthesize::{Synthesizer, VoiceParams, PcmBuffer};
+pub use synthesize::{PcmBuffer, Synthesizer, VoiceParams};
 
 pub use soundicon::{SoundIcon, SoundIconTable};
 
 /// Main TTS engine — drop-in replacement for the C library session.
 ///
 /// Re-exported from [`engine`] for convenience.
-pub use engine::{EspeakNg, Builder, Parameter, VoiceSpec, VoiceSpecBuilder, Gender,
-                 SynthEvent, EventKind, OutputMode, TextToPhonemesOptions, UriHook,
-                 PhonemeTrace, MarkupSynthesis};
+pub use engine::{
+    Builder, EspeakNg, EventKind, Gender, MarkupSynthesis, OutputMode, Parameter, PhonemeTrace,
+    SynthEvent, TextToPhonemesOptions, UriHook, VoiceSpec, VoiceSpecBuilder,
+};
 
 // ---------------------------------------------------------------------------
 // Convenience functions
@@ -263,14 +263,6 @@ pub fn text_to_ipa(lang: &str, text: &str) -> Result<String> {
 /// # Ok::<(), espeak_ng::Error>(())
 /// ```
 pub fn text_to_pcm(lang: &str, text: &str) -> Result<(PcmBuffer, u32)> {
-    #[cfg(feature = "c-oracle")]
-    {
-        let (samples, rate) = crate::oracle::text_to_pcm(lang, text);
-        if !samples.is_empty() {
-            return Ok((samples, rate));
-        }
-    }
-
     let engine = EspeakNg::new(lang)?;
     engine.synth(text)
 }

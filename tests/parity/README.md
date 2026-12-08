@@ -28,13 +28,18 @@ Both paths check every regular file in the `src/` tree of `f0fb11a8` first. Late
 | `--langs en,cmn` | Restrict the voices. |
 | `--shrink 15` | Regressions to reduce to a minimal text, per field. |
 | `--resume <id>` | Continue a saved run by its id, with the arguments it was started with. Finished rows, timings and gates are reused; only unfinished rows rerun. An argument that conflicts with the saved one is refused. A ref is pinned to its commit when the run starts; a directory edited since then is refused unless you add `--force`. A forced run is marked in `runs`, and its verdict reads "forced resume, not guaranteed", because rows finished before the edit came from the old tree. |
+| `--fresh` | Delete the saved C and `base` outputs of these builds before running. It deletes once per run, so `--resume` keeps what the run has saved since. |
 | `--perf` | Time each shape in `rows.py` at 40,000 and 160,000 repeats (`-x` only). |
-| `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. Only keys present in both versions are compared, so a renamed or newly added ceiling key is not checked. |
+| `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. A ceiling key that `--new` dropped or renamed is reported; a newly added one is not compared. |
 
 Exit status: 0 clean, 1 findings, 2 setup failure. Each run is saved under an id in `~/.cache/espeak-parity/reports/<id>/` with its arguments and one line per finished row; the result is `report.json` there. The id is printed at the start.
 
     python3 -I tests/parity/parity.py runs                     # id, state, base -> new
     python3 -I tests/parity/parity.py run --resume <id>        # finish an interrupted run, or rebuild a finished report
+
+## Saved outputs
+
+`run` saves what C and `base` print for each row in `~/.cache/espeak-parity/outputs/` and reuses it. The file is chosen by the C or `base` commit, the built binaries, their `espeak-ng-data`, `LANG`/`LC_*` and `parity.py`, so a change to any of them starts empty. After a system library upgrade, pass `--fresh`. A `base` directory is never saved, nor is a crash, timeout or missing WAV. Rows that name an `mb-` voice are never reused, because the key does not cover the MBROLA program or its voice files. Where `new` differs from the saved `base`, C and `base` run again before the row is judged. `--perf` timings and `one` use no saved output.
 
 ## Reading the result
 
@@ -61,4 +66,4 @@ Each regression is printed with a `one` command that replays it:
 - The check that a timing test fails on a deliberately slow copy.
 - Code review of the change.
 
-Remove `~/.cache/espeak-parity/rs` to reclaim the build space.
+Remove `~/.cache/espeak-parity/rs` to reclaim the build space, and `~/.cache/espeak-parity/outputs` to drop the saved outputs.

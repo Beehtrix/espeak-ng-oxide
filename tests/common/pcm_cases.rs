@@ -1,5 +1,3 @@
-use std::path::Path;
-
 #[path = "fnv.rs"]
 mod fnv;
 #[path = "wav.rs"]
@@ -16,8 +14,7 @@ fn difference(&(args, text, samples, hash): &Case<'_>) -> Option<String> {
 
 /// Panics with every case whose audio differs from C.
 pub fn check(cases: &[Case<'_>]) {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if crate::repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = cases.iter().filter_map(difference).collect();

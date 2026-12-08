@@ -6,13 +6,12 @@
 // entry, speak nothing at all ("1st" in es was just "st", "1º" in en lost the
 // number).  Expected output is from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    let Ok(t) = Translator::new(lang, None) else {
-        eprintln!("[SKIP] no {lang} data");
-        return None;
-    };
+    let t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
     Some(t.text_to_ipa(text).unwrap())
 }
 

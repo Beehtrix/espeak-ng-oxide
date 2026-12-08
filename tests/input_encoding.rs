@@ -6,19 +6,22 @@
 // Skips when the en data is absent.
 
 use std::io::Write;
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 #[test]
 fn dash_b_2_decodes_latin1_file() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no en data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
     let path = std::env::temp_dir().join("espeak_rs_latin1_input.txt");
     // "café" in Latin-1: é = 0xE9, which is NOT valid UTF-8 on its own.
-    std::fs::File::create(&path).unwrap().write_all(b"caf\xe9").unwrap();
+    std::fs::File::create(&path)
+        .unwrap()
+        .write_all(b"caf\xe9")
+        .unwrap();
 
     // `-b 1` (strict UTF-8) drops the invalid byte: the C binary prints "kˈaf".
     let utf8 = Command::new(bin)
@@ -34,7 +37,9 @@ fn dash_b_2_decodes_latin1_file() {
         .arg(&path)
         .output()
         .expect("run auto");
-    assert!(String::from_utf8_lossy(&auto.stdout).trim_start().starts_with("kaf"));
+    assert!(String::from_utf8_lossy(&auto.stdout)
+        .trim_start()
+        .starts_with("kaf"));
 
     // `-b 2` (Latin-1) decodes é and pronounces "café".
     let latin1 = Command::new(bin)
@@ -43,7 +48,10 @@ fn dash_b_2_decodes_latin1_file() {
         .output()
         .expect("run latin1");
     let out = String::from_utf8_lossy(&latin1.stdout);
-    assert!(out.trim_start().starts_with("kaf"), "expected café-like IPA, got {out:?}");
+    assert!(
+        out.trim_start().starts_with("kaf"),
+        "expected café-like IPA, got {out:?}"
+    );
 
     let _ = std::fs::remove_file(&path);
 }

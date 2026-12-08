@@ -11,6 +11,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod repo_data;
+
 fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_espeak_cli")
 }
@@ -49,8 +51,7 @@ fn speak_ms(args: &[&str]) -> u64 {
 
 macro_rules! skip_without_en {
     () => {
-        if !Path::new("espeak-ng-data/en_dict").exists() {
-            eprintln!("[SKIP] no en data");
+        if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
             return;
         }
     };
@@ -80,7 +81,10 @@ fn break_lengths_follow_the_tag() {
     // `B` command (154 samples; 861 - 854 ms in whole milliseconds).
     assert_eq!(weak, 7, "weak = {weak}");
     assert!(medium > weak, "medium {medium} <= weak {weak}");
-    assert!(strong > medium + 300, "x-strong {strong} vs medium {medium}");
+    assert!(
+        strong > medium + 300,
+        "x-strong {strong} vs medium {medium}"
+    );
     // `none` is the same command, so the same pause.
     assert_eq!(delta(r#"one<break strength="none"/>two"#), 7);
 }
@@ -114,10 +118,12 @@ fn split_writes_numbered_parts() {
         .collect::<Vec<_>>()
         .join(" ");
     let base = tmp("split.wav");
-    let part = |n: u32| base.with_file_name(format!(
-        "{}_{n:02}.wav",
-        base.file_stem().unwrap().to_string_lossy()
-    ));
+    let part = |n: u32| {
+        base.with_file_name(format!(
+            "{}_{n:02}.wav",
+            base.file_stem().unwrap().to_string_lossy()
+        ))
+    };
     for n in 1..=3 {
         let _ = std::fs::remove_file(part(n));
     }
@@ -138,7 +144,10 @@ fn split_writes_numbered_parts() {
     assert!(first > 60_000, "first part is only {first} ms");
     let total: u64 = (1..=2).map(|n| wav_ms(&part(n))).sum();
     let whole = speak_ms(&[&text]);
-    assert!(total.abs_diff(whole) < 500, "split {total} ms vs whole {whole} ms");
+    assert!(
+        total.abs_diff(whole) < 500,
+        "split {total} ms vs whole {whole} ms"
+    );
     for n in 1..=2 {
         let _ = std::fs::remove_file(part(n));
     }
@@ -150,8 +159,7 @@ fn split_writes_numbered_parts() {
 /// translation and its `pitch` line reaches the synthesizer.
 #[test]
 fn load_reads_a_voice_definition_from_a_file() {
-    if !Path::new("espeak-ng-data/de_dict").exists() {
-        eprintln!("[SKIP] no de data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("de_dict"))).is_none() {
         return;
     }
     // The CLI keeps 39 characters of the `-v` value, as C's `voicename[40]` does, and a
@@ -169,7 +177,11 @@ fn load_reads_a_voice_definition_from_a_file() {
             .output()
             .expect("run")
     };
-    let x = |args: &[&str]| String::from_utf8_lossy(&in_tmp(args).stdout).trim().to_string();
+    let x = |args: &[&str]| {
+        String::from_utf8_lossy(&in_tmp(args).stdout)
+            .trim()
+            .to_string()
+    };
     let loaded = x(&["-q", "-x", "--load", "-v", name, "hallo welt"]);
     assert_eq!(loaded, x(&["-q", "-x", "-v", "de", "hallo welt"]));
 

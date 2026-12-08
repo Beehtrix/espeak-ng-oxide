@@ -4,12 +4,13 @@
 // the mnemonic fallback dropped the "3" and rendered a bare "aɪ" — "fire" read
 // "faɪ" (like "fie") instead of "faɪə".  The non-rhotic offglide is restored.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn ire_words_keep_the_offglide() {
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -28,8 +29,7 @@ fn ire_words_keep_the_offglide() {
 fn non_rhotic_centering_words_unchanged() {
     // Words that already rendered a centering diphthong (as vowel + schwa
     // sequence, or the "@" mnemonic) must be untouched.
-    let Some(t) = Translator::new("en", None).ok() else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();

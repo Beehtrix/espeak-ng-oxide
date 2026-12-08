@@ -3,6 +3,8 @@
 // everywhere else it is dropped.  Expected strings are from upstream
 // espeak-ng master (f0fb11a8), `espeak-ng -q --ipa -v <lang>`.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
@@ -20,8 +22,7 @@ fn foreign_digits_are_silent_without_a_replace_table() {
     ];
     let mut failures = Vec::new();
     for (lang, text, expected) in cases {
-        let Ok(t) = Translator::new(lang, None) else {
-            eprintln!("[SKIP] no {lang} data");
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
             continue;
         };
         let got = t.text_to_ipa(text).unwrap();

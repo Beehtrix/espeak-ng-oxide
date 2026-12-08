@@ -6,8 +6,9 @@
 // `\x01<n>S` commands into the text and the synthesizer picks them up as it
 // reaches them.  Skips when en data is absent.
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn wav_samples(bytes: &[u8]) -> usize {
     bytes.len().saturating_sub(44) / 2
@@ -15,8 +16,7 @@ fn wav_samples(bytes: &[u8]) -> usize {
 
 #[test]
 fn prosody_rate_changes_wav_length() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no en data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
@@ -32,15 +32,24 @@ fn prosody_rate_changes_wav_length() {
     let slow = run(&format!(r#"<prosody rate="50%">{text}</prosody>"#));
     let fast = run(&format!(r#"<prosody rate="200%">{text}</prosody>"#));
     assert!(normal > 0, "no audio produced");
-    assert!(slow > normal, "rate 50% should lengthen audio: {slow} vs {normal}");
-    assert!(fast < normal, "rate 200% should shorten audio: {fast} vs {normal}");
+    assert!(
+        slow > normal,
+        "rate 50% should lengthen audio: {slow} vs {normal}"
+    );
+    assert!(
+        fast < normal,
+        "rate 200% should shorten audio: {fast} vs {normal}"
+    );
 
     // A span that wraps only part of the text slows just that part: longer than
     // no prosody at all, shorter than the same span scaled over everything.
     let scoped = run(&format!(r#"a <prosody rate="50%">{text}</prosody> b"#));
     let scoped_ref = run(&format!("a {text} b"));
     let all_slow = run(&format!(r#"<prosody rate="50%">a {text} b</prosody>"#));
-    assert!(scoped > scoped_ref, "scoped prosody should slow its span: {scoped} vs {scoped_ref}");
+    assert!(
+        scoped > scoped_ref,
+        "scoped prosody should slow its span: {scoped} vs {scoped_ref}"
+    );
     assert!(
         scoped < all_slow,
         "the words outside the span should stay at the normal rate: {scoped} vs {all_slow}"
@@ -49,5 +58,8 @@ fn prosody_rate_changes_wav_length() {
     // The span closes: text after `</prosody>` is back to normal.
     let trailing = run(&format!(r#"<prosody rate="50%">a</prosody> {text}"#));
     let leading = run(&format!(r#"a <prosody rate="50%">{text}</prosody>"#));
-    assert!(trailing < leading, "the change must not leak past the closing tag");
+    assert!(
+        trailing < leading,
+        "the change must not leak past the closing tag"
+    );
 }

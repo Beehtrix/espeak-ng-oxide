@@ -8,16 +8,17 @@
 // two entries that encode en-GB's own vowel quality (the GOAT vowel, codes
 // 144/145) apply only when the `en` table is selected.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]
 fn en_us_uses_american_vowels() {
     let Some(t) = tr("en-us") else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -40,7 +41,6 @@ fn en_us_uses_american_vowels() {
 #[test]
 fn en_gb_is_unchanged() {
     let Some(t) = tr("en") else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -58,7 +58,6 @@ fn en_gb_is_unchanged() {
 #[test]
 fn en_gb_and_en_us_actually_differ() {
     let (Some(gb), Some(us)) = (tr("en"), tr("en-us")) else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let text = "hello over, the fire is not far from the water";

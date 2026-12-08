@@ -3,6 +3,7 @@
 
 #[path = "common/bundled.rs"]
 mod bundled;
+mod repo_data;
 
 fn mnemonics(lang: &str, text: &str) -> Option<String> {
     bundled::mnemonics("nl", lang, text, " ")
@@ -37,5 +38,8 @@ fn dutch_article_apostrophes_read_as_schwa_words() {
 
 #[test]
 fn afrikaans_article_apostrophe_drops_the_n() {
-    check("af", &[("Wat is 't.", "v'at _|Is _|@t"), ("'n, 't", "_|'@ _|'@t")]);
+    check(
+        "af",
+        &[("Wat is 't.", "v'at _|Is _|@t"), ("'n, 't", "_|'@ _|'@t")],
+    );
 }

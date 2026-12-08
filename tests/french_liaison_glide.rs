@@ -5,12 +5,13 @@
 // a liaison consonant only before a vowel.  Expected output is from C
 // espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn z_and_t_liaison_surface_before_a_glide() {
-    let Ok(t) = Translator::new("fr", None) else {
-        eprintln!("[SKIP] no fr data");
+    let Some(t) = repo_data::load(|dir| Translator::new("fr", Some(dir))) else {
         return;
     };
     for (text, expected) in [

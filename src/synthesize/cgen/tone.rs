@@ -3,7 +3,7 @@
 
 use super::langtab::ToneLang;
 use super::phlist::{Ph, ToneEnv, SFLAG_SYLLABLE};
-use crate::phoneme::{PhonemeData, PhonemeTab, PH_PAUSE, PH_VOWEL, PHON_DEFAULTTONE};
+use crate::phoneme::{PhonemeData, PhonemeTab, PHON_DEFAULTTONE, PH_PAUSE, PH_VOWEL};
 use crate::synthesize::bytecode::{interpret_phoneme, Neighbours};
 use crate::synthesize::envelopes::ENVELOPE_DATA;
 
@@ -36,7 +36,9 @@ fn mnemonic(p: &Ph) -> u32 {
 }
 
 fn final_stressed(list: &[Ph]) -> usize {
-    list.iter().rposition(|p| p.typ == PH_VOWEL && p.stresslevel >= 4).unwrap_or(0)
+    list.iter()
+        .rposition(|p| p.typ == PH_VOWEL && p.stresslevel >= 4)
+        .unwrap_or(0)
 }
 
 fn hakka_sandhi(list: &mut [Ph], ix: usize, st: &Sandhi, phdata: &PhonemeData) {
@@ -113,16 +115,28 @@ fn sandhi_step(list: &mut [Ph], ix: usize, kind: ToneLang, st: &mut Sandhi, phda
 }
 
 fn tone_envelope(phdata: &PhonemeData, tone: &PhonemeTab) -> ToneEnv {
-    let e = interpret_phoneme(tone.program, &phdata.phonindex, &Neighbours::default(), |_| None);
+    let e = interpret_phoneme(
+        tone.program,
+        &phdata.phonindex,
+        &Neighbours::default(),
+        |_| None,
+    );
     let first = match e.pitch_env {
         0 => ENVELOPE_DATA[0][0] as i32,
         off => phdata.phondata.get(off as usize).map_or(0, |&b| b as i32),
     };
-    ToneEnv { pitch: e.pitch_env, amp: e.amp_env, first }
+    ToneEnv {
+        pitch: e.pitch_env,
+        amp: e.amp_env,
+        first,
+    }
 }
 
 fn assign_pitch(list: &mut [Ph], phdata: &PhonemeData) {
-    for p in list.iter_mut().filter(|p| p.synthflags & SFLAG_SYLLABLE != 0) {
+    for p in list
+        .iter_mut()
+        .filter(|p| p.synthflags & SFLAG_SYLLABLE != 0)
+    {
         if p.tone.is_none() {
             p.tone = phdata.get(PHON_DEFAULTTONE).cloned();
         }
@@ -162,7 +176,10 @@ fn carry_stress(list: &mut [Ph]) {
 /// in the tone pass; the translator already leaves it unstressed, so the
 /// last-stressed-syllable search would skip it.
 fn restore_neutral_stress(list: &mut [Ph]) {
-    for p in list.iter_mut().filter(|p| p.typ == PH_VOWEL && p.stresslevel < 4) {
+    for p in list
+        .iter_mut()
+        .filter(|p| p.typ == PH_VOWEL && p.stresslevel < 4)
+    {
         if NEUTRAL_TONES.contains(&mnemonic(p)) {
             p.stresslevel = 4;
         }
@@ -180,7 +197,14 @@ pub fn calc_pitches_tone(list: &mut [Ph], kind: ToneLang, phdata: &PhonemeData) 
     if kind == ToneLang::Vietnamese && list[fs].tone.is_none() {
         list[fs].tone = tab(phdata, "7");
     }
-    let mut st = Sandhi { pause: true, promoted: false, prev: 0, prevw: 0, prev_p: 0, final_stressed: fs };
+    let mut st = Sandhi {
+        pause: true,
+        promoted: false,
+        prev: 0,
+        prevw: 0,
+        prev_p: 0,
+        final_stressed: fs,
+    };
     for ix in 0..list.len() {
         sandhi_step(list, ix, kind, &mut st, phdata);
     }

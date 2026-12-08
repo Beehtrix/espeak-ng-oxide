@@ -57,12 +57,22 @@ pub struct Marker {
 
 impl Marker {
     pub const fn new(kind: MarkerKind) -> Self {
-        Marker { kind, pos: 0, len: 0, value: 0, name: [0; 8] }
+        Marker {
+            kind,
+            pos: 0,
+            len: 0,
+            value: 0,
+            name: [0; 8],
+        }
     }
 
     /// The phoneme name `MarkerEvent` hands out as `id.string`.
     pub fn phoneme_name(&self) -> String {
-        let end = self.name.iter().position(|&b| b == 0).unwrap_or(self.name.len());
+        let end = self
+            .name
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.name.len());
         String::from_utf8_lossy(&self.name[..end]).into_owned()
     }
 }
@@ -85,14 +95,43 @@ pub enum Env {
 /// One entry of C's `wcmdq`.  Frames are indices into the generator's arena.
 #[derive(Clone, Debug)]
 pub enum Wcmd {
-    Pitch { len: i32, env: Env, p1: i32, p2: i32 },
-    Amplitude { len: i32, env: Option<Env>, amp: i32 },
+    Pitch {
+        len: i32,
+        env: Env,
+        p1: i32,
+        p2: i32,
+    },
+    Amplitude {
+        len: i32,
+        env: Option<Env>,
+        amp: i32,
+    },
     Pause(i32),
-    Wave { len: i32, addr: usize, scale: i32, amp: i32 },
-    Wave2 { len: i32, max: i32, addr: usize, scale: i32, amp: i32 },
-    Spect { spect2: bool, len: i32, modn: i32, fr1: usize, fr2: usize },
+    Wave {
+        len: i32,
+        addr: usize,
+        scale: i32,
+        amp: i32,
+    },
+    Wave2 {
+        len: i32,
+        max: i32,
+        addr: usize,
+        scale: i32,
+        amp: i32,
+    },
+    Spect {
+        spect2: bool,
+        len: i32,
+        modn: i32,
+        fr1: usize,
+        fr2: usize,
+    },
     FmtAmplitude(i32),
-    Embedded { cmd: i32, value: i32 },
+    Embedded {
+        cmd: i32,
+        value: i32,
+    },
     Marker(Marker),
 }
 
@@ -120,15 +159,17 @@ pub fn embed_code(letter: char) -> Option<usize> {
 /// `SetEmbedded`'s value update: absolute, or relative by `sign` bits.
 pub fn apply_embedded(cur: i32, sign: i32, value: i32, max: i32) -> i32 {
     let v = match sign {
-        0x40 => cur + value,
-        0x60 => cur - value,
+        0x40 => cur.saturating_add(value),
+        0x60 => cur.saturating_sub(value),
         _ => value,
     };
     v.clamp(0, max)
 }
 
 fn read_tunes_line(data_dir: &Path, lang: &str) -> Option<Vec<String>> {
-    let entry = crate::voices::list_voices(data_dir).into_iter().find(|v| v.language.eq_ignore_ascii_case(lang))?;
+    let entry = crate::voices::list_voices(data_dir)
+        .into_iter()
+        .find(|v| v.language.eq_ignore_ascii_case(lang))?;
     let text = std::fs::read_to_string(data_dir.join("voices").join(&entry.file))
         .or_else(|_| std::fs::read_to_string(data_dir.join("lang").join(&entry.file)))
         .ok()?;
@@ -142,7 +183,8 @@ fn read_tunes_line(data_dir: &Path, lang: &str) -> Option<Vec<String>> {
 pub fn lang_synth(data_dir: &Path, voice: &VoiceParams, tunes: &[Tune]) -> LangSynth {
     let lang = voice.lang.as_str();
     let mut t = LangSynth::for_lang(lang);
-    t.stress_flags = crate::dictionary::stress::StressOpts::for_lang_in(lang, data_dir).stress_flags;
+    t.stress_flags =
+        crate::dictionary::stress::StressOpts::for_lang_in(lang, data_dir).stress_flags;
     if let Some(l) = voice.stress_lengths {
         t.stress_lengths = l.map(|v| v as i32);
     }
@@ -166,7 +208,8 @@ pub fn lang_synth(data_dir: &Path, voice: &VoiceParams, tunes: &[Tune]) -> LangS
 }
 
 fn with_dictionary_flags(mut t: LangSynth, data_dir: &Path, lang: &str) -> LangSynth {
-    t.stress_flags = crate::dictionary::stress::StressOpts::for_lang_in(lang, data_dir).stress_flags;
+    t.stress_flags =
+        crate::dictionary::stress::StressOpts::for_lang_in(lang, data_dir).stress_flags;
     t
 }
 
@@ -177,13 +220,18 @@ pub fn wvoice(voice: &VoiceParams) -> WVoice {
         v.set_pitch(p1, p2);
     }
     for i in 0..7 {
-        let (f, h, w) = (voice.formant_freq_pct[i], voice.formant_height_pct[i], voice.formant_width_pct[i]);
+        let (f, h, w) = (
+            voice.formant_freq_pct[i],
+            voice.formant_height_pct[i],
+            voice.formant_width_pct[i],
+        );
         if (f, h, w) != (100, 100, 100) {
             v.set_formant(i, f, h, w, 0);
         }
     }
     if voice.echo_amp > 0 {
-        v.echo_delay = (voice.echo_delay_samples as i32 * 1000) / 22050;
+        let delay_ms = voice.echo_delay_samples as u128 * 1000 / 22050;
+        v.echo_delay = i32::try_from(delay_ms).unwrap_or(i32::MAX);
         v.echo_amp = voice.echo_amp;
     }
     if voice.flutter > 0 {
@@ -230,6 +278,7 @@ pub struct Renderer<'a> {
     active: Option<String>,
     pending_wvoice: Option<WVoice>,
     wave_flag: bool,
+    sourceix: u32,
     icon_bytes: Vec<u8>,
     icon_clips: Vec<generate::IconClip>,
     voice: WVoice,
@@ -271,11 +320,20 @@ struct Carried {
     /// `option_tone_flags` as the `intonation` keyword of a voice selected inside the text of a
     /// call left it; `None` when no call did since the flags were last set.
     tone_flags: Option<i32>,
+    /// `Generate`'s `static int sourceix`, held per engine rather than per process.
+    sourceix: u32,
 }
 
 impl Default for Carried {
     fn default() -> Self {
-        Carried { slots: Vec::new(), wavegen: None, voice_changed: true, volume_set: false, tone_flags: None }
+        Carried {
+            slots: Vec::new(),
+            wavegen: None,
+            voice_changed: true,
+            volume_set: false,
+            tone_flags: None,
+            sourceix: 0,
+        }
     }
 }
 
@@ -288,7 +346,9 @@ impl std::fmt::Debug for SynthGlobals {
 impl SynthGlobals {
     /// A copy that no longer shares state with `self`.
     pub fn snapshot(&self) -> Self {
-        Self(std::sync::Arc::new(std::sync::Mutex::new(self.lock().clone())))
+        Self(std::sync::Arc::new(std::sync::Mutex::new(
+            self.lock().clone(),
+        )))
     }
 
     /// Sets the shared state back to what `snapshot` copied, for a call that renders again.
@@ -339,7 +399,9 @@ impl SynthGlobals {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Carried> {
-        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -378,6 +440,7 @@ impl<'a> Renderer<'a> {
             active: None,
             pending_wvoice: None,
             wave_flag: false,
+            sourceix: 0,
             icon_bytes: Vec::new(),
             icon_clips: Vec::new(),
             voice,
@@ -404,7 +467,11 @@ impl<'a> Renderer<'a> {
         self.globals = globals.clone();
         let (stored, voice_changed, volume_set) = {
             let mut carried = self.globals.lock();
-            let flags = (std::mem::take(&mut carried.voice_changed), std::mem::take(&mut carried.volume_set));
+            let flags = (
+                std::mem::take(&mut carried.voice_changed),
+                std::mem::take(&mut carried.volume_set),
+            );
+            self.sourceix = carried.sourceix;
             (carried.wavegen.take(), flags.0, flags.1)
         };
         if let Some(mut wavegen) = stored {
@@ -422,7 +489,10 @@ impl<'a> Renderer<'a> {
 
     /// Hands the generator back for the next call.
     fn store_globals(self) -> Vec<RawEvent> {
-        self.globals.lock().wavegen = Some(self.wavegen);
+        let mut carried = self.globals.lock();
+        carried.wavegen = Some(self.wavegen);
+        carried.sourceix = self.sourceix;
+        drop(carried);
         self.events
     }
 
@@ -455,13 +525,17 @@ impl<'a> Renderer<'a> {
     }
 
     fn marks(&self, kind: MarkerKind) -> Vec<usize> {
-        self.events.iter().filter(|e| e.marker.kind == kind).map(|e| e.sample).collect()
+        self.events
+            .iter()
+            .filter(|e| e.marker.kind == kind)
+            .map(|e| e.sample)
+            .collect()
     }
 
-    /// `TranslateClause`'s pause: a clause with no words only makes up the
-    /// previous pause, and the last clause of the text without words, or with
-    /// no end pause wanted, keeps just 10 ms.
-    fn clause_pause(&mut self, pause: i32, empty: bool, last: bool) -> i32 {
+    /// `TranslateClause`'s pause: an `empty` clause only makes up the
+    /// previous pause, and the `last` clause, when `wordless` or with no end
+    /// pause wanted, keeps just 10 ms.
+    fn clause_pause(&mut self, pause: i32, empty: bool, wordless: bool, last: bool) -> i32 {
         let pause = if empty {
             let made_up = (pause - self.max_clause_pause).max(0);
             self.max_clause_pause += made_up;
@@ -470,17 +544,28 @@ impl<'a> Renderer<'a> {
             self.max_clause_pause = pause;
             pause
         };
-        if last && (empty || self.no_final_pause) { 10 } else { pause }
+        if last && (wordless || self.no_final_pause) {
+            10
+        } else {
+            pause
+        }
     }
 
     /// The sound-icon table (`soundicon_tab`): 16-bit clips `EMBED_I` plays by index.
     pub fn set_icons(&mut self, clips: &[Vec<i16>]) {
-        self.icon_bytes = clips.iter().flatten().flat_map(|s| s.to_le_bytes()).collect();
+        self.icon_bytes = clips
+            .iter()
+            .flatten()
+            .flat_map(|s| s.to_le_bytes())
+            .collect();
         let mut offset = 0;
         self.icon_clips = clips
             .iter()
             .map(|c| {
-                let clip = generate::IconClip { offset, len: c.len() as i32 };
+                let clip = generate::IconClip {
+                    offset,
+                    len: c.len() as i32,
+                };
                 offset += c.len() * 2;
                 clip
             })
@@ -491,7 +576,12 @@ impl<'a> Renderer<'a> {
     /// `DoVoiceChange`): the next voice is loaded before the clause reaches the generator and
     /// queued behind it, so the wavegen switches before the echo tail plays out. The next clause
     /// uses the new tables and formants; the embedded rate, pitch and volume stay.
-    pub fn clause_then_voice(&mut self, clause: &ClauseCodes, start_sentence: bool, next: &VoiceParams) -> Vec<i16> {
+    pub fn clause_then_voice(
+        &mut self,
+        clause: &ClauseCodes,
+        start_sentence: bool,
+        next: &VoiceParams,
+    ) -> Vec<i16> {
         let loaded = load_voice(&self.data_dir, next, &self.tunes);
         self.wavegen.set_global_roughness(loaded.1.roughness);
         self.wavegen.reset_breath();
@@ -522,7 +612,9 @@ impl<'a> Renderer<'a> {
             return;
         }
         if !self.switched.contains_key(lang) {
-            let Ok(mut pd) = PhonemeData::load(&self.data_dir) else { return };
+            let Ok(mut pd) = PhonemeData::load(&self.data_dir) else {
+                return;
+            };
             if crate::translate::select_phoneme_table(&mut pd, &self.data_dir, lang).is_err() {
                 return;
             }
@@ -533,13 +625,28 @@ impl<'a> Renderer<'a> {
 
     /// `TranslateClause` to `CalcLengths`: the clause's phoneme list.  The speed its
     /// embedded commands set stays for the clauses after it.
-    fn lengthed_list(&mut self, clause: &ClauseCodes, start_sentence: bool, post_pause: i32) -> phlist::Clause {
+    fn lengthed_list(
+        &mut self,
+        clause: &ClauseCodes,
+        start_sentence: bool,
+        post_pause: i32,
+    ) -> phlist::Clause {
         let clause_type = clause.terminator.intonation() as usize;
         let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
-        let mut c = phlist::build_list(&clause.codes, phdata, &self.switched, post_pause, start_sentence, self.tr.stress_flags);
+        let mut c = phlist::build_list(
+            &clause.codes,
+            phdata,
+            &self.switched,
+            post_pause,
+            start_sentence,
+            self.tr.stress_flags,
+        );
         if let Some(k) = clause.counters {
             let end = c.list.len().saturating_sub(2);
-            c.list[end].source = Some(crate::translate::SourceIx { ix: u32::from(k.end_ix), len: 0 });
+            c.list[end].source = Some(crate::translate::SourceIx {
+                ix: u32::from(k.end_ix),
+                len: 0,
+            });
         }
         Self::inherit_closing_pauses(&self.globals.lock().slots, &mut c.list);
         pitches::calc_pitches(&mut c.list, &self.tr, &self.tunes, clause_type, phdata);
@@ -551,12 +658,23 @@ impl<'a> Renderer<'a> {
     /// `SpeakNextClause` while `skipping_text`: the clause is translated and its lengths
     /// set, but nothing reaches the generator.
     pub fn unspoken_clause(&mut self, clause: &ClauseCodes, start_sentence: bool) {
-        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, false, clause.eof);
+        let post_pause = self.clause_pause(
+            clause.terminator.pause_ms() as i32,
+            false,
+            false,
+            clause.eof,
+        );
         let list = self.lengthed_list(clause, start_sentence, post_pause).list;
         Self::remember_slots(&mut self.globals.lock().slots, &list);
     }
 
-    fn next_clause(&mut self, clause: &ClauseCodes, start_sentence: bool, unspoken: bool, next: Option<&VoiceParams>) -> Vec<i16> {
+    fn next_clause(
+        &mut self,
+        clause: &ClauseCodes,
+        start_sentence: bool,
+        unspoken: bool,
+        next: Option<&VoiceParams>,
+    ) -> Vec<i16> {
         match next {
             _ if unspoken => {
                 self.unspoken_clause(clause, start_sentence);
@@ -568,28 +686,39 @@ impl<'a> Renderer<'a> {
     }
 
     pub fn clause(&mut self, clause: &ClauseCodes, start_sentence: bool) -> Vec<i16> {
-        let empty = clause
-            .codes
-            .iter()
-            .all(|c| c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD));
-        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, empty, clause.eof);
+        let empty = clause.codes.iter().all(|c| {
+            c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD)
+        });
+        let wordless = empty || !phlist::has_speech(&clause.codes);
+        let post_pause = self.clause_pause(
+            clause.terminator.pause_ms() as i32,
+            empty,
+            wordless,
+            clause.eof,
+        );
         let mut c = self.lengthed_list(clause, start_sentence, post_pause);
         let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
-        self.dump(&c.list);
-        let mut g = generate::Generator::new(phdata, &self.voice, &self.tr, self.speed, self.wpm_s2)
-            .with_icons(&self.icon_clips)
-            .with_wave_flag(self.wave_flag)
-            .with_counters(clause.counters)
-            .with_phoneme_events(self.phoneme_events);
+        let mut g =
+            generate::Generator::new(phdata, &self.voice, &self.tr, self.speed, self.wpm_s2)
+                .with_icons(&self.icon_clips)
+                .with_wave_flag(self.wave_flag)
+                .with_counters(clause.counters)
+                .with_phoneme_events(self.phoneme_events)
+                .with_sourceix(self.sourceix);
         g.generate(&mut c.list);
+        self.sourceix = g.sourceix();
         Self::remember_slots(&mut self.globals.lock().slots, &c.list);
         self.speed = g.speed;
         self.wpm_s2 = g.embedded_s2_value();
         self.wave_flag = g.wave_flag();
-        self.dump_queue(&g.queue, &g.frames);
         let base = self.emitted;
         let events = &mut self.events;
-        let mut on_marker = |marker: &Marker, pos: usize| events.push(RawEvent { marker: *marker, sample: base + pos });
+        let mut on_marker = |marker: &Marker, pos: usize| {
+            events.push(RawEvent {
+                marker: *marker,
+                sample: base + pos,
+            })
+        };
         let with_icons: Vec<u8>;
         let wave_data: &[u8] = if self.icon_bytes.is_empty() {
             &phdata.phondata
@@ -600,7 +729,8 @@ impl<'a> Renderer<'a> {
         if let Some(samples) = self.stop_in.take() {
             self.wavegen.stop_after(samples);
         }
-        self.wavegen.run(&g.queue, &g.frames, wave_data, &mut on_marker);
+        self.wavegen
+            .run(&g.queue, &g.frames, wave_data, &mut on_marker);
         if self.wavegen.take_stopped() {
             let pcm = std::mem::take(&mut self.wavegen.out);
             self.emitted += pcm.len();
@@ -608,52 +738,19 @@ impl<'a> Renderer<'a> {
         }
         if let Some(next) = self.pending_wvoice.take() {
             self.wavegen.change_voice(next);
-            let marker = Marker { value: wavegen::SAMPLERATE, ..Marker::new(MarkerKind::SampleRate) };
-            self.events.push(RawEvent { marker, sample: base + self.wavegen.out.len() });
+            let marker = Marker {
+                value: wavegen::SAMPLERATE,
+                ..Marker::new(MarkerKind::SampleRate)
+            };
+            self.events.push(RawEvent {
+                marker,
+                sample: base + self.wavegen.out.len(),
+            });
         }
         self.wavegen.finish();
         let pcm = std::mem::take(&mut self.wavegen.out);
         self.emitted += pcm.len();
         pcm
-    }
-
-    fn dump_queue(&self, queue: &[Wcmd], frames: &[crate::synthesize::phondata::SpectFrame]) {
-        if std::env::var_os("ESPEAK_RS_SPDUMP").is_none() {
-            return;
-        }
-        for c in queue {
-            match c {
-                Wcmd::Spect { spect2, len, modn, fr1, fr2 } => {
-                    let (a, b) = (&frames[*fr1], &frames[*fr2]);
-                    eprintln!(
-                        "Q {} len={} mod={} f={},{},{} h={},{},{} -> f={},{},{} h={},{},{}",
-                        if *spect2 { 4 } else { 3 }, len, modn, a.ffreq[1], a.ffreq[2], a.ffreq[3], a.fheight[1], a.fheight[2], a.fheight[3],
-                        b.ffreq[1], b.ffreq[2], b.ffreq[3], b.fheight[1], b.fheight[2], b.fheight[3]
-                    );
-                }
-                Wcmd::Pitch { len, p1, p2, .. } => eprintln!("Q PITCH len={len} p1={p1} p2={p2}"),
-                Wcmd::Amplitude { len, amp, env } => eprintln!("Q AMP len={len} amp={amp} env={}", env.is_some() as u8),
-                Wcmd::Wave { len, scale, amp, .. } => eprintln!("Q WAVE len={len} scale={scale} amp={amp}"),
-                Wcmd::Wave2 { len, scale, amp, max, .. } => eprintln!("Q WAVE2 len={} scale={scale} amp={amp}", len | (max << 16)),
-                Wcmd::Pause(len) => eprintln!("Q PAUSE len={len}"),
-                Wcmd::FmtAmplitude(a) => eprintln!("Q FMTAMP {a}"),
-                Wcmd::Embedded { cmd, value } => eprintln!("Q cmd=12 {cmd} {value}"),
-                Wcmd::Marker(_) => {}
-            }
-        }
-    }
-
-    fn dump(&self, list: &[Ph]) {
-        if std::env::var_os("ESPEAK_RS_SPDUMP").is_none() {
-            return;
-        }
-        for (i, p) in list.iter().enumerate() {
-            eprintln!(
-                "PH {} {} code={} type={} stress={} len={} env={} p1={} p2={} amp={} pre={} nw={} sf={:x} tone={}",
-                i, p.ph.mnemonic_str(), p.code(), p.typ, p.stresslevel, p.length, p.env, p.pitch1, p.pitch2, p.amp, p.prepause, p.newword, p.synthflags,
-                p.tone.as_ref().map_or("0".to_string(), |t| format!("{}:{}:{}-{}", t.code, t.mnemonic_str(), t.start_type, t.end_type))
-            );
-        }
     }
 }
 
@@ -667,14 +764,22 @@ fn active_table<'t>(
 
 /// The phoneme tables of the languages `phonSWITCH` markers name; a switched
 /// word's phonemes are that table's, as C's `ph` pointers are.
-fn switched_tables(codes: &[PhonemeCode], data_dir: &Path, own: &str) -> std::collections::HashMap<String, PhonemeData> {
+fn switched_tables(
+    codes: &[PhonemeCode],
+    data_dir: &Path,
+    own: &str,
+) -> std::collections::HashMap<String, PhonemeData> {
     let mut out = std::collections::HashMap::new();
     for c in codes {
-        let Some(crate::translate::CodeMarker::LangSwitch(lang)) = &c.marker else { continue };
+        let Some(crate::translate::CodeMarker::LangSwitch(lang)) = &c.marker else {
+            continue;
+        };
         if lang == own || out.contains_key(lang) {
             continue;
         }
-        let Ok(mut pd) = PhonemeData::load(data_dir) else { continue };
+        let Ok(mut pd) = PhonemeData::load(data_dir) else {
+            continue;
+        };
         if crate::translate::select_phoneme_table(&mut pd, data_dir, lang).is_ok() {
             out.insert(lang.clone(), pd);
         }
@@ -708,10 +813,19 @@ pub fn render_clauses(
     extras: ClauseExtras<'_>,
     sink: &mut dyn FnMut(&[i16], bool) -> bool,
 ) -> Vec<RawEvent> {
-    let ClauseExtras { voices, icons, globals, stop, unspoken } = extras;
+    let ClauseExtras {
+        voices,
+        icons,
+        globals,
+        stop,
+        unspoken,
+    } = extras;
     let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
     r.set_icons(icons);
-    let all: Vec<PhonemeCode> = clauses.iter().flat_map(|c| c.codes.iter().cloned()).collect();
+    let all: Vec<PhonemeCode> = clauses
+        .iter()
+        .flat_map(|c| c.codes.iter().cloned())
+        .collect();
     r.switched = switched_tables(&all, data_dir, &params.lang);
     let mut start_sentence = true;
     for (ix, c) in clauses.iter().enumerate() {
@@ -760,30 +874,86 @@ pub fn render(
 mod tests {
     use super::*;
     use crate::synthesize::Synthesizer;
+    use crate::test_data;
 
-    fn hello_world_events() -> Option<(Vec<RawEvent>, Vec<usize>, Vec<usize>)> {
-        let dir = Path::new("espeak-ng-data");
-        if !dir.join("phontab").exists() {
-            return None;
-        }
-        let tr = crate::translate::Translator::new("en", Some(dir)).ok()?;
-        let mut phdata = PhonemeData::load(dir).ok()?;
-        crate::translate::select_phoneme_table(&mut phdata, dir, "en").ok()?;
-        let codes = tr.translate_to_codes("hello world").ok()?;
-        let params = VoiceParams { lang: "en".into(), data_dir: Some(dir.to_path_buf()), ..VoiceParams::default() };
+    #[test]
+    fn a_huge_relative_embedded_value_stops_at_the_limit() {
+        assert_eq!(apply_embedded(i32::MAX, 0x40, 1, 2000), 2000);
+        assert_eq!(apply_embedded(i32::MIN, 0x60, 1, 2000), 0);
+    }
+
+    #[test]
+    fn a_huge_echo_delay_converts_to_milliseconds() {
+        let delay = |echo_delay_samples| {
+            wvoice(&VoiceParams {
+                echo_delay_samples,
+                echo_amp: 50,
+                ..VoiceParams::default()
+            })
+            .echo_delay
+        };
+        let largest = if cfg!(target_pointer_width = "64") {
+            i32::MAX
+        } else {
+            194_783_097
+        };
+        assert_eq!((delay(22_050 * 100), delay(usize::MAX)), (100_000, largest));
+    }
+
+    type Marks = (Vec<RawEvent>, Vec<usize>, Vec<usize>);
+
+    fn hello_world_events(dir: &Path) -> crate::Result<Marks> {
+        let tr = crate::translate::Translator::new("en", Some(dir))?;
+        let mut phdata = PhonemeData::load(dir)?;
+        crate::translate::select_phoneme_table(&mut phdata, dir, "en")?;
+        let codes = tr.translate_to_codes("hello world")?;
+        let params = VoiceParams {
+            lang: "en".into(),
+            data_dir: Some(dir.to_path_buf()),
+            ..VoiceParams::default()
+        };
         let mut r = Renderer::new(&phdata, dir, &params);
         for c in phlist::split_clauses(&codes) {
             r.clause(&c, true);
         }
-        let (_, words, sentences) = Synthesizer::new(params).synthesize_codes_with_marks(&codes, &phdata).ok()?;
-        Some((r.events, words, sentences))
+        let (_, words, sentences) =
+            Synthesizer::new(params).synthesize_codes_with_marks(&codes, &phdata)?;
+        Ok((r.events, words, sentences))
+    }
+
+    #[test]
+    fn the_source_position_carries_to_the_next_call() {
+        let Some(dir) = test_data::dir() else {
+            return;
+        };
+        let phdata = PhonemeData::load(&dir).expect("phdata");
+        let params = VoiceParams {
+            lang: "en".into(),
+            data_dir: Some(dir.clone()),
+            ..VoiceParams::default()
+        };
+        let globals = SynthGlobals::default();
+        let mut first = Renderer::new(&phdata, &dir, &params).with_globals(&globals);
+        first.sourceix = 7;
+        first.store_globals();
+        assert_eq!(
+            Renderer::new(&phdata, &dir, &params)
+                .with_globals(&globals)
+                .sourceix,
+            7
+        );
     }
 
     #[test]
     fn hello_world_queues_sentence_then_two_words() {
-        let Some((events, words, sentences)) = hello_world_events() else { return };
+        let Some((events, words, sentences)) = test_data::load(hello_world_events) else {
+            return;
+        };
         let kinds: Vec<MarkerKind> = events.iter().map(|e| e.marker.kind).collect();
-        assert_eq!(kinds, [MarkerKind::Sentence, MarkerKind::Word, MarkerKind::Word]);
+        assert_eq!(
+            kinds,
+            [MarkerKind::Sentence, MarkerKind::Word, MarkerKind::Word]
+        );
         let samples: Vec<usize> = events.iter().map(|e| e.sample).collect();
         assert_eq!(samples[0], 0);
         assert_eq!(&samples[1..], words.as_slice());

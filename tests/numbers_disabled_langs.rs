@@ -6,11 +6,12 @@
 // on its own, a pause after each second one.  Expected values come from the C
 // espeak-ng master binary (f0fb11a8).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(lang: &str, rows: &[(&str, &str)]) {
-    let Ok(t) = Translator::new_default(lang) else {
-        eprintln!("[SKIP] no {lang} dict");
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
         return;
     };
     for (text, ipa) in rows {
@@ -20,15 +21,18 @@ fn check(lang: &str, rows: &[(&str, &str)]) {
 
 #[test]
 fn quechua_reads_digits_one_by_one() {
-    check("qu", &[
-        ("7", "kˈantʃis"),
-        ("42", "tˌawaˈiskaj"),
-        ("100", "hˌuktʃʔusaktʃʔˈusak"),
-        ("2024", "ˌiskajtʃʔˌusakˌiskajtˈawa"),
-        ("1234567", "hˈuk ˌiskajkˌimsatˈawa pˌitʃkasˌuktakˈantʃis"),
-        ("3.14", "kˌimsahuktˈawa"),
-        ("007", "tʃʔˌusaktʃʔˌusakkˈantʃis"),
-    ]);
+    check(
+        "qu",
+        &[
+            ("7", "kˈantʃis"),
+            ("42", "tˌawaˈiskaj"),
+            ("100", "hˌuktʃʔusaktʃʔˈusak"),
+            ("2024", "ˌiskajtʃʔˌusakˌiskajtˈawa"),
+            ("1234567", "hˈuk ˌiskajkˌimsatˈawa pˌitʃkasˌuktakˈantʃis"),
+            ("3.14", "kˌimsahuktˈawa"),
+            ("007", "tʃʔˌusaktʃʔˌusakkˈantʃis"),
+        ],
+    );
 }
 
 #[test]

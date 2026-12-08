@@ -45,7 +45,9 @@ fn blank_before_dot_joins_initials() {
         for (flag, want) in [("--ipa", ipa), ("-x", x)] {
             let got = run(lang, flag, text);
             if got != want {
-                failures.push(format!("{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"));
+                failures.push(format!(
+                    "{lang} {flag} {text:?}\n  want {want:?}\n  got  {got:?}"
+                ));
             }
         }
     }

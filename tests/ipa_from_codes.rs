@@ -13,10 +13,12 @@
 // Every expectation here was taken from upstream espeak-ng (master) on the same
 // input.
 
+mod repo_data;
+
 use espeak_ng::translate::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 /// The allophones that only a cross-word view can produce.
@@ -58,7 +60,10 @@ fn ipa_names_come_from_the_phoneme_program() {
     // A mnemonic with no program `ipa` falls back character by character, `-`
     // included: French's reducible schwa `@-` is `ə-`.
     if let Some(t) = tr("fr") {
-        assert_eq!(t.text_to_ipa("bonjour le monde").unwrap(), "bɔ̃ʒˈuʁ lə- mˈɔ̃d");
+        assert_eq!(
+            t.text_to_ipa("bonjour le monde").unwrap(),
+            "bɔ̃ʒˈuʁ lə- mˈɔ̃d"
+        );
     }
 }
 

@@ -2,6 +2,8 @@
 // connector only after a whole-word hour 0-9 or 00-23 and before a minute
 // 00-59. Expected strings are from C espeak-ng master f0fb11a8.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 const CASES: &[(&str, &str, &str)] = &[
@@ -32,10 +34,13 @@ const CASES: &[(&str, &str, &str)] = &[
 #[test]
 fn time_colon_follows_the_c_rule_context() {
     for &(lang, text, want) in CASES {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
-        assert_eq!(t.text_to_ipa(text).unwrap_or_default().trim_end(), want, "{lang} {text}");
+        assert_eq!(
+            t.text_to_ipa(text).unwrap().trim_end(),
+            want,
+            "{lang} {text}"
+        );
     }
 }

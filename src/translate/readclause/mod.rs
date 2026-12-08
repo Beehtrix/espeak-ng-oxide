@@ -14,9 +14,11 @@ mod reader;
 mod ssml_tags;
 mod terminator;
 
-pub use ssml_tags::SsmlTags;
-pub use iface::{CharMap, DefaultLang, NoTags, ReaderFlags, ReaderLang, ReaderOptions, TagProcessor};
+pub use iface::{
+    CharMap, DefaultLang, NoTags, ReaderFlags, ReaderLang, ReaderOptions, TagProcessor,
+};
 pub use reader::{ClauseReader, ReaderCarry};
+pub use ssml_tags::SsmlTags;
 pub use terminator::Terminator;
 
 /// What `ReadClause` leaves for a bracket whose name it has already announced

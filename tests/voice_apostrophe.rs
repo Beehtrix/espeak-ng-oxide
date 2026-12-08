@@ -9,8 +9,12 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod repo_data;
+
 fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// A data directory with the shipped data and the voices `apos1` and `apos2`.
@@ -30,44 +34,94 @@ fn data_with_voices() -> PathBuf {
         }
     }
     for (name, bits) in [("apos1", 1), ("apos2", 2)] {
-        std::fs::write(voices.join(name), format!("name {name}\nlanguage en\napostrophe {bits}\n")).expect("voice file");
+        std::fs::write(
+            voices.join(name),
+            format!("name {name}\nlanguage en\napostrophe {bits}\n"),
+        )
+        .expect("voice file");
     }
     dir
 }
 
 fn cli(data: &Path, voice: &str, args: &[&str]) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_espeak_cli"));
-    cmd.env("ESPEAK_DATA_PATH", data).args(["-v", voice]).args(args);
+    cmd.env("ESPEAK_DATA_PATH", data)
+        .args(["-v", voice])
+        .args(args);
     cmd
 }
 
 fn text(data: &Path, voice: &str, flag: &str, input: &str) -> String {
-    let out = cli(data, voice, &["-q", flag, "--", input]).output().expect("run");
+    let out = cli(data, voice, &["-q", flag, "--", input])
+        .output()
+        .expect("run");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 fn pcm(data: &Path, voice: &str, input: &str) -> Vec<u8> {
-    let path = data.join(format!("{:x}.wav", fnv1a(format!("{voice}{input}").as_bytes())));
-    let status = cli(data, voice, &["-w"]).arg(&path).arg("--").arg(input).status().expect("run");
+    let path = data.join(format!(
+        "{:x}.wav",
+        fnv1a(format!("{voice}{input}").as_bytes())
+    ));
+    let status = cli(data, voice, &["-w"])
+        .arg(&path)
+        .arg("--")
+        .arg(input)
+        .status()
+        .expect("run");
     assert!(status.success());
     let bytes = std::fs::read(&path).expect("wav");
     bytes[44..].to_vec()
 }
 
 /// (voice, input, `-x`, `--ipa`, samples, PCM hash)
-type Case = (&'static str, &'static str, &'static str, &'static str, usize, u64);
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    usize,
+    u64,
+);
 
 const CASES: [Case; 4] = [
-    ("apos2", "the boys' toys", "D@ b'OIs t'OIz", "ðə bˈɔɪs tˈɔɪz", 25165, 0xda9f_fbb8_eced_9683),
-    ("apos2", "rock' roll", "r'0k r'oUl", "ɹˈɒk ɹˈəʊl", 18263, 0x67e1_f80b_c8d3_df3d),
-    ("apos1", "rock' roll", "r'0k_:_: r'oUl", "ɹˈɒk ɹˈəʊl", 21974, 0x883e_bdee_b1fb_dc00),
-    ("apos1", "'tis the 'boys' toy", "t'aIz D@ b'OIz t'OI", "tˈaɪz ðə bˈɔɪz tˈɔɪ", 31058, 0x3419_7570_b024_5823),
+    (
+        "apos2",
+        "the boys' toys",
+        "D@ b'OIs t'OIz",
+        "ðə bˈɔɪs tˈɔɪz",
+        25165,
+        0xda9f_fbb8_eced_9683,
+    ),
+    (
+        "apos2",
+        "rock' roll",
+        "r'0k r'oUl",
+        "ɹˈɒk ɹˈəʊl",
+        18263,
+        0x67e1_f80b_c8d3_df3d,
+    ),
+    (
+        "apos1",
+        "rock' roll",
+        "r'0k_:_: r'oUl",
+        "ɹˈɒk ɹˈəʊl",
+        21974,
+        0x883e_bdee_b1fb_dc00,
+    ),
+    (
+        "apos1",
+        "'tis the 'boys' toy",
+        "t'aIz D@ b'OIz t'OI",
+        "tˈaɪz ðə bˈɔɪz tˈɔɪ",
+        31058,
+        0x3419_7570_b024_5823,
+    ),
 ];
 
 #[test]
 fn the_voice_file_sets_the_apostrophe_bits() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let data = data_with_voices();

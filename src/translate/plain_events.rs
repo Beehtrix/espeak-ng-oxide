@@ -3,11 +3,12 @@
 //! The translator reads the whole text at once, so the clauses are cut from its code stream
 //! and given the message counts the clause reader would have kept.
 
-use super::readclause::{ClauseReader, NoTags, ReaderOptions, SourceClause};
 use super::c_words::{apply_cut_words, CutWord};
+use super::readclause::{ClauseReader, NoTags, ReaderOptions, SourceClause};
 use super::ssml_driver::ClauseLang;
 use super::{
-    punctuation_argument, split_after_sentences, CTRL_EMBEDDED, PUNCTUATION_COMMAND_BLANKS, PhonemeCode, SourceIx, TokenizeMode, Translator, SOURCE_IX_MASK, TRANSLATE_PIECE_BYTES,
+    punctuation_argument, split_after_sentences, PhonemeCode, SourceIx, TokenizeMode, Translator,
+    CTRL_EMBEDDED, PUNCTUATION_COMMAND_BLANKS, SOURCE_IX_MASK, TRANSLATE_PIECE_BYTES,
 };
 use crate::error::Result;
 use crate::phoneme::PHON_END_WORD;
@@ -21,14 +22,25 @@ impl Translator {
         for piece in split_after_sentences(text, TRANSLATE_PIECE_BYTES) {
             let (source, charix) = plain_source(piece, base);
             base += piece.chars().count();
-            codes.extend(self.translate_codes_in_mode(&source, true, None, TokenizeMode::Plain, None, Some(&charix))?);
+            let positions = Some(super::Positions::Charix(&charix));
+            codes.extend(self.translate_codes_in_mode(
+                &source,
+                true,
+                None,
+                TokenizeMode::Plain,
+                None,
+                positions,
+            )?);
         }
         Ok(plain_clauses(&codes, text, &self.plain_reads(text)))
     }
 
     /// What `ReadClause` and `TranslateClause` make of each clause of plain `text`.
     fn plain_reads(&self, text: &str) -> Vec<ClauseRead> {
-        let options = ReaderOptions { ssml: false, ..self.reader_options() };
+        let options = ReaderOptions {
+            ssml: false,
+            ..self.reader_options()
+        };
         let mut reader = ClauseReader::new(text, options, NoTags);
         let clauses = reader.read_all(&ClauseLang(self));
         let read = |c: &SourceClause| ClauseRead {
@@ -53,7 +65,10 @@ struct ClauseRead {
 /// of each byte (`-1` inside a multibyte character), `0` on blanks.  `\x01B` and its argument
 /// become blanks, and the blank that ends a punctuation list is dropped.
 fn plain_source(piece: &str, base: usize) -> (String, Vec<i32>) {
-    let mut source = (String::with_capacity(piece.len()), Vec::with_capacity(piece.len()));
+    let mut source = (
+        String::with_capacity(piece.len()),
+        Vec::with_capacity(piece.len()),
+    );
     let mut chars = piece.chars().peekable();
     let mut read = 0;
     while let Some(c) = chars.next() {
@@ -99,11 +114,28 @@ fn closes_clause(code: &PhonemeCode) -> bool {
 }
 
 fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec<ClauseCodes> {
-    let closings: Vec<Option<(u32, bool)>> = codes.iter().filter(|c| closes_clause(c)).map(closing_mark).collect();
-    let marks: Vec<Option<char>> = codes.iter().filter(|c| closes_clause(c)).map(|c| c.clause_char).collect();
-    let bytes: Vec<usize> = text.char_indices().map(|(i, _)| i).chain(std::iter::once(text.len())).collect();
+    let closings: Vec<Option<(u32, bool)>> = codes
+        .iter()
+        .filter(|c| closes_clause(c))
+        .map(closing_mark)
+        .collect();
+    let marks: Vec<Option<char>> = codes
+        .iter()
+        .filter(|c| closes_clause(c))
+        .map(|c| c.clause_char)
+        .collect();
+    let bytes: Vec<usize> = text
+        .char_indices()
+        .map(|(i, _)| i)
+        .chain(std::iter::once(text.len()))
+        .collect();
     let total = bytes.len() as u32 - 1;
-    let mut tally = Tally { sentences: 0, words: 0, new_sentence: true, start_char: 0 };
+    let mut tally = Tally {
+        sentences: 0,
+        words: 0,
+        new_sentence: true,
+        start_char: 0,
+    };
     let mut clauses = split_clauses(codes);
     let last = clauses.len() - 1;
     for (i, clause) in clauses.iter_mut().enumerate() {
@@ -121,7 +153,11 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
         let end = end.clamp(tally.start_char, total);
         let span_end = end - u32::from(lookahead && end > tally.start_char);
         let span = &text[bytes[tally.start_char as usize]..bytes[span_end as usize]];
-        let span = if read.is_some() { span.trim_end_matches(char::is_whitespace) } else { span };
+        let span = if read.is_some() {
+            span.trim_end_matches(char::is_whitespace)
+        } else {
+            span
+        };
         let blank = read.map_or_else(|| span.chars().all(char::is_whitespace), |r| r.blank);
         let opens = tally.new_sentence && !blank;
         tally.sentences += u32::from(opens);
@@ -132,11 +168,21 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
             sentences: tally.sentences,
             new_sentence: opens,
             end_char: end,
-            end_ix: ((span.len() - unwritten_mark_bytes(span, marks.get(i).copied().flatten()) + 1 + eof_pad) & 0x7ff) as u16,
+            end_ix: ((span.len() - unwritten_mark_bytes(span, marks.get(i).copied().flatten())
+                + 1
+                + eof_pad)
+                & 0x7ff) as u16,
         });
-        tally.words += read.map_or_else(|| clause.codes.iter().filter(|c| c.source.is_some()).count() as u32, |r| r.cut.len() as u32);
+        tally.words += read.map_or_else(
+            || clause.codes.iter().filter(|c| c.source.is_some()).count() as u32,
+            |r| r.cut.len() as u32,
+        );
         tally.new_sentence = clause.terminator.is_sentence() || (blank && tally.new_sentence);
-        relocate(&mut clause.codes, tally.start_char, read.map_or(&[], |r| r.cut.as_slice()));
+        relocate(
+            &mut clause.codes,
+            tally.start_char,
+            read.map_or(&[], |r| r.cut.as_slice()),
+        );
         tally.start_char = end;
     }
     clauses
@@ -145,7 +191,8 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
 /// `ReadClause` ends the clause before it writes the closing mark, so a mark of more than one
 /// byte leaves its extra bytes out of the clause buffer that `source_index` counts.
 fn unwritten_mark_bytes(span: &str, mark: Option<char>) -> usize {
-    mark.filter(|m| span.ends_with(*m)).map_or(0, |m| m.len_utf8() - 1)
+    mark.filter(|m| span.ends_with(*m))
+        .map_or(0, |m| m.len_utf8() - 1)
 }
 
 /// Makes the word positions relative to the clause start, as the reader's `charix` is, and
@@ -184,8 +231,11 @@ fn word_follows(rest: &[PhonemeCode]) -> bool {
 
 /// `srcix = source_ix + 1` of `TranslateWord2` for a `||` in the pronunciation: the packed
 /// index and length of the word, one up.
-fn next_position(word: SourceIx) -> SourceIx {
+pub(super) fn next_position(word: SourceIx) -> SourceIx {
     let packed = (word.ix as i32 & SOURCE_IX_MASK) | (i32::from(word.len) << 11);
     let next = packed + 1;
-    SourceIx { ix: (next & SOURCE_IX_MASK) as u32, len: ((next >> 11) & 0x1f) as u8 }
+    SourceIx {
+        ix: (next & SOURCE_IX_MASK) as u32,
+        len: ((next >> 11) & 0x1f) as u8,
+    }
 }

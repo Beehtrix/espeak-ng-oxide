@@ -5,12 +5,13 @@
 // cardinal, and the indicator is read as the letter.  Expected strings are
 // C espeak-ng master output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(cases: &[(&str, &str, &str)]) {
     for (lang, text, expected) in cases {
-        let Ok(t) = Translator::new_default(lang) else {
-            eprintln!("[SKIP] no {lang} data");
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
             continue;
         };
         assert_eq!(&t.text_to_ipa(text).unwrap(), expected, "{lang} {text}");

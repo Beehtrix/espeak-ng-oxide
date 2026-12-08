@@ -6,6 +6,7 @@
 // `espeak-ng -v ga -w out.wav <text>` (sample count and FNV-1a 64 hash of the PCM bytes),
 // C f0fb11a8.
 
+mod repo_data;
 #[path = "common/spoken.rs"]
 mod spoken;
 
@@ -15,18 +16,37 @@ use spoken::assert_spoken;
 type Case = (&'static str, &'static str, &'static str, usize, u64);
 
 const CASES: [Case; 4] = [
-    ("aBc", "@ b,i:s'i:", "ə bˌiːsˈiː", 19184, 0xcefe_8e7d_8454_e6f1),
-    ("CamelCase", "k'0m@l; k'0S@", "kˈAməlʲ kˈAʃə", 23853, 0xaaa9_8b7c_5bfb_629d),
+    (
+        "aBc",
+        "@ b,i:s'i:",
+        "ə bˌiːsˈiː",
+        19184,
+        0xcefe_8e7d_8454_e6f1,
+    ),
+    (
+        "CamelCase",
+        "k'0m@l; k'0S@",
+        "kˈAməlʲ kˈAʃə",
+        23853,
+        0xaaa9_8b7c_5bfb_629d,
+    ),
     ("bPlean", "bl;'an", "blʲˈan", 15054, 0x2197_e8fb_9e92_4c83),
-    ("an tAthair", "@n t['ah@r", "ən t̪ˈahər", 17293, 0xdffc_a153_13b4_6c08),
+    (
+        "an tAthair",
+        "@n t['ah@r",
+        "ən t̪ˈahər",
+        17293,
+        0xdffc_a153_13b4_6c08,
+    ),
 ];
 
 #[test]
 fn irish_capitals_split_words_like_c() {
-    if !std::path::Path::new("espeak-ng-data/ga_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("ga_dict"))).is_none() {
         return;
     }
-    let cases = CASES.map(|(input, x, ipa, samples, hash)| (vec!["-v", "ga"], input, (x, ipa, 2 * samples, hash)));
+    let cases = CASES.map(|(input, x, ipa, samples, hash)| {
+        (vec!["-v", "ga"], input, (x, ipa, 2 * samples, hash))
+    });
     assert_spoken((&["-D"], &[]), cases);
 }

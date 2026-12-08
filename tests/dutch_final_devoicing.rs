@@ -3,12 +3,13 @@
 // of a word read in another language alone.  Expected strings are from C
 // espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
 fn clause_final_consonants_devoice_without_punctuation() {
-    let Some(t) = Translator::new("nl", None).ok() else {
-        eprintln!("[SKIP] no nl data");
+    let Some(t) = repo_data::load(|dir| Translator::new("nl", Some(dir))) else {
         return;
     };
     let cases = [
@@ -22,15 +23,14 @@ fn clause_final_consonants_devoice_without_punctuation() {
         ("wegen", "ʋˈeːɣən"),
     ];
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(got, want, "{word}");
     }
 }
 
 #[test]
 fn borrowed_english_words_keep_their_voiced_ending() {
-    let Some(t) = Translator::new("nl", None).ok() else {
-        eprintln!("[SKIP] no nl data");
+    let Some(t) = repo_data::load(|dir| Translator::new("nl", Some(dir))) else {
         return;
     };
     let cases = [
@@ -44,7 +44,7 @@ fn borrowed_english_words_keep_their_voiced_ending() {
         ("lobt homepage", "lˈɔpt (en)hˈəʊmpeɪdʒ(nl)"),
     ];
     for (text, want) in cases {
-        let got = t.text_to_ipa(text).unwrap_or_default();
+        let got = t.text_to_ipa(text).unwrap();
         assert_eq!(got, want, "{text}");
     }
 }

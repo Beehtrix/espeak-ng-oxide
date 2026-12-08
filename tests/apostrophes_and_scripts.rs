@@ -13,22 +13,18 @@
 //
 // Values from a locally built upstream `espeak-ng` (`ba90c8e`).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    let t = Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()?;
-    t.text_to_ipa("a").ok()?;
-    Some(t)
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 #[test]
 fn typographic_apostrophes_read_as_apostrophes() {
-    let en = match tr("en") {
-        Some(t) => t,
-        None => {
-            eprintln!("[SKIP] no en data");
-            return;
-        }
+    let Some(en) = tr("en") else {
+        return;
     };
     let plain = en.text_to_ipa("don't").unwrap();
     for smart in ["don’t", "don´t", "don′t"] {
@@ -42,32 +38,42 @@ fn typographic_apostrophes_read_as_apostrophes() {
 /// An apostrophe that is not between two letters is not part of the word.
 #[test]
 fn a_trailing_apostrophe_is_not_part_of_the_word() {
-    let en = match tr("en") {
-        Some(t) => t,
-        None => return,
+    let Some(en) = tr("en") else {
+        return;
     };
     let hello = en.text_to_ipa("hello").unwrap();
     assert_eq!(en.text_to_ipa("hello'").unwrap(), hello);
     assert_eq!(en.text_to_ipa("hello’").unwrap(), hello);
     // The possessive of a plural reads as the plural.
-    assert_eq!(en.text_to_ipa("dogs'").unwrap(), en.text_to_ipa("dogs").unwrap());
-    assert_eq!(en.text_to_ipa("James'").unwrap(), en.text_to_ipa("James").unwrap());
+    assert_eq!(
+        en.text_to_ipa("dogs'").unwrap(),
+        en.text_to_ipa("dogs").unwrap()
+    );
+    assert_eq!(
+        en.text_to_ipa("James'").unwrap(),
+        en.text_to_ipa("James").unwrap()
+    );
 }
 
 /// A clause-initial apostrophe has no pause; a bracket does.
 #[test]
 fn a_clause_initial_apostrophe_has_no_pause() {
-    let en = match tr("en") {
-        Some(t) => t,
-        None => return,
+    let Some(en) = tr("en") else {
+        return;
     };
     let hello = en.text_to_ipa("hello").unwrap();
     assert_eq!(en.text_to_ipa("'hello").unwrap(), hello);
     assert_eq!(en.text_to_ipa("'hello'").unwrap(), hello);
     // Mid-clause it pauses, like any quote.  (The pause itself is not rendered
     // in IPA, so this compares the two spellings rather than the pause.)
-    assert_eq!(en.text_to_ipa("say 'hello").unwrap(), en.text_to_ipa("say ‘hello").unwrap());
-    assert_eq!(en.text_to_ipa("(hello)").unwrap(), en.text_to_ipa("‘hello").unwrap());
+    assert_eq!(
+        en.text_to_ipa("say 'hello").unwrap(),
+        en.text_to_ipa("say ‘hello").unwrap()
+    );
+    assert_eq!(
+        en.text_to_ipa("(hello)").unwrap(),
+        en.text_to_ipa("‘hello").unwrap()
+    );
 }
 
 /// bs/hr/sr all read the Cyrillic pangram as Serbo-Croatian.
@@ -77,7 +83,6 @@ fn a_clause_initial_apostrophe_has_no_pause() {
 #[test]
 fn a_textmode_replacement_keeps_its_own_apostrophe() {
     let Some(it) = tr("it") else {
-        eprintln!("[SKIP] no it data");
         return;
     };
     assert_eq!(
@@ -94,16 +99,28 @@ fn a_textmode_replacement_keeps_its_own_apostrophe() {
 #[test]
 fn a_transliterating_language_reads_its_second_script() {
     if let Some(mk) = tr("mk") {
-        assert_eq!(mk.text_to_ipa("abc").unwrap(), mk.text_to_ipa("абц").unwrap());
-        assert_eq!(mk.text_to_ipa("Dzidarski").unwrap(), mk.text_to_ipa("Ѕидарски").unwrap());
+        assert_eq!(
+            mk.text_to_ipa("abc").unwrap(),
+            mk.text_to_ipa("абц").unwrap()
+        );
+        assert_eq!(
+            mk.text_to_ipa("Dzidarski").unwrap(),
+            mk.text_to_ipa("Ѕидарски").unwrap()
+        );
         // …and the Cyrillic it is written in is unaffected.
         assert_eq!(mk.text_to_ipa("Скопје").unwrap(), "skˈopje");
     }
     if let Some(lfn) = tr("lfn") {
-        assert_eq!(lfn.text_to_ipa("Тота").unwrap(), lfn.text_to_ipa("tota").unwrap());
+        assert_eq!(
+            lfn.text_to_ipa("Тота").unwrap(),
+            lfn.text_to_ipa("tota").unwrap()
+        );
     }
     if let Some(uz) = tr("uz") {
-        assert_eq!(uz.text_to_ipa("Ўзбекча").unwrap(), uz.text_to_ipa("ózbekça").unwrap());
+        assert_eq!(
+            uz.text_to_ipa("Ўзбекча").unwrap(),
+            uz.text_to_ipa("ózbekça").unwrap()
+        );
         assert_eq!(uz.text_to_ipa("oʻzbekcha").unwrap(), "ozb\u{2c8}ektS\u{e6}");
     }
     // A word in a script the language does *not* transliterate still goes
@@ -117,16 +134,18 @@ fn a_transliterating_language_reads_its_second_script() {
 fn serbo_croatian_reads_both_scripts() {
     let cyrillic = "Љубазни фењерџија";
     let latin = "ljubazni fenjerdžija";
-    let mut seen = 0;
     for lang in ["sr", "bs", "hr"] {
         let Some(t) = tr(lang) else { continue };
-        seen += 1;
         // Each voice reads the two scripts identically — that is the property
         // that broke, since bs/hr used to spell the Cyrillic out letter by
         // letter and switch to Russian partway.  (The three voices differ in
         // how their own phoneme tables render the result, so only `sr` is
         // pinned to an exact string.)
-        assert_eq!(t.text_to_ipa(latin).unwrap(), t.text_to_ipa(cyrillic).unwrap(), "{lang}");
+        assert_eq!(
+            t.text_to_ipa(latin).unwrap(),
+            t.text_to_ipa(cyrillic).unwrap(),
+            "{lang}"
+        );
         assert!(
             t.text_to_ipa(cyrillic).unwrap().starts_with('\u{28e}'),
             "{lang} reads it as Serbo-Croatian: {:?}",
@@ -138,8 +157,5 @@ fn serbo_croatian_reads_both_scripts() {
                 "\u{28e}\u{2c8}ub\u{250}zn\u{26a} f\u{2c8}\u{25b}\u{272}erd\u{292}\u{2cc}\u{26a}j\u{250}"
             );
         }
-    }
-    if seen == 0 {
-        eprintln!("[SKIP] no hbs data");
     }
 }

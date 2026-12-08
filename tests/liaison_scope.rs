@@ -5,12 +5,17 @@
 // so Hungarian "öt" (ö + the "t2" phoneme) lost its final consonant word-finally
 // — `5` → "ö" instead of "öt".  The suppression is now French-only.
 
+mod repo_data;
+
 use espeak_ng::Translator;
+
+fn load(lang: &str) -> Option<Translator> {
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
+}
 
 #[test]
 fn hungarian_numbers_keep_final_consonant() {
-    let Some(t) = Translator::new("hu", None).ok() else {
-        eprintln!("[SKIP] no hu data");
+    let Some(t) = load("hu") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
@@ -22,20 +27,43 @@ fn hungarian_numbers_keep_final_consonant() {
     // In a decimal the final digit keeps its consonant too.  Hungarian reads the
     // fraction as a number plus its scale word ("három egész öt tized"), so "öt"
     // is followed by "tized" rather than ending the clause.
-    assert!(ipa("3,5").contains("øt"), "hu 3,5 contains öt: {}", ipa("3,5"));
-    assert!(ipa("3,5").contains("tiz"), "hu 3,5 names the tenths: {}", ipa("3,5"));
+    assert!(
+        ipa("3,5").contains("øt"),
+        "hu 3,5 contains öt: {}",
+        ipa("3,5")
+    );
+    assert!(
+        ipa("3,5").contains("tiz"),
+        "hu 3,5 names the tenths: {}",
+        ipa("3,5")
+    );
 }
 
 #[test]
 fn french_liaison_still_works() {
-    let Some(t) = Translator::new("fr", None).ok() else {
-        eprintln!("[SKIP] no fr data");
+    let Some(t) = load("fr") else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     // Liaison consonant is pronounced before a vowel, silent before a consonant.
-    assert!(ipa("les amis").contains("le-z"), "liaison z before vowel: {}", ipa("les amis"));
-    assert!(!ipa("les chats").contains('z'), "no liaison before consonant: {}", ipa("les chats"));
-    assert!(ipa("deux ans").contains("øz"), "deux+ans liaison: {}", ipa("deux ans"));
-    assert!(!ipa("deux chats").contains('z'), "deux+chats no liaison: {}", ipa("deux chats"));
+    assert!(
+        ipa("les amis").contains("le-z"),
+        "liaison z before vowel: {}",
+        ipa("les amis")
+    );
+    assert!(
+        !ipa("les chats").contains('z'),
+        "no liaison before consonant: {}",
+        ipa("les chats")
+    );
+    assert!(
+        ipa("deux ans").contains("øz"),
+        "deux+ans liaison: {}",
+        ipa("deux ans")
+    );
+    assert!(
+        !ipa("deux chats").contains('z'),
+        "deux+chats no liaison: {}",
+        ipa("deux chats")
+    );
 }

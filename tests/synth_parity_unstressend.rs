@@ -5,6 +5,8 @@
 // Expected values come from C espeak-ng master (f0fb11a8) with `-w`: sample
 // counts and FNV-1a hashes of the sample bytes.
 
+mod repo_data;
+
 #[path = "common/pcm_cases.rs"]
 mod pcm_cases;
 
@@ -17,7 +19,12 @@ const CASES: &[(&[&str], &str, usize, u64)] = &[
     (&["-v", "en"], "one, two, three", 34400, 0xf6f5c7f17d9584de),
     (&["-v", "en"], "it is the one", 22921, 0xdeca721cf4dc0fcb),
     (&["-v", "en"], "just one", 18636, 0x2f5b0ffa23f1a3ec),
-    (&["-v", "en", "-z"], "one, two, three", 27917, 0x9fd385b9cbbca8ce),
+    (
+        &["-v", "en", "-z"],
+        "one, two, three",
+        27917,
+        0x9fd385b9cbbca8ce,
+    ),
 ];
 
 #[test]

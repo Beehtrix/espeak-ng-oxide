@@ -13,9 +13,17 @@ fn cli(lang: &str, text: &str) -> std::process::Output {
 
 #[test]
 fn single_vowel_word_with_final_long_rule_does_not_panic() {
-    for (text, want) in [("kk", "k,a:k'a:"), ("kk bb", "k,a:k'a: b,a:b'a:"), ("a", "'a:")] {
+    for (text, want) in [
+        ("kk", "k,a:k'a:"),
+        ("kk bb", "k,a:k'a: b,a:b'a:"),
+        ("a", "'a:"),
+    ] {
         let out = cli("om", text);
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), want, "{text}");
     }
 }

@@ -20,6 +20,7 @@
 //! and enable SSML `<audio>` with
 //! [`EspeakNg::set_markup`](crate::EspeakNg::set_markup).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::{Error, Result};
@@ -49,7 +50,10 @@ impl SoundIconTable {
     /// Create an empty table targeting `sample_rate` Hz (icons are resampled to
     /// this rate on load).
     pub fn new(sample_rate: u32) -> Self {
-        SoundIconTable { icons: Vec::new(), sample_rate: sample_rate.max(1) }
+        SoundIconTable {
+            icons: Vec::new(),
+            sample_rate: sample_rate.max(1),
+        }
     }
 
     /// Number of registered icons.
@@ -69,14 +73,22 @@ impl SoundIconTable {
 
     /// The decoded PCM of icon `idx` (empty slice if out of range / unloaded).
     pub fn samples(&self, idx: usize) -> &[i16] {
-        self.icons.get(idx).map(|i| i.samples.as_slice()).unwrap_or(&[])
+        self.icons
+            .get(idx)
+            .map(|i| i.samples.as_slice())
+            .unwrap_or(&[])
     }
 
     /// Register (and eagerly load) a punctuation → file mapping.  Mirrors the
     /// `soundicon <char> <file>` voice directive; returns the icon index.
     ///
     /// `base_dir` resolves relative paths (typically `<data>/soundicons`).
-    pub fn register_punct(&mut self, ch: char, path: impl Into<PathBuf>, base_dir: &Path) -> Result<usize> {
+    pub fn register_punct(
+        &mut self,
+        ch: char,
+        path: impl Into<PathBuf>,
+        base_dir: &Path,
+    ) -> Result<usize> {
         // If this character is already registered, reload it in place.
         if let Some(idx) = self.icons.iter().position(|i| i.name == Some(ch)) {
             self.icons[idx].filename = Some(path.into());
@@ -84,13 +96,22 @@ impl SoundIconTable {
             self.load(idx, base_dir)?;
             return Ok(idx);
         }
+        // C registers the mapping before loading, so a failed load keeps it.
+        let idx = self.push(SoundIcon {
+            name: Some(ch),
+            samples: Vec::new(),
+            filename: Some(path.into()),
+        })?;
+        self.load(idx, base_dir)?;
+        Ok(idx)
+    }
+
+    fn push(&mut self, icon: SoundIcon) -> Result<usize> {
         if self.icons.len() >= N_SOUNDICON_TAB {
             return Err(Error::InvalidData("soundicon table full".into()));
         }
-        self.icons.push(SoundIcon { name: Some(ch), samples: Vec::new(), filename: Some(path.into()) });
-        let idx = self.icons.len() - 1;
-        self.load(idx, base_dir)?;
-        Ok(idx)
+        self.icons.push(icon);
+        Ok(self.icons.len() - 1)
     }
 
     /// Look up (lazily loading if needed) the icon for a punctuation character.
@@ -108,18 +129,26 @@ impl SoundIconTable {
     /// Mirrors `LoadSoundFile2`; returns the icon index.
     pub fn load_file(&mut self, path: impl Into<PathBuf>, base_dir: &Path) -> Result<usize> {
         let path = path.into();
-        if let Some(idx) = self.icons.iter().position(|i| i.filename.as_deref() == Some(path.as_path())) {
+        if let Some(idx) = self
+            .icons
+            .iter()
+            .position(|i| i.filename.as_deref() == Some(path.as_path()))
+        {
             if self.icons[idx].samples.is_empty() {
                 self.load(idx, base_dir)?;
             }
             return Ok(idx);
         }
-        if self.icons.len() >= N_SOUNDICON_TAB {
-            return Err(Error::InvalidData("soundicon table full".into()));
+        let idx = self.push(SoundIcon {
+            name: None,
+            samples: Vec::new(),
+            filename: Some(path),
+        })?;
+        // Unlike a punctuation mapping, a failed load frees the slot, as C `LoadSoundFile2` does.
+        if let Err(e) = self.load(idx, base_dir) {
+            self.icons.pop();
+            return Err(e);
         }
-        self.icons.push(SoundIcon { name: None, samples: Vec::new(), filename: Some(path) });
-        let idx = self.icons.len() - 1;
-        self.load(idx, base_dir)?;
         Ok(idx)
     }
 
@@ -191,7 +220,22 @@ pub enum Piece {
 /// Any character with a registered punctuation icon becomes a [`Piece::Icon`] (the character
 /// itself is consumed).  With `markup`, SSML tags (`<audio src="…"/>` included) stay whole:
 /// the clause reader loads the clip and the generator plays it (`EMBED_I`).
-pub fn split_pieces(text: &str, table: &mut SoundIconTable, base_dir: &Path, markup: bool) -> Vec<Piece> {
+pub fn split_pieces(
+    text: &str,
+    table: &mut SoundIconTable,
+    base_dir: &Path,
+    markup: bool,
+) -> Vec<Piece> {
+    split_with(text, markup, &mut |c| table.lookup_punct(c, base_dir))
+}
+
+fn split_with(
+    text: &str,
+    markup: bool,
+    lookup: &mut dyn FnMut(char) -> Option<usize>,
+) -> Vec<Piece> {
+    // C retries a failed load at every occurrence; one try per call still sees a file that appears later.
+    let mut icons: HashMap<char, Option<usize>> = HashMap::new();
     let chars: Vec<char> = text.chars().collect();
     let mut pieces: Vec<Piece> = Vec::new();
     let mut cur = String::new();
@@ -206,20 +250,29 @@ pub fn split_pieces(text: &str, table: &mut SoundIconTable, base_dir: &Path, mar
     }
 
     while i < chars.len() {
-        if markup && chars[i] == '<' && chars.get(i + 1).is_some_and(|&c| c == '/' || c == '!' || c == '?' || c.is_alphabetic()) {
+        if markup
+            && chars[i] == '<'
+            && chars
+                .get(i + 1)
+                .is_some_and(|&c| c == '/' || c == '!' || c == '?' || c.is_alphabetic())
+        {
             // C's ReadClause swallows a whole SSML tag up to `>` before any punctuation lookup.
-            let end = chars[i..].iter().position(|&c| c == '>').map_or(chars.len(), |p| i + p + 1);
+            let end = chars[i..]
+                .iter()
+                .position(|&c| c == '>')
+                .map_or(chars.len(), |p| i + p + 1);
             cur.extend(&chars[i..end]);
             i = end;
             continue;
         }
-        if let Some(idx) = table.lookup_punct(chars[i], base_dir) {
+        let c = chars[i];
+        if let Some(idx) = *icons.entry(c).or_insert_with(|| lookup(c)) {
             flush!();
             pieces.push(Piece::Icon(idx));
             i += 1;
             continue;
         }
-        cur.push(chars[i]);
+        cur.push(c);
         i += 1;
     }
     flush!();
@@ -423,6 +476,29 @@ mod tests {
     }
 
     #[test]
+    fn unloadable_files_take_no_slot() {
+        let dir = std::env::temp_dir();
+        let mut table = SoundIconTable::new(22_050);
+        for n in 0..=N_SOUNDICON_TAB {
+            assert!(table
+                .load_file(format!("oxide-no-such-icon-{n}.wav"), &dir)
+                .is_err());
+        }
+        assert!(table.is_empty());
+    }
+
+    #[test]
+    fn a_punct_mapping_survives_a_load_failure() {
+        let dir = std::env::temp_dir();
+        let mut table = SoundIconTable::new(22_050);
+        assert!(table
+            .register_punct('!', "oxide-no-such-icon.wav", &dir)
+            .is_err());
+        assert_eq!(table.len(), 1);
+        assert_eq!(table.lookup_punct('!', &dir), None);
+    }
+
+    #[test]
     fn split_punctuation_icon() {
         let dir = std::env::temp_dir();
         let path = dir.join("espeak_rs_test_bell.wav");
@@ -434,9 +510,24 @@ mod tests {
         let pieces = split_pieces("a#b", &mut table, &dir, false);
         assert_eq!(
             pieces,
-            vec![Piece::Text("a".into()), Piece::Icon(idx), Piece::Text("b".into())]
+            vec![
+                Piece::Text("a".into()),
+                Piece::Icon(idx),
+                Piece::Text("b".into())
+            ]
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn split_looks_each_character_up_once() {
+        let mut asked = Vec::new();
+        let pieces = split_with("a!b!a!", false, &mut |c| {
+            asked.push(c);
+            None
+        });
+        assert_eq!(asked, vec!['a', '!', 'b']);
+        assert_eq!(pieces, vec![Piece::Text("a!b!a!".into())]);
     }
 
     #[test]
@@ -444,6 +535,11 @@ mod tests {
         let out = scale_icon_samples(&[10000, -10000]);
         // ≈ 0.916× (arithmetic shift floors negatives, so ±1 asymmetry is OK).
         assert!((out[0] - 9160).abs() < 200, "scaled {}", out[0]);
-        assert!((out[1] + out[0]).abs() <= 1, "asymmetric: {} vs {}", out[0], out[1]);
+        assert!(
+            (out[1] + out[0]).abs() <= 1,
+            "asymmetric: {} vs {}",
+            out[0],
+            out[1]
+        );
     }
 }

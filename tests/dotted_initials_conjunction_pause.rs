@@ -6,6 +6,7 @@
 // `espeak-ng -v en -w out.wav <text>` (sample count and FNV-1a 64 hash of the PCM bytes),
 // C f0fb11a8.
 
+mod repo_data;
 #[path = "common/spoken.rs"]
 mod spoken;
 
@@ -15,9 +16,30 @@ use spoken::assert_spoken;
 type Case = (bool, &'static str, &'static str, &'static str, usize, u64);
 
 const CASES: [Case; 4] = [
-    (false, "a.b.c. x. and y", ",eIb,i:s,i:;'Eks_:_: and w'aI", "ˌeɪbˌiːsˌiːˈɛks and wˈaɪ", 36155, 0xa383_7bed_bcbd_fd2e),
-    (false, "a.b. but y", ",eIb'i:_:_: b,Vt w'aI", "ˌeɪbˈiː bˌʌt wˈaɪ", 28532, 0x0b5e_4bb8_24c7_a1be),
-    (false, "a.b. x or y", ",eIb,i:;'Eks_:_: O@ w'aI", "ˌeɪbˌiːˈɛks ɔː wˈaɪ", 31050, 0x3ddc_c946_5654_25d1),
+    (
+        false,
+        "a.b.c. x. and y",
+        ",eIb,i:s,i:;'Eks_:_: and w'aI",
+        "ˌeɪbˌiːsˌiːˈɛks and wˈaɪ",
+        36155,
+        0xa383_7bed_bcbd_fd2e,
+    ),
+    (
+        false,
+        "a.b. but y",
+        ",eIb'i:_:_: b,Vt w'aI",
+        "ˌeɪbˈiː bˌʌt wˈaɪ",
+        28532,
+        0x0b5e_4bb8_24c7_a1be,
+    ),
+    (
+        false,
+        "a.b. x or y",
+        ",eIb,i:;'Eks_:_: O@ w'aI",
+        "ˌeɪbˌiːˈɛks ɔː wˈaɪ",
+        31050,
+        0x3ddc_c946_5654_25d1,
+    ),
     (
         true,
         "<speak>a.b.c. x and <emphasis>y</emphasis></speak>",
@@ -30,12 +52,14 @@ const CASES: [Case; 4] = [
 
 #[test]
 fn a_pause_word_after_dotted_initials_keeps_its_pause() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let cases = CASES.map(|(markup, input, x, ipa, samples, hash)| {
-        let options = ["-v", "en"].into_iter().chain(markup.then_some("-m")).collect();
+        let options = ["-v", "en"]
+            .into_iter()
+            .chain(markup.then_some("-m"))
+            .collect();
         (options, input, (x, ipa, 2 * samples, hash))
     });
     assert_spoken((&[], &["--"]), cases);

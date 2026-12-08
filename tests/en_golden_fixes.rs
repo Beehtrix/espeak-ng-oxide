@@ -1,14 +1,15 @@
 // Values from upstream espeak-ng master (f0fb11a8), `espeak-ng -q --ipa -v en`.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(cases: &[(&str, &str)]) {
-    let Ok(t) = Translator::new("en", Some(std::path::Path::new("espeak-ng-data"))) else {
-        eprintln!("[SKIP] no en data");
+    let Some(t) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
         return;
     };
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(&got, want, "word {word:?}");
     }
 }
@@ -32,7 +33,9 @@ fn check_phonemes(cases: &[(&str, &str)]) {
             .env("ESPEAK_DATA_PATH", data)
             .output()
             .expect("run cli");
-        let got = String::from_utf8_lossy(&out.stdout).trim().replace('\n', " ");
+        let got = String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .replace('\n', " ");
         assert_eq!(&got, want, "text {text:?}");
     }
 }
@@ -49,7 +52,12 @@ fn start_of_word_rules_decide_whether_a_word_is_spelled() {
 
 #[test]
 fn superscript_two_and_three_read_as_digits() {
-    check(&[("²", "tˈuː"), ("³", "θɹˈiː"), ("x²", "ˈɛks tˈuː"), ("10³", "tˈɛn θɹˈiː")]);
+    check(&[
+        ("²", "tˈuː"),
+        ("³", "θɹˈiː"),
+        ("x²", "ˈɛks tˈuː"),
+        ("10³", "tˈɛn θɹˈiː"),
+    ]);
 }
 
 #[test]
@@ -92,7 +100,10 @@ fn abbrev_flag_survives_a_suffix_stem_lookup() {
 fn letters_of_other_alphabets_are_announced_by_alphabet_name() {
     check(&[
         ("ר", "hˈiːbɹuːrˈeʃ"),
-        ("שלום", "hˈiːbɹuːʃin hˈiːbɹuːlˈamed hˈiːbɹuːvˈav hˈiːbɹuːmˈem"),
+        (
+            "שלום",
+            "hˈiːbɹuːʃin hˈiːbɹuːlˈamed hˈiːbɹuːvˈav hˈiːbɹuːmˈem",
+        ),
         ("ز", "ˈaɹəbɪk(ar)zˈaːj(en)"),
         ("ა", "dʒˈɔːdʒən(ka)ˈa(en)"),
         ("ক", "bɛŋɡˈɑːli(bn)kˈɔ(en)"),

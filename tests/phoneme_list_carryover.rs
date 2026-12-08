@@ -6,21 +6,21 @@
 // from the reference C library (f0fb11a8) through the probe scenario
 // `multi <voice> 0 <text>...` in capi/tests/c/probe.c; `@name` switches voice.
 
-use std::path::Path;
+mod repo_data;
+
+use std::sync::{Arc, Mutex};
 
 use espeak_ng::{EspeakNg, EventKind, Parameter};
 
 fn fnv(pcm: &[i16]) -> u64 {
     let bytes = pcm.iter().flat_map(|s| s.to_le_bytes());
-    bytes.fold(1_469_598_103_934_665_603, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
+    bytes.fold(1_469_598_103_934_665_603, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
 }
 
 fn engine(voice: &str) -> Option<EspeakNg> {
-    let dir = Path::new("espeak-ng-data");
-    if !dir.join("phontab").exists() {
-        return None;
-    }
-    let mut e = EspeakNg::builder().voice(voice).data_dir(dir).build().ok()?;
+    let mut e = repo_data::load(|dir| EspeakNg::builder().voice(voice).data_dir(dir).build())?;
     e.set_no_final_pause(true);
     Some(e)
 }
@@ -39,7 +39,11 @@ fn check(voice: &str, calls: &[(&str, usize, u64)]) {
             continue;
         }
         let (pcm, _) = e.synth(text).expect("synth");
-        assert_eq!((pcm.len(), fnv(&pcm)), (*samples, *hash), "{voice}: {text:?}");
+        assert_eq!(
+            (pcm.len(), fnv(&pcm)),
+            (*samples, *hash),
+            "{voice}: {text:?}"
+        );
     }
 }
 
@@ -58,7 +62,82 @@ fn hungarian_calls_carry_the_closing_pause() {
 
 #[test]
 fn english_calls_carry_the_closing_pause() {
-    check("en", &[("hello", 9315, 0x8c83_25df_ed14_1320), ("hello", 9334, 0xd4eb_a10a_631b_1f50)]);
+    check(
+        "en",
+        &[
+            ("hello", 9315, 0x8c83_25df_ed14_1320),
+            ("hello", 9334, 0xd4eb_a10a_631b_1f50),
+        ],
+    );
+}
+
+#[test]
+fn each_render_in_one_isolated_scope_matches_a_first_c_call() {
+    let Some(e) = engine("hu") else { return };
+    let renders = e.with_isolated_state(|| {
+        [(); 2].map(|()| {
+            let (pcm, _) = e.synth("ggy").expect("synth");
+            (pcm.len(), fnv(&pcm))
+        })
+    });
+    assert_eq!(renders, [(2248, 0x9241_82db_5d6d_fe43); 2]);
+}
+
+fn render(e: &EspeakNg) -> (usize, u64) {
+    let (pcm, _) = e.synth("ggy").expect("nested synth");
+    (pcm.len(), fnv(&pcm))
+}
+
+#[test]
+fn a_render_from_an_isolated_streaming_callback_starts_fresh() {
+    let Some(e) = engine("hu") else { return };
+    let mut nested = Vec::new();
+    let mut on_chunk = |last: bool| {
+        if last {
+            nested.push(render(&e));
+        }
+        false
+    };
+    e.with_isolated_state(|| {
+        e.synth_streaming_with_events("ggy", |_, last, _| on_chunk(last))
+            .expect("with events");
+        e.synth_streaming("ggy", |_, last| on_chunk(last))
+            .expect("plain");
+        e.synth_streaming_texts_with_events(&["ggy"], |_, last, _| on_chunk(last))
+            .expect("texts");
+    });
+    assert_eq!(nested, [(2248, 0x9241_82db_5d6d_fe43); 3]);
+}
+
+#[test]
+fn renders_from_an_isolated_uri_callback_start_fresh() {
+    let Some(mut e) = engine("hu") else { return };
+    let Some(other) = engine("hu") else { return };
+    let nested = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&nested);
+    e.set_markup(true);
+    e.set_uri_callback(Some(Box::new(move |_, _| {
+        let renders = [render(&other), render(&other)];
+        seen.lock().expect("lock").extend(renders);
+        1
+    })));
+    e.with_isolated_state(|| e.synth("<speak><audio src=\"x\">ggy</audio></speak>"))
+        .expect("synth");
+    assert_eq!(
+        *nested.lock().expect("lock"),
+        [(2248, 0x9241_82db_5d6d_fe43); 2]
+    );
+}
+
+/// C value: probe scenario `multi hu 0x10 !9261 <speak>…</speak> ggy`, a stop in clause one.
+#[test]
+fn a_refused_ssml_clause_leaves_cs_state_after_a_callback_stop() {
+    let Some(mut e) = engine("hu") else { return };
+    e.set_markup(true);
+    e.synth_streaming_with_events("<speak>ggy! jó napot! ggy!</speak>", |_, _, _| true)
+        .expect("streamed synth");
+    let (pcm, _) = e.synth("ggy").expect("synth");
+    assert_eq!((pcm.len(), fnv(&pcm)), (2265, 0x95df_707b_504a_bf3b));
 }
 
 #[test]
@@ -78,7 +157,13 @@ fn slots_survive_a_voice_change() {
 
 #[test]
 fn the_echo_buffer_carries_into_the_next_call() {
-    check("en+announcer", &[("hello", 10592, 0x8a06_7f65_7e63_b3e6), ("hello", 10592, 0x6c6c_4003_8998_1cba)]);
+    check(
+        "en+announcer",
+        &[
+            ("hello", 10592, 0x8a06_7f65_7e63_b3e6),
+            ("hello", 10592, 0x6c6c_4003_8998_1cba),
+        ],
+    );
 }
 
 #[test]
@@ -101,7 +186,10 @@ fn the_sample_rate_event_follows_a_voice_selection_only() {
     let Some(mut e) = engine("en") else { return };
     let rates = |e: &EspeakNg| {
         let (_, _, events) = e.synth_with_events("hello").expect("synth");
-        events.iter().filter(|ev| matches!(ev.kind, EventKind::SampleRate(_))).count()
+        events
+            .iter()
+            .filter(|ev| matches!(ev.kind, EventKind::SampleRate(_)))
+            .count()
     };
     assert_eq!([rates(&e), rates(&e)], [1, 0]);
     e.set_voice("en");
@@ -110,5 +198,12 @@ fn the_sample_rate_event_follows_a_voice_selection_only() {
 
 #[test]
 fn slots_survive_an_empty_call() {
-    check("en", &[("hello", 9315, 0x8c83_25df_ed14_1320), ("", 154, 0x161e_ef09_8334_cb73), ("hello", 9334, 0xd4eb_a10a_631b_1f50)]);
+    check(
+        "en",
+        &[
+            ("hello", 9315, 0x8c83_25df_ed14_1320),
+            ("", 154, 0x161e_ef09_8334_cb73),
+            ("hello", 9334, 0xd4eb_a10a_631b_1f50),
+        ],
+    );
 }

@@ -7,10 +7,12 @@
 // **spelled** with the current language's letter names.  Both behaviours are
 // checked here against values taken from a locally built upstream binary.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, None).ok()
+    repo_data::load(|dir| Translator::new(lang, Some(dir)))
 }
 
 /// Cyrillic is not an `AL_WORDS` script, so an English voice spells it out —
@@ -18,12 +20,17 @@ fn tr(lang: &str) -> Option<Translator> {
 #[test]
 fn cyrillic_word_is_spelled_not_switched() {
     let (Some(en), Some(_ru)) = (tr("en"), tr("ru")) else {
-        eprintln!("[SKIP] no en/ru data");
         return;
     };
     let out = en.text_to_ipa("hello мир").unwrap();
-    assert_eq!(out, "həlˈəʊ ˈɛm ˈɪː ˈɛr", "Cyrillic should be spelled: {out}");
-    assert!(!out.contains("(ru)"), "no voice switch for a spelled script: {out}");
+    assert_eq!(
+        out, "həlˈəʊ ˈɛm ˈɪː ˈɛr",
+        "Cyrillic should be spelled: {out}"
+    );
+    assert!(
+        !out.contains("(ru)"),
+        "no voice switch for a spelled script: {out}"
+    );
 
     // A leading Cyrillic word spells too, and the Latin word still reads.
     let out = en.text_to_ipa("Привет world").unwrap();
@@ -34,16 +41,17 @@ fn cyrillic_word_is_spelled_not_switched() {
 /// switches translator, and the switch is wrapped `(target)…(orig)`.
 #[test]
 fn al_words_scripts_switch_translator() {
-    let Some(en) = tr("en") else {
-        eprintln!("[SKIP] no en data");
-        return;
-    };
-    for (text, target) in [("مرحبا", "(ar)"), ("नमस्ते", "(hi)"), ("안녕하세요", "(ko)")] {
+    let Some(en) = tr("en") else { return };
+    for (text, target) in [("مرحبا", "(ar)"), ("नमस्ते", "(hi)"), ("안녕하세요", "(ko)")]
+    {
         if tr(target.trim_matches(|c| c == '(' || c == ')')).is_none() {
             continue;
         }
         let out = en.text_to_ipa(text).unwrap();
-        assert!(out.contains(target), "{text} should switch to {target}: {out}");
+        assert!(
+            out.contains(target),
+            "{text} should switch to {target}: {out}"
+        );
     }
 }
 
@@ -69,10 +77,16 @@ fn hebrew_is_spelled_with_the_alphabet_name() {
 fn native_and_latin_scripts_do_not_switch() {
     // A Cyrillic voice reads Cyrillic itself — no switch marker.
     if let Some(ru) = tr("ru") {
-        assert!(!ru.text_to_ipa("мир").unwrap().contains("(ru)"), "ru reads Cyrillic natively");
+        assert!(
+            !ru.text_to_ipa("мир").unwrap().contains("(ru)"),
+            "ru reads Cyrillic natively"
+        );
     }
     // Latin text in a Latin voice is untouched (no switch).
     if let Some(en) = tr("en") {
-        assert!(!en.text_to_ipa("café").unwrap().contains("(ru)"), "Latin word not switched");
+        assert!(
+            !en.text_to_ipa("café").unwrap().contains("(ru)"),
+            "Latin word not switched"
+        );
     }
 }

@@ -2,15 +2,16 @@
 // vowel and translation continues from that letter (LOPT_DIERESES), instead of
 // the letter being dropped.  Expected strings are from C espeak-ng master.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    let Some(t) = Translator::new(lang, None).ok() else {
-        eprintln!("[SKIP] no {lang} data");
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
         return;
     };
     for (word, want) in cases {
-        let got = t.text_to_ipa(word).unwrap_or_default();
+        let got = t.text_to_ipa(word).unwrap();
         assert_eq!(&got, want, "{word}");
     }
 }
@@ -41,5 +42,8 @@ fn dutch_dieresis_vowels_are_read() {
 
 #[test]
 fn afrikaans_dieresis_vowels_are_read() {
-    check("af", &[("koördineer", "kuˌɔrdənˈiər"), ("Mosaïek", "mʊəsɐˈik")]);
+    check(
+        "af",
+        &[("koördineer", "kuˌɔrdənˈiər"), ("Mosaïek", "mʊəsɐˈik")],
+    );
 }

@@ -7,17 +7,18 @@
 //
 // Expectations are from upstream espeak-ng master (f0fb11a8), `-q --ipa`.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    Translator::new(lang, None).ok().map(|t| t.text_to_ipa(text).unwrap())
+    repo_data::load(|dir| Translator::new(lang, Some(dir))).map(|t| t.text_to_ipa(text).unwrap())
 }
 
 macro_rules! check {
     ($lang:expr, $text:expr, $want:expr) => {
-        match ipa($lang, $text) {
-            Some(got) => assert_eq!(got, $want, "{} {:?}", $lang, $text),
-            None => eprintln!("[SKIP] no {} data", $lang),
+        if let Some(got) = ipa($lang, $text) {
+            assert_eq!(got, $want, "{} {:?}", $lang, $text);
         }
     };
 }

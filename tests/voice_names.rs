@@ -8,7 +8,9 @@ fn run(voice: &str, text: &str) -> (String, String) {
         .output()
         .expect("run cli");
     (
-        String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|"),
+        String::from_utf8_lossy(&out.stdout)
+            .trim()
+            .replace('\n', "|"),
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
 }

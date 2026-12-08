@@ -14,7 +14,9 @@ fn cli(flag: &str, text: &str) -> String {
 
 #[test]
 fn spaced_marks_after_a_clause_add_no_empty_clause() {
-    for text in ["a, , b", "a , , b", "a, ; b", "a ? ? b", "a ; ; b", "a . . b"] {
+    for text in [
+        "a, , b", "a , , b", "a, ; b", "a ? ? b", "a ; ; b", "a . . b",
+    ] {
         assert_eq!(cli("-x", text), "'eI|b'i:|", "{text:?}");
     }
     assert_eq!(cli("--ipa", "a, , b"), "ˈeɪ|bˈiː|");

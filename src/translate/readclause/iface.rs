@@ -50,7 +50,12 @@ pub struct ReaderFlags {
 /// C `ProcessSsmlTag`: appends the tag's embedded commands to `out`. `None` continues the clause,
 /// `Some` ends it with that terminator.
 pub trait TagProcessor {
-    fn process_tag(&mut self, tag: &[char], out: &mut String, flags: &mut ReaderFlags) -> Option<Terminator>;
+    fn process_tag(
+        &mut self,
+        tag: &[char],
+        out: &mut String,
+        flags: &mut ReaderFlags,
+    ) -> Option<Terminator>;
     fn current_voice_id(&self) -> String;
 }
 
@@ -58,7 +63,12 @@ pub trait TagProcessor {
 pub struct NoTags;
 
 impl TagProcessor for NoTags {
-    fn process_tag(&mut self, _: &[char], out: &mut String, _: &mut ReaderFlags) -> Option<Terminator> {
+    fn process_tag(
+        &mut self,
+        _: &[char],
+        out: &mut String,
+        _: &mut ReaderFlags,
+    ) -> Option<Terminator> {
         out.push(' ');
         None
     }

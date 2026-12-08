@@ -4,6 +4,8 @@
 // Both layouts have to work, or adopting that change in a data refresh breaks
 // every voice at once.
 
+mod repo_data;
+
 use std::path::{Path, PathBuf};
 
 fn scratch(name: &str) -> PathBuf {
@@ -14,14 +16,12 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn data_dir() -> Option<PathBuf> {
-    let d = PathBuf::from("espeak-ng-data");
-    d.join("en_dict").exists().then_some(d)
+    repo_data::load(|dir| Ok::<_, std::convert::Infallible>(dir.to_path_buf()))
 }
 
 #[test]
 fn dictionaries_load_from_a_dicts_subdirectory() {
     let Some(src) = data_dir() else {
-        eprintln!("[SKIP] no data");
         return;
     };
     let dir = scratch("dict_layout");
@@ -38,10 +38,15 @@ fn dictionaries_load_from_a_dicts_subdirectory() {
     }
     // `lang/` is a directory and is needed for voice lookup.
     let _ = std::process::Command::new("cp")
-        .arg("-R").arg(src.join("lang")).arg(dir.join("lang"))
+        .arg("-R")
+        .arg(src.join("lang"))
+        .arg(dir.join("lang"))
         .status();
 
-    assert!(!dir.join("en_dict").exists(), "the flat dictionary must be gone");
+    assert!(
+        !dir.join("en_dict").exists(),
+        "the flat dictionary must be gone"
+    );
     assert!(dir.join("dicts").join("en_dict").exists());
 
     let e = espeak_ng::EspeakNg::with_data_dir("en", &dir).expect("engine");

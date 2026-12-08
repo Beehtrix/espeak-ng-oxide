@@ -7,7 +7,9 @@ fn cli(lang: &str, flag: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 fn cases(lang: &str, flag: &str, rows: &[(&str, &str)]) {
@@ -18,8 +20,20 @@ fn cases(lang: &str, flag: &str, rows: &[(&str, &str)]) {
 
 #[test]
 fn ng_before_a_vowel_is_a_plain_consonant_without_a_tone() {
-    cases("yue", "-x", &[("我", "N'o5_|"), ("安", "N'o1n_|"), ("我哋", "N'o5_| d'ei2_|")]);
-    cases("yue", "--ipa", &[("我", "ŋˈo5"), ("安", "ŋˈo1n"), ("我哋", "ŋˈo5 dˈei2")]);
+    cases(
+        "yue",
+        "-x",
+        &[
+            ("我", "N'o5_|"),
+            ("安", "N'o1n_|"),
+            ("我哋", "N'o5_| d'ei2_|"),
+        ],
+    );
+    cases(
+        "yue",
+        "--ipa",
+        &[("我", "ŋˈo5"), ("安", "ŋˈo1n"), ("我哋", "ŋˈo5 dˈei2")],
+    );
 }
 
 #[test]

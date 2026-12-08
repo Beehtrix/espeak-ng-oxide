@@ -21,12 +21,17 @@ const WINDOW_UNITS: usize = 4096;
 const CUT_CHARS: usize = 4;
 
 /// The `Replace:` lines of each clause of `text` (see `Translator::replace_trace_lines`).
-pub fn replace_lines(settings: &Settings, text: &str, mode: i32) -> espeak_ng::Result<Vec<Vec<String>>> {
+pub fn replace_lines(
+    settings: &Settings,
+    text: &str,
+    mode: i32,
+) -> espeak_ng::Result<Vec<Vec<String>>> {
     translator_for(settings, mode)?.replace_trace_lines(text)
 }
 
 fn translator_for(settings: &Settings, mode: i32) -> espeak_ng::Result<Translator> {
     let mut t = Translator::new(&settings.voice, Some(&settings.data_dir))?;
+    t.set_phoneme_input(settings.phoneme_input);
     let format = crate::ops::trace_format(mode);
     t.options.ipa_tie = format.tie;
     t.options.ipa_separator = format.separator;
@@ -43,7 +48,14 @@ pub fn lines(settings: &Settings, text: &str, mode: i32) -> espeak_ng::Result<Ve
         let mut phdata = PhonemeData::load(&settings.data_dir)?;
         select_phoneme_table(&mut phdata, &settings.data_dir, t.options.lang.as_str())?;
         let (sep, tie) = (t.options.ipa_separator, t.options.ipa_tie);
-        format_mnemonics(&codes, &phdata, sep, tie, &settings.data_dir, t.options.lang.as_str())
+        format_mnemonics(
+            &codes,
+            &phdata,
+            sep,
+            tie,
+            &settings.data_dir,
+            t.options.lang.as_str(),
+        )
     };
     Ok(rendered.split('\n').map(str::to_string).collect())
 }
@@ -54,6 +66,7 @@ struct Key {
     voice: String,
     voice_file: Option<VoiceEntry>,
     word_gap: i32,
+    phoneme_input: bool,
 }
 
 fn key(settings: &Settings) -> Key {
@@ -61,12 +74,14 @@ fn key(settings: &Settings) -> Key {
         voice: settings.voice.clone(),
         voice_file: settings.voice_file.clone(),
         word_gap: settings.params[PARAM_WORDGAP],
+        phoneme_input: settings.phoneme_input,
     }
 }
 
 fn build_translator(settings: &Settings, key: &Key) -> espeak_ng::Result<Translator> {
     let mut t = Translator::new(&key.voice, Some(&settings.data_dir))?;
     t.options.word_gap = key.word_gap;
+    t.set_phoneme_input(key.phoneme_input);
     if let Some(bits) = key.voice_file.as_ref().and_then(|v| v.apostrophe) {
         t.options.number_grammar.apostrophe = bits as u8;
     }
@@ -121,17 +136,29 @@ impl Walk {
         let advance = window.offset_after(step.consumed);
         self.resume = advance.map(|bytes| (at + bytes, step.carry));
         let terminator = step.terminator.bits() as i32;
-        Ok(Heard { phonemes: step.phonemes, terminator, advance })
+        Ok(Heard {
+            phonemes: step.phonemes,
+            terminator,
+            advance,
+        })
     }
 }
 
 /// Read ever longer windows until the first clause ends inside one.
-fn whole_clause(translator: &Translator, carry: ReaderCarry, mode: i32, read: &dyn Fn(usize) -> Window)
-    -> espeak_ng::Result<(Window, ClauseStep)> {
+fn whole_clause(
+    translator: &Translator,
+    carry: ReaderCarry,
+    mode: i32,
+    read: &dyn Fn(usize) -> Window,
+) -> espeak_ng::Result<(Window, ClauseStep)> {
     let mut units = WINDOW_UNITS;
     loop {
         let window = read(units);
-        let step = translator.translate_next_clause(&window.text, carry, crate::ops::trace_format(mode))?;
+        let step = translator.translate_next_clause(
+            &window.text,
+            carry,
+            crate::ops::trace_format(mode),
+        )?;
         if window.complete || step.consumed + CUT_CHARS < window.ends.len() {
             return Ok((window, step));
         }

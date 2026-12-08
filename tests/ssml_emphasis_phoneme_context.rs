@@ -5,6 +5,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(voice: &str, flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", "-m", "-v", voice, flag, text])
@@ -16,8 +18,7 @@ fn run(voice: &str, flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 fn check(cases: &[Case]) {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = cases
@@ -36,9 +37,29 @@ fn check(cases: &[Case]) {
 #[test]
 fn emphasized_word_phonemes_see_through_the_tonic_mark() {
     check(&[
-        ("en", "<speak><emphasis>red</emphasis></speak>", "ɹˈɛd\n\n", "_!r'Ed\n\n"),
-        ("en", "<speak><emphasis>really</emphasis></speak>", "ɹˈiəlɪ\n\n", "_!r'i@lI\n\n"),
-        ("en", "<speak><emphasis>pm</emphasis></speak>", "pˌiːˈɛm\n\n", "_!p,i:;'Em\n\n"),
-        ("it", "<speak><emphasis>nazione</emphasis></speak>", "natsiˈone\n\n", "_!natsi;'one\n\n"),
+        (
+            "en",
+            "<speak><emphasis>red</emphasis></speak>",
+            "ɹˈɛd\n\n",
+            "_!r'Ed\n\n",
+        ),
+        (
+            "en",
+            "<speak><emphasis>really</emphasis></speak>",
+            "ɹˈiəlɪ\n\n",
+            "_!r'i@lI\n\n",
+        ),
+        (
+            "en",
+            "<speak><emphasis>pm</emphasis></speak>",
+            "pˌiːˈɛm\n\n",
+            "_!p,i:;'Em\n\n",
+        ),
+        (
+            "it",
+            "<speak><emphasis>nazione</emphasis></speak>",
+            "natsiˈone\n\n",
+            "_!natsi;'one\n\n",
+        ),
     ]);
 }

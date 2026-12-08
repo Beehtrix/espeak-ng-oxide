@@ -6,13 +6,12 @@
 // "1.2.3" gained a spurious "zero" ("one point two ZERO point three").  A real
 // standalone leading decimal (".5") still reads "zero point five".
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr() -> Option<Translator> {
-    match Translator::new_default("en") {
-        Ok(t) => Some(t),
-        Err(_) => { eprintln!("[SKIP] no en dict"); None }
-    }
+    repo_data::load(|dir| Translator::new("en", Some(dir)))
 }
 
 #[test]
@@ -22,8 +21,15 @@ fn dotted_version_has_no_spurious_zero() {
     // No "zero" (zˈiəɹəʊ) between the parts, and a "point" for each dot.
     let v = ipa("1.2.3");
     assert!(!v.contains("zˈiəɹəʊ"), "1.2.3 has no spurious 'zero': {v}");
-    assert_eq!(v.matches("pɔɪnt").count(), 2, "1.2.3 reads two 'point's: {v}");
-    assert!(v.starts_with("wˈɒn") && v.ends_with("θɹˈiː"), "1.2.3 = 'one point two point three': {v}");
+    assert_eq!(
+        v.matches("pɔɪnt").count(),
+        2,
+        "1.2.3 reads two 'point's: {v}"
+    );
+    assert!(
+        v.starts_with("wˈɒn") && v.ends_with("θɹˈiː"),
+        "1.2.3 = 'one point two point three': {v}"
+    );
     // Four-part version too.
     assert_eq!(ipa("1.2.3.4").matches("pɔɪnt").count(), 3);
 }
@@ -34,7 +40,11 @@ fn standalone_leading_decimal_reads_dot_five() {
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
     // C reads ".5" as the dot glued to "five" (C: dɒtfˈaɪv); "0.5" keeps its zero.
     assert_eq!(ipa(".5"), "dɒtfˈaɪv");
-    assert!(ipa("0.5").starts_with("zˈiəɹəʊ"), "'0.5' = 'zero point five': {}", ipa("0.5"));
+    assert!(
+        ipa("0.5").starts_with("zˈiəɹəʊ"),
+        "'0.5' = 'zero point five': {}",
+        ipa("0.5")
+    );
     // An ordinary decimal is unchanged.
     assert_eq!(ipa("3.14"), "θɹˈiː pɔɪnt wˈɒn fˈɔː");
 }

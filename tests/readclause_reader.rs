@@ -12,7 +12,12 @@ struct Tags;
 impl TagProcessor for Tags {
     fn process_tag(&mut self, tag: &[char], out: &mut String, _: &mut ReaderFlags) -> Option<T> {
         let s: String = tag.iter().collect();
-        let name = s.trim_start_matches('/').split([' ', '/']).next().unwrap_or("").to_string();
+        let name = s
+            .trim_start_matches('/')
+            .split([' ', '/'])
+            .next()
+            .unwrap_or("")
+            .to_string();
         let closing = s.starts_with('/');
         if name != "b" && name != "i" {
             out.push(' ');
@@ -31,7 +36,10 @@ impl TagProcessor for Tags {
 }
 
 fn ssml() -> ReaderOptions {
-    ReaderOptions { ssml: true, ..ReaderOptions::default() }
+    ReaderOptions {
+        ssml: true,
+        ..ReaderOptions::default()
+    }
 }
 
 fn read(text: &str, opts: ReaderOptions) -> Vec<(String, T, bool)> {
@@ -41,7 +49,10 @@ fn read(text: &str, opts: ReaderOptions) -> Vec<(String, T, bool)> {
 fn read_with(text: &str, opts: ReaderOptions, lang: &dyn ReaderLang) -> Vec<(String, T, bool)> {
     let mut reader = ClauseReader::new(text, opts, Tags);
     let clauses: Vec<SourceClause> = reader.read_all(lang);
-    clauses.into_iter().map(|c| (c.text.trim().to_string(), c.terminator, c.eof)).collect()
+    clauses
+        .into_iter()
+        .map(|c| (c.text.trim().to_string(), c.terminator, c.eof))
+        .collect()
 }
 
 fn row(text: &str, t: T) -> (String, T, bool) {
@@ -60,16 +71,31 @@ fn lower_case_after_a_dot_does_not_split() {
 #[test]
 fn upper_case_after_a_dot_splits() {
     let dot = T::PERIOD.with(T::DOT_AFTER_LAST_WORD);
-    assert_eq!(read("Hello. World", ssml()), vec![row("Hello", dot), last("World")]);
+    assert_eq!(
+        read("Hello. World", ssml()),
+        vec![row("Hello", dot), last("World")]
+    );
 }
 
 #[test]
 fn dot_before_a_tag_waits_for_the_next_letter() {
     let dot = T::PERIOD.with(T::DOT_AFTER_LAST_WORD);
-    assert_eq!(read("Hello.<emphasis>World", ssml()), vec![row("Hello", dot), last("World")]);
-    assert_eq!(read("Hello.<emphasis>world", ssml()), vec![last("Hello. world")]);
-    assert_eq!(read("hello. <b>World</b>", ssml()), vec![row("hello", dot), last("World")]);
-    assert_eq!(read("hello.<b>world</b>", ssml()), vec![last("hello.world")]);
+    assert_eq!(
+        read("Hello.<emphasis>World", ssml()),
+        vec![row("Hello", dot), last("World")]
+    );
+    assert_eq!(
+        read("Hello.<emphasis>world", ssml()),
+        vec![last("Hello. world")]
+    );
+    assert_eq!(
+        read("hello. <b>World</b>", ssml()),
+        vec![row("hello", dot), last("World")]
+    );
+    assert_eq!(
+        read("hello.<b>world</b>", ssml()),
+        vec![last("hello.world")]
+    );
 }
 
 #[test]
@@ -85,7 +111,13 @@ fn paragraph_and_sentence_tags_end_clauses() {
     );
     assert_eq!(
         read("<s>One</s><s>Two</s>", ssml()),
-        vec![row("", T::PARAGRAPH), row("One", T::PERIOD), row("", T::PARAGRAPH), row("Two", T::PERIOD), last("")]
+        vec![
+            row("", T::PARAGRAPH),
+            row("One", T::PERIOD),
+            row("", T::PARAGRAPH),
+            row("Two", T::PERIOD),
+            last("")
+        ]
     );
 }
 
@@ -107,7 +139,10 @@ fn entities_become_characters() {
 
 #[test]
 fn an_unknown_entity_is_read_as_text() {
-    assert_eq!(read("a &bogus; b", ssml()), vec![row("a &bogus", T::SEMICOLON), last("b")]);
+    assert_eq!(
+        read("a &bogus; b", ssml()),
+        vec![row("a &bogus", T::SEMICOLON), last("b")]
+    );
     assert_eq!(read("ab&", ssml()), vec![last("ab&")]);
     assert_eq!(read("a & b", ssml()), vec![last("a & b")]);
 }
@@ -119,8 +154,14 @@ fn lt_before_a_digit_is_text() {
 
 #[test]
 fn blank_line_ends_a_paragraph() {
-    assert_eq!(read("hello\n\nworld", ssml()), vec![row("hello", T::PARAGRAPH), last("world")]);
-    assert_eq!(read("hello\n\nworld", ReaderOptions::default()), vec![row("hello", T::PARAGRAPH), last("world")]);
+    assert_eq!(
+        read("hello\n\nworld", ssml()),
+        vec![row("hello", T::PARAGRAPH), last("world")]
+    );
+    assert_eq!(
+        read("hello\n\nworld", ReaderOptions::default()),
+        vec![row("hello", T::PARAGRAPH), last("world")]
+    );
 }
 
 #[test]
@@ -132,13 +173,18 @@ fn more_blank_lines_lengthen_the_pause_outside_ssml() {
 
 #[test]
 fn ellipsis_ends_a_clause_without_a_sentence() {
-    let dots = T::SEMICOLON.with(T::SPEAK_PUNCTUATION_NAME).with(T::OPTIONAL_SPACE_AFTER);
+    let dots = T::SEMICOLON
+        .with(T::SPEAK_PUNCTUATION_NAME)
+        .with(T::OPTIONAL_SPACE_AFTER);
     assert_eq!(read("x ... y", ssml()), vec![row("x", dots), last("y")]);
 }
 
 #[test]
 fn question_exclamation_runs_use_the_first_mark() {
-    assert_eq!(read("Ok?! Yes", ssml()), vec![row("Ok", T::QUESTION), last("Yes")]);
+    assert_eq!(
+        read("Ok?! Yes", ssml()),
+        vec![row("Ok", T::QUESTION), last("Yes")]
+    );
 }
 
 #[test]
@@ -159,10 +205,17 @@ impl ReaderLang for Names {
 
 #[test]
 fn announced_punctuation_ends_the_clause_before_the_mark() {
-    let opts = ReaderOptions { punctuation: 1, ..ssml() };
+    let opts = ReaderOptions {
+        punctuation: 1,
+        ..ssml()
+    };
     let got = read_with("a, b.", opts, &Names);
     assert_eq!(
         got,
-        vec![row("a", T::SHORTCOMMA), row("[,]", T::SHORTCOMMA), ("b".to_string(), T::SHORTFALL, true)]
+        vec![
+            row("a", T::SHORTCOMMA),
+            row("[,]", T::SHORTCOMMA),
+            ("b".to_string(), T::SHORTFALL, true)
+        ]
     );
 }

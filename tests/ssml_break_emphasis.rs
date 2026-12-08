@@ -4,6 +4,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", "-m", "-v", "en", flag, text])
@@ -15,13 +17,14 @@ fn run(flag: &str, text: &str) -> String {
 type Case = (&'static str, &'static str, &'static str);
 
 fn check(cases: &[Case]) {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let bad: Vec<String> = cases
         .iter()
-        .flat_map(|&(text, ipa, x)| [("--ipa", ipa), ("-x", x)].map(move |(f, want)| (text, f, want)))
+        .flat_map(|&(text, ipa, x)| {
+            [("--ipa", ipa), ("-x", x)].map(move |(f, want)| (text, f, want))
+        })
         .filter_map(|(text, flag, want)| {
             let got = run(flag, text);
             (got != want).then(|| format!("{flag} {text:?}: got {got:?}, C {want:?}"))
@@ -38,13 +41,21 @@ fn break_ends_a_clause_without_a_tonic() {
         ("one <break strength=\"medium\"/> two", one_two.0, one_two.1),
         ("one <break strength=\"strong\"/> two", one_two.0, one_two.1),
         ("one <break time=\"500ms\"/> two", one_two.0, one_two.1),
-        ("one <break strength=\"weak\"/> two", "wˈɒn tˈuː\n", "w'0n t'u:\n"),
+        (
+            "one <break strength=\"weak\"/> two",
+            "wˈɒn tˈuː\n",
+            "w'0n t'u:\n",
+        ),
         ("hello <break/>", "həlˈəʊ\n\n", "h@l'oU\n\n"),
     ]);
 }
 
 fn samples(text: &str) -> usize {
-    let path = std::env::temp_dir().join(format!("ssml_emph_{}_{}.wav", std::process::id(), text.len()));
+    let path = std::env::temp_dir().join(format!(
+        "ssml_emph_{}_{}.wav",
+        std::process::id(),
+        text.len()
+    ));
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-m", "-v", "en", "-w"])
         .arg(&path)
@@ -61,8 +72,7 @@ fn samples(text: &str) -> usize {
 /// reads; sample counts are `(bytes - 44) / 2` of `espeak-ng -m -v en -w`.
 #[test]
 fn emphasized_words_take_stress_six() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let cases = [
@@ -87,9 +97,21 @@ fn emphasized_words_take_stress_six() {
 #[test]
 fn emphasis_phonemes_follow_c() {
     check(&[
-        ("say <emphasis>no</emphasis>", "sˌeɪ nˈəʊ\n", "s,eI_! n'oU\n"),
-        ("<emphasis><s>hello</s></emphasis>", "\nhəlˈəʊ\n\n", "\n_!h@l'oU\n\n"),
-        ("<emphasis>big dog</emphasis> runs", "bˈɪɡ dˈɒɡ ɹˈʌnz\n", "_!b'Ig_! d'0g r'Vnz\n"),
+        (
+            "say <emphasis>no</emphasis>",
+            "sˌeɪ nˈəʊ\n",
+            "s,eI_! n'oU\n",
+        ),
+        (
+            "<emphasis><s>hello</s></emphasis>",
+            "\nhəlˈəʊ\n\n",
+            "\n_!h@l'oU\n\n",
+        ),
+        (
+            "<emphasis>big dog</emphasis> runs",
+            "bˈɪɡ dˈɒɡ ɹˈʌnz\n",
+            "_!b'Ig_! d'0g r'Vnz\n",
+        ),
         (
             "<emphasis>1</emphasis> or <emphasis>2</emphasis>",
             "wˈɒn ɔː tˈuː\n",
@@ -100,5 +122,9 @@ fn emphasis_phonemes_follow_c() {
 
 #[test]
 fn prosody_does_not_end_the_clause() {
-    check(&[("<prosody pitch=\"high\">up there</prosody>", "ˌʌp ðˈeə\n", ",Vp D'e@\n")]);
+    check(&[(
+        "<prosody pitch=\"high\">up there</prosody>",
+        "ˌʌp ðˈeə\n",
+        ",Vp D'e@\n",
+    )]);
 }

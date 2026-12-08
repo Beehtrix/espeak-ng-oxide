@@ -1,13 +1,14 @@
 // Vulgar fraction characters are symbols the dictionary names, not "1/2".
 // A language without an entry switches to English for the symbol, as in C.
 // Expected strings are C espeak-ng master output.
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(cases: &[(&str, &str, &str)]) {
     for (lang, text, expected) in cases {
-        let Ok(t) = Translator::new_default(lang) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         assert_eq!(&t.text_to_ipa(text).unwrap(), expected, "{lang} {text}");
     }
@@ -28,7 +29,10 @@ fn half_is_read_from_the_dictionary() {
 
 #[test]
 fn language_without_an_entry_switches_to_english() {
-    check(&[("es", "½", "(en)ɐ hˈɑːf(es)"), ("tr", "½", "(en)ɐ hˈɑːf(tr)")]);
+    check(&[
+        ("es", "½", "(en)ɐ hˈɑːf(es)"),
+        ("tr", "½", "(en)ɐ hˈɑːf(tr)"),
+    ]);
 }
 
 #[test]

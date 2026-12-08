@@ -38,20 +38,35 @@ impl FormantTarget {
     /// Construct a new `FormantTarget` from its parameters (const-friendly).
     #[allow(clippy::too_many_arguments)]
     pub const fn new(
-        f1: f64, f2: f64, f3: f64,
-        bw1: f64, bw2: f64, bw3: f64,
+        f1: f64,
+        f2: f64,
+        f3: f64,
+        bw1: f64,
+        bw2: f64,
+        bw3: f64,
         dur_ms: f64,
-        voiced_frac: f64, noise_frac: f64, amp: f64,
+        voiced_frac: f64,
+        noise_frac: f64,
+        amp: f64,
     ) -> Self {
-        FormantTarget { f1, f2, f3, bw1, bw2, bw3, dur_ms, voiced_frac, noise_frac, amp }
+        FormantTarget {
+            f1,
+            f2,
+            f3,
+            bw1,
+            bw2,
+            bw3,
+            dur_ms,
+            voiced_frac,
+            noise_frac,
+            amp,
+        }
     }
 }
 
 /// Silence target (used for pauses and unknown phonemes).
 pub const SILENCE: FormantTarget = FormantTarget::new(
-    500.0, 1500.0, 2500.0,
-    200.0, 300.0, 400.0,
-    80.0, 0.0, 0.0, 0.0,
+    500.0, 1500.0, 2500.0, 200.0, 300.0, 400.0, 80.0, 0.0, 0.0, 0.0,
 );
 
 /// IPA pattern → FormantTarget table.
@@ -60,6 +75,7 @@ pub const SILENCE: FormantTarget = FormantTarget::new(
 /// multi-character phonemes (digraphs, diphthongs, long vowels) win over their
 /// single-character components.  Entries are ordered longest-to-shortest within
 /// each phoneme family.
+#[rustfmt::skip]
 pub static IPA_TARGETS: &[(&str, FormantTarget)] = &[
     // ═══════════════════════════════════════════════════════════════════════
     // Affricates (must precede their component fricatives)

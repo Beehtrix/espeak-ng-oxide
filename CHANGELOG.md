@@ -9,12 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Synthesizer::synthesize_clauses_each` hands each clause's audio to a callback as it renders and stops when the callback returns true. Without a data directory it renders everything first and calls the callback once (#27).
+- `tests/sonic_oracle.rs` (ignored; set `SONIC_SRC` to a directory holding `sonic.c` and `sonic.h`; needs a C compiler) compares `change_tempo` and `change_pitch` in `synthesize::tempo` with C Sonic on length, fundamental frequency and level.
 - `tests/parity/parity.py` builds two versions of the port, runs seeded and known inputs through both and through C espeak-ng, and reports what the newer version breaks.
 - `scripts/publish.sh --max-runtime SECS` stops before a publish overruns the budget and exits 75. `release.yaml` publishes through five chained `publish-crates.yaml` chunks, so the first release of 126 new crates fits the 6-hour job cap (#75).
 - Every data crate ships a `README.md`, so its crates.io page has content. `scripts/generate_dict_crates.py` writes them for the generated crates.
 - Documentation site at <https://zirekhq.github.io>, built from `docs/` (Antora component `espeak-ng-oxide`). The `Notify docs site` workflow rebuilds it on `docs/**` changes and on release; `espeak-ng-oxide` logo.
 - The `Zizmor` workflow audits the GitHub Actions workflows on every PR, forks included, and fails on findings.
 - The workflows pin `dtolnay/rust-toolchain` to `v1`; the previous commit had left the action's history and could be garbage-collected.
+- `set_phoneme_input` on `EspeakNg`, `AsyncSynth` and `Translator` makes translation take `[[ ]]` as phoneme input (#104).
+- The command-line page documents `--compile`, `-X` and how to edit and test pronunciation rules (#94).
 
 ### Fixed
 
@@ -24,9 +28,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
+- **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
+
+### Fixed
+
+- Each render inside `with_isolated_state` starts from fresh synthesizer state, so two calls in one closure return the same audio as one call each (#28).
+- `synth_streaming_with_events`, `synth_streaming_texts` and `synth_streaming_texts_with_events` deliver SSML clause by clause and stop rendering at the clause the callback refuses, instead of rendering the whole document first. With sound icons or post tempo or pitch they still render first, as does `synth_streaming` with markup (#27).
+- Corrupt formant data wraps in the harmonic synthesizer as C's `int` arithmetic does, instead of panicking in debug builds (#45).
+- A punctuation sound icon whose file fails to load is tried once per render, not once per occurrence of its character (#165).
+- `espeak_SetPhonemeTrace` lines sent to stderr are flushed per line, so an aborting process keeps them as C does (#49).
+- `espeak_SetVoiceByProperties` ranks voices by gender, age and variant as C's `SelectVoice` does; before, it used language, name and variant only (#41).
+- `capi/scripts/package.sh` installs the `.dylib` as `libespeak-ng.1.dylib` and `libespeak-ng.dylib` on macOS instead of failing on the `.so` copy; the macOS path is untested (#43).
+- `espeak_SetVoiceByProperties` keeps MBROLA voices among the candidates when `identifier` starts with `mb/`, as C's `SelectVoice` does. `capi/scripts/package.sh` resolves a relative prefix to an absolute path before it records the macOS install name and the `.pc` prefix.
+- A panic in an `AsyncSynth` callback no longer hangs `synchronize` or later speech, and a poisoned lock no longer panics other callers (#53).
+- A failed CLI, probe or engine run now fails the test, fuzz target, tool or benchmark that made it, and a masked difference from C that disappears fails its test. Debug tests that asserted nothing are gone, and `french_numbers` compares whole outputs with C (#150).
+- The README, contributing guide, site and doc comments match the code on the data directory order, features, project layout, voice variants, panics and the golden ratchets' C requirement, and the missing safety notes are written (#152).
+- The bundled-data examples delete only the temp directory they created, and `benches/bench.sh` reads this run's results from Cargo's target directory or fails. Five one-off debug examples and stale stub text are gone (#153).
+- A zero-length or unreadable `phondata` file fails with an error that names the file; before, synthesis exited 0 with shorter audio (#102).
+- Public functions no longer panic on extreme arguments: `set_parameter_relative`, a huge `WordGap`, a relative embedded rate, a voice `stressAdd`, an MBROLA line with a multibyte character at column 39, syllable stress of 8 or more in `calc_pitches`, and `change_tempo` at a sample rate below 65 Hz or a near-zero speed. `utf8_encode_one` returns `None` for a short buffer or a non-scalar code point, where it returned a byte count and panicked (#146).
+- `scripts/publish.sh` exits non-zero for an unknown `--from` crate, a failing `cargo metadata` or a failing index query. Its preflight also fails when a data file has no owning data crate or two (#148).
+- `--write-ceilings` of the golden, WAV and lint ratchets refuses to raise a ceiling; the golden ones take `--allow-raise`. The lint ratchet fails when a lint has no ceiling, and the parity gate reports a deleted ceiling key (#149).
+- The Linux golden workflow runs every test target instead of a hand-kept list that missed 100 test files, and a release waits for it. CI's `cargo test` commands use `--locked`, and the lint job pins `clippy-sarif` and `sarif-fmt` (#151).
+- The harmonic-table squaring in the built-in synthesizer is computed in 64 bits, so very loud overlapping formant peaks cannot overflow it.
+- The engine reads the installed voice list once per synthesis call and loads the `+variant` parameters once per voice it builds; other modules still read these files themselves.
+- The `bundled-espeak` build verifies the SHA-256 of the downloaded espeak-ng source and refuses a file that does not match.
+- A release runs the CI jobs on the released commit first, and CI now runs the `bundled-data` tests, which no workflow ran before.
+- CI now runs the `wav-analysis` tests (#126), the parity tests that waited for `ESPEAK_DATA_PATH` read the repository's data (#127), and the oracle comparison tests fail on `NotImplemented` (#128).
+- Integration tests that skipped because one data file was missing now skip only when `espeak-ng-data/` is absent, and fail otherwise (#125). The C ABI tests do the same for their data directory.
+- Unit tests that skipped because one data file was missing now skip only when `espeak-ng-data/` is absent, and read only the repository's data, not an installed copy (#141).
+- `analysis::Pcm::parse_wav` returns an error for a truncated or short `fmt ` chunk instead of panicking or skipping it, and rejects non-PCM formats, including an extensible `SubFormat`. `Pcm::pitch_track` ends when `hop` or `fmin` is 0; `energy_envelope` and `avg_spectrum` no longer overflow on a huge `hop`.
+- `--compile-phonemes` refuses to replace the `phontab` of a data directory that holds a `phonindex`. It rebuilds the table only, so overwriting an installed one garbled all later synthesis.
+- With the `c-oracle` feature, `text_to_pcm` returns the port's audio instead of the C binary's, so the audio parity tests no longer compare C with C.
+- `cargo clippy` passes with the `c-oracle` feature.
+- A voice with a long or negative `echo` delay no longer panics (#16). C writes outside its echo buffer here; the port drops a write past the end, wraps, and treats a negative delay as none. A huge `VoiceParams::echo_delay_samples` and large relative embedded-command values no longer overflow.
+- `mbrola::synthesize` feeds the phoneme script while reading audio, so a long script no longer deadlocks.
+- `mbrola` runs with `-e` as in C, so a diphone the database lacks no longer cuts the audio short. A failed run is now an error instead of partial or empty audio.
+- MBROLA voices installed system-wide (such as apt's `/usr/share/mbrola/en1/en1`) are found: `mbrola::find_database` follows C's lookup order, including `XDG_DATA_DIRS`, and accepts only non-empty files, falling back last to `<db>` in the current directory. Like C, it no longer looks for `mbrola/<db>/<db>`, `mbrola/voices/<db>` or `voices/mb/<db>` under the eSpeak data directory.
+- `mb-*` voices write audio at the diphone database's sample rate (16 kHz for `en1`) instead of the built-in synthesizer's 22050 Hz, which played it fast and high. New: `mbrola::synthesize_with_rate`.
+- `tokio_synth::synth` returns an error when its task panics or is cancelled, instead of empty audio at 0 Hz.
+- Compiling a dictionary no longer drops the last character of a multi-word replacement ("grinning face" became "grinning fac"). A single-word replacement is now cut at the same length as a longer one, and the cut counts bytes as in C, so it may split a character.
+- A truncated or malformed dictionary rule no longer panics rule matching.
+- A file that `SoundIconTable::load_file` cannot load no longer occupies one of the 80 table slots, as in C `LoadSoundFile2`.
+- Tests that passed without running now fail instead: the C event transcripts and reading events stopped silently at the first error, unit and integration tests that looked only in `/usr/share/espeak-ng-data` now read the repository's data, a voice that failed to load was dropped, and a cancel test could hang.
+- A thousands-separated number of more than 32 digits that starts with 0, and a huge signed SSML `<prosody rate>`, also when a `<break>` follows it, no longer overflow. Debug builds panicked on both; release builds now group such numbers differently.
+- Voice selection wraps the variant list to its first entry, as C `SelectVoice` does, so a request by gender or variant number picks the same voice as C.
+- The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
+- The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
+- `-m` and `translate_next_clause` (`espeak_TextToPhonemes`) end a clause at a dot before a lower-case word in the languages C does (`ka`, `mto`, `xex`) instead of reading on or naming the dot. Plain-text event positions in those languages follow the same clauses (#104).
+- Phoneme events for the pauses of a clause that holds only an embedded command report the position after the clause text, as C does, instead of 0 (#104).
+- A `?` or `‘` directly behind an embedded command is no longer read as an apostrophe through the command's letter, as in C (#104).
+- A `-` behind an embedded command keeps the command's pause, and one that opens a clause before a digit reads as "minus", as in C (#104).
+- A number behind a dash or bracket that opens a clause is no longer preceded by a word break when a blank stands between them, as in C (#104).
+- An emphasized letter that is read by name, such as a Chinese character in an English voice, no longer takes the emphasis stress or lowers the word before it, as in C (#104).
+- An emphasized symbol that is read by name, such as `+` or `#`, has the short pause before it that C gives every emphasized word (#104).
+- An emphasized word that is read in another language now keeps its emphasis stress and pause, a symbol glued behind an emphasized word or number has a pause of its own, as does an emphasized symbol named by another language, and the pause falls between two words read in the same other language, as in C (#104).
+- A tone language no longer lowers the stress before an emphasized word, as in C (#129).
+- An emphasized symbol that another language names, such as `~` in an Amharic voice, no longer lowers the word before it, as in C (#130).
+- A silent character behind a clause-opening bracket or dash no longer leaves a word break before a number, as in C (#137).
+- Reader path: brackets glued to an opening dash, or to an announced bracket, share one pause as in C, instead of dropping or adding one (#134).
+- Reader path: a silent word under emphasis, such as a quote or bracket, gets C's short pause before it (#131).
+- Reader path: an emphasized word, or a symbol read as words such as `+`, from another language lowers the stress of the word before it, as in C (#130).
+- Reader path: a silent character or bracket counts as a word, as in C: the pause behind it is kept, the word before it is not at the clause end, and a language switch closes on its own word (#143).
+- Reader path: quote and dash pauses with no word between them keep the longest instead of adding up, and a number behind a clause-opening silent character has no word break, as in C (#143).
+- A letter written against a number is read by the rules that look for the digit, as in C: `3a dog` keeps its letter name, and `5s` and `2000s` end in `z` instead of "ess". Also changes plain-text output (#144).
+- Reader path: a word the rules abandon and respell letter by letter drops the pause of a bracket, quote or dash before it, as in C (#145).
+- A quote inside a dictionary's replacement text pauses the next word, as in C: `mt km x` (#159).
+- Reader path: a bracket or quote glued after an apostrophe pauses on its own, as in C: `x ') c` (#161).
+- Reader path: a clause of silent marks ends its line after its pauses, as in C: `a,\n(')`.
+- Phonemes typed in `[[ ]]`, and the punctuation names the SSML reader writes that way, keep their unstressed vowels, as in C: Portuguese no longer reads the announced name of `)` with reduced vowels (#104).
+- Phoneme events raised before a synthesis call's first word keep the source position the previous call on the same engine ended at. C's `Generate` carries it the same way, but across the whole process (#104).
+- With phoneme input on, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).
+- A hanzi spelled out with SSML `say-as` on `cmn` and `yue` no longer has its pinyin or jyutping replacement text decoded as phoneme codes; a few, such as `雄` and `兒` on `cmn`, still differ from C. Phoneme programs that test for the first or second vowel count the phonemes as earlier programs left them, as C does (#104).
+- Phoneme conditions on the first or second vowel apply to consonants as C does (Malayalam word-final chillu `ൿ` ends in `k`), and a spelled text-mode letter adds its rules reading after its name (`xex` `dd`). Both also change plain-text output (#104).
+- `-m`, start-position speaking and `translate_message` keep only 10 ms after a text that ends in a clause of nothing but `_`, and count a sentence for a clause holding only a non-ASCII space such as U+2009, as C does (#104).
+- A spaced or doubled dash adds no second pause while an earlier bracket or dash pause still waits for a word, so `a --- --- b`, `a ---- ---- b` and `a (- -- b` pause as C does. Also changes plain-text output (#104).
+- A dash between blanks pauses only when a space is on both sides, so `a -\n b`, `a -\tb` and `a ---\n- b` pause as C does. Blanks after a newline count as that newline. A dash next to a blank line keeps its pause in plain text, where C ends a clause instead. Also changes plain-text output (#104).
+- An embedded command between two brackets or quotes, as in ``` ` <cmd>{ ```, adds no extra short pause, as in C. Also changes plain-text output (#104).
+- `-m`, start-position speaking and `translate_message` report word and sentence events as C does for a word that opens with an inserted phoneme (`ru` `рот`, `=`) and for the later parts of some multi-word entries after leading marks, such as `pl` `- . =` (#104).
+- A two-word announced name is one word of phoneme text, as C writes it, so its second part is reported one character on (#104).
+- An announced punctuation name keeps its word length after an announced bracket (`>b`), and one with no source position keeps the position of the clause before in phoneme events, as C does (#104).
+- `-m`, start-position speaking and `translate_message` take word event positions and lengths from the words C cuts from the clause (`CalcWordLength`), including words whose letters a voice replaces (`hr`) and spelled words (#104).
+- U+0085 counts as a space, as in C. A few plain-text inputs holding it report some word positions further from C until plain text moves to the same clause path (#104).
+- `-m`, start-position speaking and `translate_message` report a word event for every letter of a word spelled out in another language (`mt` `שלום`), not only the first (#104).
+- With `--punct` or `--capitals`, `-m`, start-position speaking and `translate_message` say each mark and capital once, and name a mark the language lacks in English, as C does; phoneme input after `_^_<lang>` is read from that language's phoneme table (#104).
+- `--punct=<list>` on the command line no longer matches non-ASCII marks and reads at most 99 bytes, as C does (#104).
+- An unknown mnemonic ends a `[[ ]]` word's phonemes, as in C, instead of being skipped, so a mark with no name in any language is silent under `--punct`. Also changes plain-text phoneme input and dictionary compilation (#104).
+- The same paths keep the word event after a number whose reading ends in a pause (`ja` `3 b`) and for a switched word whose stress mandarin tone sandhi drops (`cmn` `好 x`) (#104).
+
+### Changed
+
+- **Breaking:** `[[ ]]` is text unless phoneme input is switched on, as in C without `espeakPHONEMES`. Rust callers that pass phoneme input, including to `Translator::text_to_ipa` and `translate_to_codes`, now call `set_phoneme_input(true)`; the free functions `tokenize` and `tokenize_opts` read the brackets as text unless `NumberGrammar::phoneme_input` is set. The C ABI follows the `espeakPHONEMES` flag of the last synthesis call, in `espeak_TextToPhonemes` and the phoneme trace too. The command line still switches it on (#104).
 - `--max-runtime` holds back a verify build and the index wait (`VERIFY_MARGIN_SECS`, `INDEX_TIMEOUT`) before it starts a publish. A release chunk reports `remaining`, and `release.yaml` skips the chunks after the one that finished; `tests/publish/budget.sh` runs in CI against stub `cargo` and `curl`.
 - The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
 - macOS tests run in the nightly `macOS nightly` workflow instead of on every push and pull request, because hosted macOS runners often never pick up the job (#92).
+- Library tests that load voices through the shared `tests/repo_data` helper skip only when `espeak-ng-data/` is absent and fail on any other construction error. The converted tests also fail on translation and synthesis errors; the `wav-analysis` tests fail on empty or too-short audio and on missing voiced frames instead of skipping.
+- The parity and golden scripts mark their MD5 and SHA-1 digests as not used for security; the values are unchanged.
+
+### Removed
+
+- Twenty one-off `debug_*` examples left from early porting; `debug_symbol` and `debug_suffix` stay.
+- The library no longer reads the debugging variables `ESPEAK_DEBUG_RULES`, `ESPEAK_RS_DEBUG_STRESS`, `ESPEAK_RS_SPDUMP` and `ESPEAK_RS_DUMP_FRAMES`, so it prints nothing and writes no file on their account. `scripts/dump_c_frames.sh` and `scripts/compare_frames.py`, which compared the frame dumps, are removed.
+- `scripts/publish_all_crates.py`; publish with `scripts/publish.sh` (#148).
 
 ## [0.3.0] - 2026-12-01
 

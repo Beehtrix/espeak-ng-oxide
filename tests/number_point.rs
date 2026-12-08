@@ -1,12 +1,13 @@
 // A point between digits that is not the language's decimal separator, and a
 // continued decimal point (`1.2.3`).  Expected strings are C espeak-ng master.
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn check(cases: &[(&str, &str, &str)]) {
     for (lang, text, expected) in cases {
-        let Ok(t) = Translator::new_default(lang) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
         assert_eq!(&t.text_to_ipa(text).unwrap(), expected, "{lang} {text}");
     }
@@ -39,6 +40,10 @@ fn continued_decimal_point_fuses_to_the_previous_number() {
     check(&[
         ("en", "1.2.3", "wˈɒn pɔɪnt tˈuːpɔɪnt θɹˈiː"),
         ("en", "2.0.1", "tˈuː pɔɪnt zˈiəɹəʊpɔɪnt wˈɒn"),
-        ("en", "10.25.2024", "tˈɛn pɔɪnt tˈuː fˈaɪvpɔɪnt tˈuː zˈiəɹəʊ tˈuː fˈɔː"),
+        (
+            "en",
+            "10.25.2024",
+            "tˈɛn pɔɪnt tˈuː fˈaɪvpɔɪnt tˈuː zˈiəɹəʊ tˈuː fˈɔː",
+        ),
     ]);
 }

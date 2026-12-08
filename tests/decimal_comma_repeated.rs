@@ -4,6 +4,7 @@
 
 #[path = "common/bundled.rs"]
 mod bundled;
+mod repo_data;
 
 fn mnemonics(lang: &str, text: &str) -> Option<String> {
     bundled::mnemonics(lang, lang, text, " ")
@@ -22,8 +23,20 @@ fn check(cases: &[(&str, &str, &str)]) {
 #[test]
 fn second_comma_is_not_spoken() {
     check(&[
-        ("es", "1,234,567", "'uno k,omaDosTj'entos t**,eIntaikw'at**o kinj'Entos sEs,Entaisj'ete"),
-        ("de", "1,23,45", "_'aIns _kOmA: tsv'aI dr'aI f'ynf _|Untf'IrtsIC"),
-        ("nl", "1,234,567", "_! 'e:n _k,Oma: tv#,e: dr,i v,ir v'EIfh,Ond@rt z,e:v@nEnz,Est@x"),
+        (
+            "es",
+            "1,234,567",
+            "'uno k,omaDosTj'entos t**,eIntaikw'at**o kinj'Entos sEs,Entaisj'ete",
+        ),
+        (
+            "de",
+            "1,23,45",
+            "_'aIns _kOmA: tsv'aI dr'aI f'ynf _|Untf'IrtsIC",
+        ),
+        (
+            "nl",
+            "1,234,567",
+            "_! 'e:n _k,Oma: tv#,e: dr,i v,ir v'EIfh,Ond@rt z,e:v@nEnz,Est@x",
+        ),
     ]);
 }

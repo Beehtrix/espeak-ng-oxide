@@ -66,16 +66,23 @@ def record(args: argparse.Namespace) -> None:
         base = ['./target/debug/espeak-ng-rs', '-q', '-x', f'--path={args.data}']
         env = None
     pairs = corpus(args.upstream)
+    failed = 0
     with open(args.out, 'w', encoding='utf-8') as f:
         for lang, text in pairs:
             try:
                 r = subprocess.run(base + ['-v', lang, '--', text],
                                    capture_output=True, text=True, timeout=30, env=env)
                 phonemes = ' '.join(r.stdout.split())
+                if r.returncode != 0:
+                    phonemes = f'<ERROR exit {r.returncode}>'
+                    failed += 1
             except Exception as exc:  # a hang or a crash is a result too
                 phonemes = f'<ERROR {exc}>'
+                failed += 1
             f.write(f'{lang}\t{text}\t{phonemes}\n')
     print(f'{len(pairs)} cases -> {args.out}')
+    if failed:
+        raise SystemExit(f'{failed} cases failed to run')
 
 
 def load(path: str) -> dict[tuple[str, str], str]:

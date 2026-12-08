@@ -3,15 +3,19 @@
 // later group takes the secondary stress with it. Expected strings are
 // espeak-ng master (f0fb11a8) output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(text: &str) -> Option<String> {
-    let t = Translator::new_default("ar").ok()?;
-    t.text_to_ipa(text).ok()
+    let t = repo_data::load(|dir| Translator::new("ar", Some(dir)))?;
+    Some(t.text_to_ipa(text).unwrap())
 }
 
 fn check(cases: &[(&str, &str)]) {
-    let Some(_) = ipa("1") else { return };
+    let Some(_) = repo_data::load(|dir| Translator::new("ar", Some(dir))) else {
+        return;
+    };
     for (text, want) in cases {
         assert_eq!(ipa(text).as_deref(), Some(*want), "ar {text}");
     }
@@ -24,7 +28,10 @@ fn conjunction_opening_a_later_group_is_stressed() {
             "222222",
             "mˌiʔatˈaːnwa ʔiθnˈaːnwaʕiʃrˈuːn ʔˈalf wˌamiʔatˈaːnwa ʔiθnˈaːnwaʕiʃrˈuːn",
         ),
-        ("201201", "mˌiʔatˈaːnwa wˈaːħid ʔˈalf wˌamiʔatˈaːnwa wˈaːħid"),
+        (
+            "201201",
+            "mˌiʔatˈaːnwa wˈaːħid ʔˈalf wˌamiʔatˈaːnwa wˈaːħid",
+        ),
         ("300300", "θalˈaːθumˌiʔa ʔˈalf wˌaθalˈaːθumˌiʔa"),
         (
             "12345",
@@ -50,8 +57,14 @@ fn millions_group_is_stressed_on_its_own() {
 #[test]
 fn groups_without_a_leading_conjunction_are_unchanged() {
     check(&[
-        ("123456", "mˈiʔawˌa θalˈaːθawˌaʕiʃrˈuːn ʔˈalf waʔˈarbaʕʕˌumiʔˌawa sˈitːawˌaxamsˈuːn"),
-        ("777777", "sˈabʕʕˌumiʔˌawa sˈabʕʕˌawasˌabʕʕˈuːn ʔˈalf wasˈabʕʕˌumiʔˌawa sˈabʕʕˌawasˌabʕʕˈuːn"),
+        (
+            "123456",
+            "mˈiʔawˌa θalˈaːθawˌaʕiʃrˈuːn ʔˈalf waʔˈarbaʕʕˌumiʔˌawa sˈitːawˌaxamsˈuːn",
+        ),
+        (
+            "777777",
+            "sˈabʕʕˌumiʔˌawa sˈabʕʕˌawasˌabʕʕˈuːn ʔˈalf wasˈabʕʕˌumiʔˌawa sˈabʕʕˌawasˌabʕʕˈuːn",
+        ),
         ("1000", "ʔˈalf"),
     ]);
 }

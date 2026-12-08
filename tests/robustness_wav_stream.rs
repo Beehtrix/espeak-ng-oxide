@@ -26,7 +26,12 @@ fn file_header_sizes_match_the_audio() {
     let text = input("header", 2_000);
     let wav = std::env::temp_dir().join("robustness_wav_header.wav");
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(["-w", wav.to_str().expect("utf8"), "-f", text.to_str().expect("utf8")])
+        .args([
+            "-w",
+            wav.to_str().expect("utf8"),
+            "-f",
+            text.to_str().expect("utf8"),
+        ])
         .env("ESPEAK_DATA_PATH", data())
         .status()
         .expect("run cli");

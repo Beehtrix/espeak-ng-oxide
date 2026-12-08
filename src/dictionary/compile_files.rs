@@ -30,7 +30,11 @@ impl fmt::Display for CompileError {
         match self {
             CompileError::Io { path, error } => {
                 let text = error.to_string();
-                let reason = text.split(" (os error").next().unwrap_or(&text).trim_end_matches('.');
+                let reason = text
+                    .split(" (os error")
+                    .next()
+                    .unwrap_or(&text)
+                    .trim_end_matches('.');
                 write!(f, "Error processing file '{}': {reason}.", path.display())
             }
             CompileError::Invalid(message) => f.write_str(message),
@@ -59,11 +63,19 @@ fn read_source(prefix: &OsStr, part: &str) -> Result<String, CompileError> {
 }
 
 /// The entries of the list files that exist, in the order C reads them.
-fn list_entries(prefix: &OsStr, language: &str, phdata: &PhonemeData) -> Result<Vec<ListEntry>, CompileError> {
+fn list_entries(
+    prefix: &OsStr,
+    language: &str,
+    phdata: &PhonemeData,
+) -> Result<Vec<ListEntry>, CompileError> {
     // Only Chinese declares `langopts.textmode` / `langopts.listx`.
     let chinese = matches!(language, "cmn" | "yue" | "zh" | "zhy");
     // Each file prepends to its hash chains, so the file read last wins.
-    let [second, third] = if chinese { ["list", "listx"] } else { ["listx", "list"] };
+    let [second, third] = if chinese {
+        ["list", "listx"]
+    } else {
+        ["listx", "list"]
+    };
     let mut entries = Vec::new();
     for part in ["roots", second, third, "emoji", "extra"] {
         match read_source(prefix, part) {
@@ -115,7 +127,11 @@ impl CompileVoice {
 
     /// The settings of a voice file.
     pub fn of(voice: &VoiceEntry) -> CompileVoice {
-        CompileVoice::new(&voice.language, voice.dictionary.clone(), voice.phonemes.clone())
+        CompileVoice::new(
+            &voice.language,
+            voice.dictionary.clone(),
+            voice.phonemes.clone(),
+        )
     }
 
     /// The settings of the voice `name` selects, or of `name` taken as a
@@ -123,7 +139,10 @@ impl CompileVoice {
     pub fn named(data_dir: &Path, name: &str) -> CompileVoice {
         let base = crate::translate::split_voice_variant(name).0;
         let entry = voice_file_entry(data_dir, base).or_else(|| find_catalog_voice(base, data_dir));
-        entry.map_or_else(|| CompileVoice::new(base, None, None), |v| CompileVoice::of(&v))
+        entry.map_or_else(
+            || CompileVoice::new(base, None, None),
+            |v| CompileVoice::of(&v),
+        )
     }
 
     fn phoneme_data(&self, data_dir: &Path) -> Result<PhonemeData, CompileError> {

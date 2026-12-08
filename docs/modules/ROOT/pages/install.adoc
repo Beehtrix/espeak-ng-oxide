@@ -54,4 +54,7 @@ cargo build --release
 | `bundled-data` | Embeds the full eSpeak NG data set.
 | `bundled-data-<lang>` | Embeds the phoneme data and one language dictionary.
 | `bundled-espeak` | Downloads and builds eSpeak NG 1.52.0 with CMake for benchmarks. Needs `cmake`, a C compiler, `curl` or `wget`, and `tar`.
+| `parallel` | Adds `EspeakNg::synth_many`, which renders a batch of utterances on the rayon thread pool.
+| `tokio-runtime` | Adds `espeak_ng::tokio_synth`: awaitable `synth` and a streaming `synth_stream`.
+| `wav-analysis` | Adds `espeak_ng::analysis` (WAV I/O, pitch tracking, energy envelope, similarity) and the `spectral` binary. For development and testing.
 |===

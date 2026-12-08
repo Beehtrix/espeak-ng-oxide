@@ -11,9 +11,11 @@ use std::path::Path;
 
 use espeak_ng::EspeakNg;
 
+mod repo_data;
+
 fn data() -> Option<&'static Path> {
-    let d = Path::new("espeak-ng-data");
-    d.join("phontab").exists().then_some(d)
+    repo_data::load(|dir| std::fs::metadata(dir.join("phontab")))
+        .map(|_| Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data")))
 }
 
 #[test]
@@ -54,9 +56,18 @@ fn stress_lengths_change_duration() {
     let base = len("en");
     let scotland = len("en-GB-scotland");
     let lancashire = len("en-GB-x-gbclan");
-    assert!(base > 0 && scotland > 0 && lancashire > 0, "a voice failed to speak");
-    assert!(scotland < base, "Scotland's stressLength is shorter: {scotland} vs {base}");
-    assert!(lancashire > base, "Lancashire's is longer: {lancashire} vs {base}");
+    assert!(
+        base > 0 && scotland > 0 && lancashire > 0,
+        "a voice failed to speak"
+    );
+    assert!(
+        scotland < base,
+        "Scotland's stressLength is shorter: {scotland} vs {base}"
+    );
+    assert!(
+        lancashire > base,
+        "Lancashire's is longer: {lancashire} vs {base}"
+    );
 }
 
 /// A regional voice with no phoneme table of its own falls back to the base

@@ -13,11 +13,11 @@
 
 use std::path::Path;
 
-use crate::error::{Error, Result};
 use super::{
-    N_PHONEME_TAB, N_PHONEME_TAB_NAME, VERSION_PHDATA,
     table::{PhonemeTab, PhonemeTabList},
+    N_PHONEME_TAB, N_PHONEME_TAB_NAME, VERSION_PHDATA,
 };
+use crate::error::{Error, Result};
 
 const PHONEME_TAB_ENTRY_SIZE: usize = 16;
 
@@ -66,26 +66,19 @@ impl PhonemeData {
     /// Mirrors `LoadPhData()` from `synthdata.c`.
     pub fn load(data_dir: &Path) -> Result<Self> {
         let phoneme_tab_data = read_file(data_dir, "phontab")?;
-        let phonindex        = read_file(data_dir, "phonindex")?;
-        let intonations      = read_file(data_dir, "intonations")?;
+        let phonindex = read_file(data_dir, "phonindex")?;
+        let intonations = read_file(data_dir, "intonations")?;
 
         // phondata is the waveform/formant data for espeak's own synthesizer.
         // Phonemization (text -> IPA) never touches it, so the file is
         // optional: when it's missing we load everything the phonemizer needs
         // and leave phondata empty. Synthesis callers must supply it.
-        let phondata = read_file(data_dir, "phondata").unwrap_or_default();
-        let sample_rate = if phondata.is_empty() {
-            DEFAULT_SAMPLE_RATE
-        } else {
-            // A present but truncated header is still a genuine error.
-            if phondata.len() < 8 {
-                return Err(Error::InvalidData("phondata too short".into()));
+        let (phondata, sample_rate) = match read_optional_file(data_dir, "phondata")? {
+            Some(bytes) => {
+                let rate = phondata_sample_rate(&bytes, &data_dir.join("phondata"))?;
+                (bytes, rate)
             }
-            let version = u32::from_le_bytes(phondata[0..4].try_into().unwrap());
-            if version != VERSION_PHDATA {
-                return Err(Error::VersionMismatch { got: version, expected: VERSION_PHDATA });
-            }
-            u32::from_le_bytes(phondata[4..8].try_into().unwrap())
+            None => (Vec::new(), DEFAULT_SAMPLE_RATE),
         };
 
         // Parse phontab
@@ -114,9 +107,10 @@ impl PhonemeData {
     /// Idempotent: calling with the same index twice is a no-op.
     pub fn select_table(&mut self, number: usize) -> Result<()> {
         if number >= self.tables.len() {
-            return Err(Error::InvalidData(
-                format!("phoneme table index {number} out of range (have {})", self.tables.len())
-            ));
+            return Err(Error::InvalidData(format!(
+                "phoneme table index {number} out of range (have {})",
+                self.tables.len()
+            )));
         }
         if usize::try_from(self.current_table) == Ok(number) {
             return Ok(());
@@ -208,7 +202,11 @@ impl PhonemeData {
     pub fn phoneme_code(&self, mnem: u32) -> u8 {
         for slot in self.active.iter().flatten() {
             let (table_idx, entry_idx) = *slot;
-            let Some(ph) = self.tables.get(table_idx).and_then(|t| t.phonemes.get(entry_idx)) else {
+            let Some(ph) = self
+                .tables
+                .get(table_idx)
+                .and_then(|t| t.phonemes.get(entry_idx))
+            else {
                 continue;
             };
             if ph.mnemonic == mnem {
@@ -247,25 +245,20 @@ impl PhonemeData {
     // -----------------------------------------------------------------------
 
     /// Number of loaded phoneme tables.
-    pub fn n_tables(&self) -> usize { self.tables.len() }
+    pub fn n_tables(&self) -> usize {
+        self.tables.len()
+    }
 
     /// Number of intonation tunes (each is 68 bytes).
-    pub fn n_tunes(&self) -> usize { self.intonations.len() / 68 }
+    pub fn n_tunes(&self) -> usize {
+        self.intonations.len() / 68
+    }
 
     /// Raw slice of `phondata` at a byte offset.
     pub fn phondata_at(&self, offset: usize) -> &[u8] {
         self.phondata.get(offset..).unwrap_or_default()
     }
 
-    /// Look up the IPA string for a phoneme by reading its i_IPA_NAME bytecode.
-    ///
-    /// `program` is the index into phonindex (stored in PhonemeTab.program).
-    /// Returns `None` if the FIRST instruction is not i_IPA_NAME.
-    ///
-    /// We only check the FIRST instruction to avoid reading IPA from
-    /// conditional branches in the phoneme program (which require context).
-    /// This correctly handles phonemes like 'r' (program=71, first instn = i_IPA_NAME)
-    /// while ignoring phonemes like 'l' (program=3486, IPA deep in conditionals).
     /// Resolve a phoneme code through synthesis-stage `ChangeIf` instructions.
     ///
     /// Some phonemes (e.g. Russian `o`, `a`) use stress-conditional
@@ -277,25 +270,35 @@ impl PhonemeData {
     /// This implements a simplified version of C's `InterpretPhoneme2`/
     /// `InterpretPhoneme` for the stress-ChangeIf path.
     pub fn resolve_stressed_phoneme(&self, code: u8, is_stressed: bool) -> u8 {
-        let Some(ph) = self.get(code) else { return code };
-        if ph.program == 0 { return code; }
+        let Some(ph) = self.get(code) else {
+            return code;
+        };
+        if ph.program == 0 {
+            return code;
+        }
 
         // STRESS constants (from synthesize.h)
-        const STRESS_IS_DIMINISHED:   u8 = 0;
-        const STRESS_IS_PRIMARY:      u8 = 4;
+        const STRESS_IS_DIMINISHED: u8 = 0;
+        const STRESS_IS_PRIMARY: u8 = 4;
 
         // condition_level[condition] table from StressCondition()
         // condition 0→1, 1→2, 2→4(PRIMARY), 3→15
         const CONDITION_LEVEL: [u8; 4] = [1, 2, 4, 15];
 
-        let stress_level: u8 = if is_stressed { STRESS_IS_PRIMARY } else { STRESS_IS_DIMINISHED };
+        let stress_level: u8 = if is_stressed {
+            STRESS_IS_PRIMARY
+        } else {
+            STRESS_IS_DIMINISHED
+        };
         let prog = ph.program as usize;
         let pi = &self.phonindex;
 
         // Only apply complex bytecode tracing for vowels.
         // Consonant phonemes may also have ChangePhoneme instructions (palatalization etc.)
         // but those are context-dependent and we handle them via letter_bits in the rules engine.
-        if ph.typ != 2 { return code; } // not a vowel
+        if ph.typ != 2 {
+            return code;
+        } // not a vowel
 
         // i_JUMP_FALSE: type=6, instn2>>1 = 4 (0x6800..0x68ff)
         // i_CONDITION type-2 with `thisPh(isMaxStress)` = 0x2884
@@ -306,11 +309,13 @@ impl PhonemeData {
         let mut i = 0usize;
         while i < 16 {
             let off = (prog + i) * 2;
-            if off + 2 > pi.len() { break; }
+            if off + 2 > pi.len() {
+                break;
+            }
             let w = u16::from_le_bytes([pi[off], pi[off + 1]]);
             let instn_type = w >> 12;
             let instn2 = ((w >> 8) & 0xf) as u8;
-            let data_u8 = (w & 0xff) as u8;   // lower 8 bits for phoneme code / jump offset
+            let data_u8 = (w & 0xff) as u8; // lower 8 bits for phoneme code / jump offset
 
             if instn_type == 1 && instn2 < 8 {
                 // ChangeIf(condition, phoneme) — type 1
@@ -412,21 +417,31 @@ impl PhonemeData {
         code // no change
     }
 
+    /// Look up the IPA string for a phoneme by reading its i_IPA_NAME bytecode.
+    ///
+    /// `program` is the index into phonindex (stored in PhonemeTab.program).
+    /// Scans up to 8 instructions (one for a synthesis-only program) and returns
+    /// `None` at a conditional, jump or call, or if no name is found.
     ///
     /// Mirrors the `InterpretPhoneme2(ph->code, &phdata)` path in WritePhMnemonic()
     /// in dictionary.c, which uses NULL context (unconditional path only).
     pub fn phoneme_ipa_string(&self, program: u16) -> Option<String> {
-        if program == 0 { return None; }
+        if program == 0 {
+            return None;
+        }
 
         const I_IPA_NAME: u16 = 0x0d; // i_IPA_NAME from synthesize.h
-        const MAX_SCAN: usize = 8;    // scan up to this many instructions for logic phonemes
+        const MAX_SCAN: usize = 8; // scan up to this many instructions for logic phonemes
 
         let phonindex = &self.phonindex;
         let prog = program as usize;
 
         let first_offset = prog * 2;
-        if first_offset + 2 > phonindex.len() { return None; }
-        let first_instn = u16::from_le_bytes([phonindex[first_offset], phonindex[first_offset + 1]]);
+        if first_offset + 2 > phonindex.len() {
+            return None;
+        }
+        let first_instn =
+            u16::from_le_bytes([phonindex[first_offset], phonindex[first_offset + 1]]);
 
         // Synthesis-only phonemes (i_FMT=0xb000+, i_WAV=0xc000+, etc.) have no
         // conditional IPA logic — scanning forward would bleed into adjacent phoneme
@@ -441,12 +456,14 @@ impl PhonemeData {
         // Scan through up to max_scan instructions looking for i_IPA_NAME.
         for i in 0..max_scan {
             let offset = (prog + i) * 2;
-            if offset + 2 > phonindex.len() { break; }
+            if offset + 2 > phonindex.len() {
+                break;
+            }
 
             let instn = u16::from_le_bytes([phonindex[offset], phonindex[offset + 1]]);
             let instn_type = instn >> 12;
-            let instn2     = (instn >> 8) & 0xf;
-            let data       = (instn & 0xff) as usize;
+            let instn2 = (instn >> 8) & 0xf;
+            let data = (instn & 0xff) as usize;
 
             // Stop scanning if we hit a conditional (types 2/3), jump (type 6),
             // or CALLPH (0x9100, type 9).  These are either context-dependent or
@@ -481,11 +498,10 @@ impl PhonemeData {
                 let n_words = data.div_ceil(2);
                 for j in 0..n_words {
                     let word_off = (prog + i + 1 + j) * 2;
-                    if word_off + 2 > phonindex.len() { break; }
-                    let word = u16::from_le_bytes([
-                        phonindex[word_off],
-                        phonindex[word_off + 1],
-                    ]);
+                    if word_off + 2 > phonindex.len() {
+                        break;
+                    }
+                    let word = u16::from_le_bytes([phonindex[word_off], phonindex[word_off + 1]]);
                     ipa_bytes.push(((word >> 8) & 0xff) as u8);
                     ipa_bytes.push((word & 0xff) as u8);
                 }
@@ -522,28 +538,29 @@ pub fn parse_phontab(data: &[u8]) -> Result<Vec<PhonemeTabList>> {
     for _i in 0..n_tables {
         // 4-byte table header
         if pos + 4 > data.len() {
-            return Err(Error::InvalidData("phontab truncated in table header".into()));
+            return Err(Error::InvalidData(
+                "phontab truncated in table header".into(),
+            ));
         }
         let n_phonemes = data[pos] as usize;
-        let includes   = data[pos + 1];
+        let includes = data[pos + 1];
         pos += 4;
 
         // 32-byte name
         if pos + N_PHONEME_TAB_NAME > data.len() {
             return Err(Error::InvalidData("phontab truncated in table name".into()));
         }
-        let name_buf: &[u8; N_PHONEME_TAB_NAME] = data[pos..pos + N_PHONEME_TAB_NAME]
-            .try_into()
-            .unwrap();
+        let name_buf: &[u8; N_PHONEME_TAB_NAME] =
+            data[pos..pos + N_PHONEME_TAB_NAME].try_into().unwrap();
         let name = PhonemeTabList::parse_name(name_buf);
         pos += N_PHONEME_TAB_NAME;
 
         // n_phonemes × 16-byte entries
         let entries_size = n_phonemes * PHONEME_TAB_ENTRY_SIZE;
         if pos + entries_size > data.len() {
-            return Err(Error::InvalidData(
-                format!("phontab truncated in phoneme entries for table '{name}'")
-            ));
+            return Err(Error::InvalidData(format!(
+                "phontab truncated in phoneme entries for table '{name}'"
+            )));
         }
         let mut phonemes = Vec::with_capacity(n_phonemes);
         for j in 0..n_phonemes {
@@ -553,7 +570,12 @@ pub fn parse_phontab(data: &[u8]) -> Result<Vec<PhonemeTabList>> {
         }
         pos += entries_size;
 
-        tables.push(PhonemeTabList { name, phonemes, n_phonemes, includes });
+        tables.push(PhonemeTabList {
+            name,
+            phonemes,
+            n_phonemes,
+            includes,
+        });
     }
 
     Ok(tables)
@@ -568,6 +590,37 @@ fn read_file(dir: &Path, name: &str) -> Result<Vec<u8>> {
     std::fs::read(&path).map_err(Error::Io)
 }
 
+fn read_optional_file(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
+    let path = dir.join(name);
+    match std::fs::read(&path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(Error::InvalidData(format!(
+            "cannot read {}: {err}",
+            path.display()
+        ))),
+    }
+}
+
+/// The sample rate from a present `phondata` header.
+fn phondata_sample_rate(bytes: &[u8], path: &Path) -> Result<u32> {
+    let word = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .and_then(|b| b.try_into().ok())
+            .map(u32::from_le_bytes)
+            .ok_or_else(|| Error::InvalidData(format!("{} is too short", path.display())))
+    };
+    let (version, rate) = (word(0)?, word(4)?);
+    if version != VERSION_PHDATA {
+        return Err(Error::VersionMismatch {
+            got: version,
+            expected: VERSION_PHDATA,
+        });
+    }
+    Ok(rate)
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -576,12 +629,7 @@ fn read_file(dir: &Path, name: &str) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    // The installed data directory.
-    const DATA_DIR: &str = "/usr/share/espeak-ng-data";
-
-    fn data_available() -> bool {
-        Path::new(DATA_DIR).join("phontab").exists()
-    }
+    const DATA_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
 
     #[test]
     fn phontab_compile_round_trip() {
@@ -624,22 +672,24 @@ mod tests {
         assert_eq!(parsed[1].includes, 1);
         assert_eq!(parsed[1].phonemes[0].mnemonic_str(), "k");
         // Full 16-byte field-level round-trip.
-        assert_eq!(parsed[0].phonemes[0].to_bytes(), tables[0].phonemes[0].to_bytes());
+        assert_eq!(
+            parsed[0].phonemes[0].to_bytes(),
+            tables[0].phonemes[0].to_bytes()
+        );
     }
 
     #[test]
     fn load_phdata_basic() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).expect("load_phdata");
 
-        // Should have loaded 134 tables (value from installed 1.52.0 data)
-        assert_eq!(d.n_tables(), 134, "unexpected table count");
+        // The first byte of the repository's phontab.
+        assert_eq!(d.n_tables(), 141, "unexpected table count");
 
         // Correct sample rate
         assert_eq!(d.sample_rate, 22050);
 
-        // Correct tune count (2312 bytes / 68 = 34)
-        assert_eq!(d.n_tunes(), 34);
+        // Correct tune count (2584 bytes / 68 = 38)
+        assert_eq!(d.n_tunes(), 38);
 
         // phondata version bytes check (already validated internally)
         assert!(d.phondata.len() > 8);
@@ -649,7 +699,6 @@ mod tests {
     // blob. Load a data dir with phondata removed and confirm IPA still works.
     #[test]
     fn load_and_phonemize_without_phondata() {
-        if !data_available() { return; }
         let dir = std::env::temp_dir().join("espeak-ng-rs-no-phondata");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -665,31 +714,34 @@ mod tests {
             .unwrap()
             .text_to_ipa("hello")
             .unwrap();
-        assert!(!ipa.is_empty(), "phonemizer produced no output without phondata");
+        assert!(
+            !ipa.is_empty(),
+            "phonemizer produced no output without phondata"
+        );
     }
 
     #[test]
     fn table_names_include_base() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         assert_eq!(d.tables[0].name, "base");
         assert_eq!(d.tables[1].name, "base1");
         // 'en' table should exist somewhere
-        assert!(d.tables.iter().any(|t| t.name == "en"), "no 'en' table found");
+        assert!(
+            d.tables.iter().any(|t| t.name == "en"),
+            "no 'en' table found"
+        );
     }
 
     #[test]
     fn base_table_phoneme_count() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         // base table has 35 phonemes per the hexdump analysis
         assert_eq!(d.tables[0].n_phonemes, 35, "base table phoneme count");
-        assert_eq!(d.tables[0].includes,   0,  "base table has no parent");
+        assert_eq!(d.tables[0].includes, 0, "base table has no parent");
     }
 
     #[test]
     fn base1_includes_base() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         // base1 includes table index 0 (includes=1 means 1-based)
         assert_eq!(d.tables[1].includes, 1);
@@ -697,7 +749,6 @@ mod tests {
 
     #[test]
     fn phoneme_tab_roundtrip_bytes() {
-        if !data_available() { return; }
         let raw = std::fs::read(Path::new(DATA_DIR).join("phontab")).unwrap();
         let tables = parse_phontab(&raw).unwrap();
 
@@ -721,7 +772,6 @@ mod tests {
 
     #[test]
     fn select_table_en() {
-        if !data_available() { return; }
         let mut d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         let idx = d.select_table_by_name("en").expect("'en' table");
         assert!(idx < d.n_tables());
@@ -732,7 +782,6 @@ mod tests {
 
     #[test]
     fn lookup_pause_phoneme() {
-        if !data_available() { return; }
         let mut d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         d.select_table_by_name("en").unwrap();
         // "_" is the short pause phoneme, code = PHON_PAUSE_SHORT = 10
@@ -742,7 +791,6 @@ mod tests {
 
     #[test]
     fn lookup_unknown_returns_zero() {
-        if !data_available() { return; }
         let mut d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         d.select_table_by_name("en").unwrap();
         assert_eq!(d.lookup_phoneme("???"), 0);
@@ -750,14 +798,12 @@ mod tests {
 
     #[test]
     fn select_nonexistent_table_errors() {
-        if !data_available() { return; }
         let mut d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         assert!(d.select_table_by_name("no_such_language").is_err());
     }
 
     #[test]
     fn find_table_returns_index() {
-        if !data_available() { return; }
         let d = PhonemeData::load(Path::new(DATA_DIR)).unwrap();
         let idx = d.find_table("base").unwrap();
         assert_eq!(idx, 0);

@@ -106,7 +106,8 @@ impl MnemonicWriter {
     fn word_boundary(&mut self) {
         // A word boundary flushes whatever stress is pending with it.
         if !self.pending_stress.is_empty() {
-            self.word_units.push(std::mem::take(&mut self.pending_stress));
+            self.word_units
+                .push(std::mem::take(&mut self.pending_stress));
         }
         self.flush_word();
         self.word_gap();
@@ -232,7 +233,11 @@ pub fn format_mnemonics(
     let out = writer.finish();
     // Word boundaries either side of a clause break leave stray spaces at the
     // ends of lines (`'eI \n b'i:` where upstream writes `'eI\nb'i:`).
-    let out: String = out.split('\n').map(str::trim).collect::<Vec<_>>().join("\n");
+    let out: String = out
+        .split('\n')
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\n");
     let empty_clauses = crate::translate::trailing_clause_ends(codes).saturating_sub(1);
     format!("{}{}", out.trim_end(), "\n".repeat(empty_clauses))
 }

@@ -8,10 +8,14 @@
 // phonemes must reproduce `text_to_ipa` exactly, for every language and for
 // text the tokenizer rewrites (numbers, abbreviations, switches).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn tr(lang: &str) -> Option<Translator> {
-    Translator::new(lang, Some(std::path::Path::new("espeak-ng-data"))).ok()
+    let mut t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
+    t.set_phoneme_input(true);
+    Some(t)
 }
 
 /// Joining the words reproduces the flat rendering, and every span that is
@@ -27,7 +31,7 @@ fn words_reproduce_the_flat_rendering() {
         ("en-us", "a ( b ) c"),
         ("en", "[[h@l'oU]] world"),
         ("en", "~ ~ ~ ~"),
-        ("en", "његов hello"),   // a word this language's rules can't read
+        ("en", "његов hello"), // a word this language's rules can't read
         ("de", "3,14 und 1.000 Euro"),
         ("fr", "Les droits de l'homme, 1 234 567."),
         ("ru", "Все люди рождаются свободными 0,25"),
@@ -41,13 +45,8 @@ fn words_reproduce_the_flat_rendering() {
         ("he", "כל בני אדם נולדו בני חורין"),
         ("vi", "Tất cả mọi người sinh ra đều được tự do"),
     ];
-    let mut checked = 0;
     for (lang, text) in cases {
-        let Some(t) = tr(lang) else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
-        };
-        checked += 1;
+        let Some(t) = tr(lang) else { return };
         let flat: Vec<String> = t
             .text_to_ipa(text)
             .unwrap()
@@ -61,8 +60,15 @@ fn words_reproduce_the_flat_rendering() {
             .collect();
         assert_eq!(joined, flat, "{lang}: {text}");
         for w in &words {
-            assert!(!w.phonemes.is_empty(), "{lang}: empty pair for {:?}", w.word);
-            assert!(w.offset + w.length <= text.len(), "{lang}: span past the end");
+            assert!(
+                !w.phonemes.is_empty(),
+                "{lang}: empty pair for {:?}",
+                w.word
+            );
+            assert!(
+                w.offset + w.length <= text.len(),
+                "{lang}: span past the end"
+            );
             if w.length > 0 {
                 assert_eq!(
                     text[w.offset..w.offset + w.length].to_lowercase(),
@@ -72,21 +78,19 @@ fn words_reproduce_the_flat_rendering() {
             }
         }
     }
-    assert!(checked > 0, "no language data at all");
 }
 
 /// The cases upstream's PR calls out: a number expands to several spoken words
 /// under one source token, and the spans stay exact.
 #[test]
 fn one_token_can_map_to_several_spoken_words() {
-    let Some(t) = tr("en-us") else {
-        eprintln!("[SKIP] no en data");
-        return;
-    };
+    let Some(t) = tr("en-us") else { return };
     let text = "Version 2.5 uses .NET.";
     let words = t.text_to_ipa_words(text).unwrap();
-    let pairs: Vec<(&str, &str)> =
-        words.iter().map(|w| (w.word.as_str(), w.phonemes.as_str())).collect();
+    let pairs: Vec<(&str, &str)> = words
+        .iter()
+        .map(|w| (w.word.as_str(), w.phonemes.as_str()))
+        .collect();
     assert_eq!(
         pairs,
         vec![
@@ -116,12 +120,8 @@ fn nothing_to_say_is_no_pairs() {
 #[test]
 fn the_engine_exposes_it_too() {
     use espeak_ng::EspeakNg;
-    let Ok(e) = EspeakNg::builder()
-        .voice("en-us")
-        .data_dir(std::path::Path::new("espeak-ng-data"))
-        .build()
+    let Some(e) = repo_data::load(|dir| EspeakNg::builder().voice("en-us").data_dir(dir).build())
     else {
-        eprintln!("[SKIP] no en data");
         return;
     };
     let words = e.text_to_phoneme_words("hello world").unwrap();

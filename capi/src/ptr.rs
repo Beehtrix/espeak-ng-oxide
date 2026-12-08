@@ -63,7 +63,11 @@ impl Window {
                 (c, at)
             })
             .unzip();
-        Window { text, ends, complete }
+        Window {
+            text,
+            ends,
+            complete,
+        }
     }
 
     /// The byte offset after `consumed` characters; `None` when they include the terminator.
@@ -71,7 +75,13 @@ impl Window {
         if consumed > self.ends.len() {
             return None;
         }
-        Some(consumed.checked_sub(1).and_then(|i| self.ends.get(i)).copied().unwrap_or(0))
+        Some(
+            consumed
+                .checked_sub(1)
+                .and_then(|i| self.ends.get(i))
+                .copied()
+                .unwrap_or(0),
+        )
     }
 }
 
@@ -87,17 +97,27 @@ fn wide_chars(units: &[WChar]) -> impl Iterator<Item = (char, usize)> + '_ {
 
 #[cfg(not(windows))]
 fn wide_chars(units: &[WChar]) -> impl Iterator<Item = (char, usize)> + '_ {
-    units.iter().map(|&u| (char::from_u32(u as u32).unwrap_or(char::REPLACEMENT_CHARACTER), 1))
+    units.iter().map(|&u| {
+        (
+            char::from_u32(u as u32).unwrap_or(char::REPLACEMENT_CHARACTER),
+            1,
+        )
+    })
 }
 
 fn byte_chars(bytes: &[u8], encoding: Encoding, mode: DecodeMode) -> Vec<(char, usize)> {
-    let Ok(mut decoder) = TextDecoder::new(bytes, encoding, mode) else { return Vec::new() };
+    let Ok(mut decoder) = TextDecoder::new(bytes, encoding, mode) else {
+        return Vec::new();
+    };
     let mut left = bytes.len();
     std::iter::from_fn(|| {
         let c = decoder.next_codepoint()?;
         let width = left - decoder.remaining().len();
         left = decoder.remaining().len();
-        Some((char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER), width))
+        Some((
+            char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER),
+            width,
+        ))
     })
     .collect()
 }
@@ -151,8 +171,11 @@ pub unsafe fn text_arg(p: *const c_void, flags: u32) -> Option<String> {
         CHARS_16BIT => terminated(p.cast::<u16>()).map(|u| String::from_utf16_lossy(&u)),
         CHARS_8BIT => terminated(p.cast::<u8>())
             .map(|b| decode_bytes(&b, Encoding::Iso8859_1, DecodeMode::Strict)),
-        CHARS_UTF8 => terminated(p.cast::<u8>()).map(|b| decode_bytes(&b, Encoding::Utf8, DecodeMode::Strict)),
-        _ => terminated(p.cast::<u8>()).map(|b| decode_bytes(&b, Encoding::Iso8859_1, DecodeMode::Auto)),
+        CHARS_UTF8 => {
+            terminated(p.cast::<u8>()).map(|b| decode_bytes(&b, Encoding::Utf8, DecodeMode::Strict))
+        }
+        _ => terminated(p.cast::<u8>())
+            .map(|b| decode_bytes(&b, Encoding::Iso8859_1, DecodeMode::Auto)),
     }
 }
 
@@ -163,7 +186,10 @@ fn wide_to_string(units: &[WChar]) -> String {
     }
     #[cfg(not(windows))]
     {
-        units.iter().filter_map(|&u| char::from_u32(u as u32)).collect()
+        units
+            .iter()
+            .filter_map(|&u| char::from_u32(u as u32))
+            .collect()
     }
 }
 
@@ -176,8 +202,11 @@ pub unsafe fn wide_list(p: *const WChar) -> Option<Vec<char>> {
 /// The selection criteria of an `espeak_VOICE` passed by the caller.
 pub struct VoiceCriteria {
     pub name: Option<String>,
+    pub identifier: Option<String>,
     pub language: Option<String>,
-    pub variant: usize,
+    pub gender: u8,
+    pub age: u8,
+    pub variant: u8,
 }
 
 /// # Safety
@@ -187,8 +216,11 @@ pub unsafe fn voice_criteria(spec: *const crate::types::EspeakVoice) -> Option<V
     let s = spec.as_ref()?;
     Some(VoiceCriteria {
         name: c_string(s.name),
+        identifier: c_string(s.identifier),
         language: c_string(s.languages),
-        variant: usize::from(s.variant),
+        gender: s.gender,
+        age: s.age,
+        variant: s.variant,
     })
 }
 

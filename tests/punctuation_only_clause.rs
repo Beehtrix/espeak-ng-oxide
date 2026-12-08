@@ -3,6 +3,8 @@
 // A run of `?` and `!` is one character (the first). Expected strings are from
 // C espeak-ng master f0fb11a8.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 #[test]
@@ -19,11 +21,10 @@ fn punctuation_before_any_word_is_spoken_by_name() {
         ("bs", ":", "dvˈotætʃkæ"),
     ];
     for (lang, text, want) in cases {
-        let Some(t) = Translator::new(lang, None).ok() else {
-            eprintln!("[SKIP] no {lang} data");
-            continue;
+        let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+            return;
         };
-        let got = t.text_to_ipa(text).unwrap_or_default();
+        let got = t.text_to_ipa(text).unwrap();
         assert_eq!(got.trim(), want, "{lang} {text:?}");
     }
 }

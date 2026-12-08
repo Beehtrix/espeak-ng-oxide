@@ -16,21 +16,25 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
+#[path = "build/checksum.rs"]
+mod checksum;
+
 // ---------------------------------------------------------------------------
 // Espeak-ng release to download
 // ---------------------------------------------------------------------------
 
 const VERSION: &str = "1.52.0";
-const TARBALL_URL: &str =
-    "https://github.com/espeak-ng/espeak-ng/archive/refs/tags/1.52.0.tar.gz";
+const TARBALL_URL: &str = "https://github.com/espeak-ng/espeak-ng/archive/refs/tags/1.52.0.tar.gz";
+const TARBALL_SHA256: &str = "bb4338102ff3b49a81423da8a1a158b420124b055b60fa76cfb4b18677130a23";
 
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
 
 fn main() {
-    // Always re-run when build.rs itself changes.
+    // Always re-run when the build script's own sources change.
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/checksum.rs");
 
     let bundled = env::var("CARGO_FEATURE_BUNDLED_ESPEAK").is_ok();
     let c_oracle = env::var("CARGO_FEATURE_C_ORACLE").is_ok();
@@ -111,24 +115,32 @@ fn build_espeak_ng() -> PathBuf {
     let install_dir = out_dir.join(format!("espeak-ng-{VERSION}-install"));
     let stamp = install_dir.join(".build-complete");
 
-    if stamp.exists() {
+    if checksum::is_verified_build(&stamp, TARBALL_SHA256) {
         // Already built – nothing to do.
-        eprintln!("[bundled-espeak] cached build found at {}", install_dir.display());
+        eprintln!(
+            "[bundled-espeak] cached build found at {}",
+            install_dir.display()
+        );
         return install_dir;
     }
 
     eprintln!("[bundled-espeak] building espeak-ng {VERSION} – this may take a minute…");
 
+    remove_leftovers(&out_dir);
     let src_dir = download_and_extract(&out_dir);
     cmake_build(&src_dir, &out_dir, &install_dir);
 
     // Write stamp so subsequent builds skip straight here.
-    fs::write(&stamp, VERSION).unwrap();
-    eprintln!("[bundled-espeak] build complete → {}", install_dir.display());
+    fs::write(&stamp, TARBALL_SHA256).unwrap();
+    eprintln!(
+        "[bundled-espeak] build complete → {}",
+        install_dir.display()
+    );
     install_dir
 }
 
-/// Download the tarball (if needed) and extract it.  Returns the source dir.
+/// Download the tarball (if needed), verify and extract it.  Returns the source dir.
+/// Panics when the digest does not match.
 fn download_and_extract(out_dir: &Path) -> PathBuf {
     let tarball = out_dir.join(format!("espeak-ng-{VERSION}.tar.gz"));
     let src_dir = out_dir.join(format!("espeak-ng-{VERSION}"));
@@ -138,24 +150,49 @@ fn download_and_extract(out_dir: &Path) -> PathBuf {
         download_file(TARBALL_URL, &tarball);
     }
 
-    if !src_dir.exists() {
-        eprintln!("[bundled-espeak] extracting tarball…");
-        let status = Command::new("tar")
-            .args(["-xzf", tarball.to_str().unwrap(), "-C", out_dir.to_str().unwrap()])
-            .status()
-            .expect("[bundled-espeak] `tar` must be available");
-        assert!(status.success(), "[bundled-espeak] tar extraction failed");
-    }
+    checksum::verify_sha256(&tarball, TARBALL_SHA256)
+        .unwrap_or_else(|e| panic!("[bundled-espeak] {e}"));
+    eprintln!("[bundled-espeak] extracting tarball…");
+    let status = Command::new("tar")
+        .args([
+            "-xzf",
+            tarball.to_str().unwrap(),
+            "-C",
+            out_dir.to_str().unwrap(),
+        ])
+        .status()
+        .expect("[bundled-espeak] `tar` must be available");
+    assert!(status.success(), "[bundled-espeak] tar extraction failed");
 
     src_dir
+}
+
+/// Removes what an earlier, unverified or unfinished build left behind, except the
+/// tarball, which is verified again before use.
+fn remove_leftovers(out_dir: &Path) {
+    for suffix in ["", "-build", "-install"] {
+        let dir = out_dir.join(format!("espeak-ng-{VERSION}{suffix}"));
+        if dir.exists() {
+            fs::remove_dir_all(&dir).unwrap_or_else(|e| {
+                panic!("[bundled-espeak] cannot remove {}: {e}", dir.display())
+            });
+        }
+    }
 }
 
 /// Download `url` to `dest` using curl (falling back to wget).
 fn download_file(url: &str, dest: &Path) {
     // Try curl first (available on macOS and most Linux distros).
     let curl_ok = Command::new("curl")
-        .args(["--fail", "--location", "--silent", "--show-error",
-               "--output", dest.to_str().unwrap(), url])
+        .args([
+            "--fail",
+            "--location",
+            "--silent",
+            "--show-error",
+            "--output",
+            dest.to_str().unwrap(),
+            url,
+        ])
         .status()
         .map(|s| s.success())
         .unwrap_or(false);
@@ -175,8 +212,7 @@ fn download_file(url: &str, dest: &Path) {
     assert!(
         wget_ok,
         "[bundled-espeak] failed to download {url}\n\
-         Neither `curl` nor `wget` succeeded.\n\
-         Set ESPEAK_NG_SOURCE_DIR to a pre-extracted source directory to skip the download."
+         Neither `curl` nor `wget` succeeded."
     );
 }
 
@@ -192,8 +228,10 @@ fn cmake_build(src: &Path, out_dir: &Path, install: &Path) {
     eprintln!("[bundled-espeak] cmake configure…");
     let status = Command::new("cmake")
         .args([
-            "-S", src.to_str().unwrap(),
-            "-B", build_dir.to_str().unwrap(),
+            "-S",
+            src.to_str().unwrap(),
+            "-B",
+            build_dir.to_str().unwrap(),
             &format!("-DCMAKE_INSTALL_PREFIX={}", install.display()),
             "-DCMAKE_BUILD_TYPE=Release",
             // Disable optional audio / speech backends that need extra libs.
@@ -213,8 +251,10 @@ fn cmake_build(src: &Path, out_dir: &Path, install: &Path) {
     eprintln!("[bundled-espeak] cmake build (j={jobs})…");
     let status = Command::new("cmake")
         .args([
-            "--build", build_dir.to_str().unwrap(),
-            "--parallel", &jobs.to_string(),
+            "--build",
+            build_dir.to_str().unwrap(),
+            "--parallel",
+            &jobs.to_string(),
         ])
         .status()
         .expect("[bundled-espeak] cmake build failed");
@@ -246,23 +286,27 @@ fn emit_bundled_env(install: &Path) {
         install.join("lib").join("espeak-ng-data"),
         install.join("share").join("espeak-ng-data"),
         // Debian multiarch layout
-        install.join("lib").join("x86_64-linux-gnu").join("espeak-ng-data"),
-        install.join("lib").join("aarch64-linux-gnu").join("espeak-ng-data"),
+        install
+            .join("lib")
+            .join("x86_64-linux-gnu")
+            .join("espeak-ng-data"),
+        install
+            .join("lib")
+            .join("aarch64-linux-gnu")
+            .join("espeak-ng-data"),
     ];
-    let data_dir = candidates
-        .iter()
-        .find(|p| p.exists())
-        .unwrap_or_else(|| {
-            panic!(
-                "[bundled-espeak] could not find espeak-ng-data under {}.\n\
+    let data_dir = candidates.iter().find(|p| p.exists()).unwrap_or_else(|| {
+        panic!(
+            "[bundled-espeak] could not find espeak-ng-data under {}.\n\
                  Searched:\n{}",
-                install.display(),
-                candidates.iter()
-                    .map(|p| format!("  {}", p.display()))
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            )
-        });
+            install.display(),
+            candidates
+                .iter()
+                .map(|p| format!("  {}", p.display()))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    });
     println!("cargo:rustc-env=ESPEAK_NG_DATA={}", data_dir.display());
 
     eprintln!(

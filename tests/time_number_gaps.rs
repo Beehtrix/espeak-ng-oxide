@@ -12,6 +12,8 @@
 // are left out for `no` (its word timing differs from C for `5. b` as well) and for the ja
 // row where an English word follows (the word position differs for `10:30 b` too).
 
+mod repo_data;
+
 #[path = "common/ssml_rows.rs"]
 mod ssml_rows;
 

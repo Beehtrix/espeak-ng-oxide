@@ -359,7 +359,11 @@ impl OrdinalNumbers<'_> {
             }
         }
         if !p.found_ordinal {
-            let key = if k.control & 0x200 != 0 { format!("_{tens}Xf") } else { format!("_{tens}X") };
+            let key = if k.control & 0x200 != 0 {
+                format!("_{tens}Xf")
+            } else {
+                format!("_{tens}X")
+            };
             p.tens = self.lk(&key);
         }
         if p.tens.is_empty() && self.has(NUM_VIGESIMAL) {
@@ -419,10 +423,17 @@ impl OrdinalNumbers<'_> {
             } else {
                 (&p.tens, &p.digits)
             };
-            return ([first.as_slice(), &ph_and, second, &p.ordinal].concat(), true);
+            return (
+                [first.as_slice(), &ph_and, second, &p.ordinal].concat(),
+                true,
+            );
         }
         if self.has(NUM_SINGLE_VOWEL) && !p.digits.is_empty() {
-            let next = if is_stress_code(p.digits[0]) { p.digits.get(1) } else { p.digits.first() };
+            let next = if is_stress_code(p.digits[0]) {
+                p.digits.get(1)
+            } else {
+                p.digits.first()
+            };
             let next_is_vowel = next.is_some_and(|&c| self.is_vowel(c));
             if next_is_vowel && p.tens.last().is_some_and(|&c| self.is_vowel(c)) {
                 p.tens.pop();
@@ -441,7 +452,12 @@ impl OrdinalNumbers<'_> {
     /// C's word separators: hundreds and conjunction, then the tens and units.
     /// C `LookupNum3` with the ordinal bit set; `previous_thousands` says a
     /// higher group has already been spoken.
-    pub(super) fn num3(&self, value: u32, previous_thousands: bool, suppress_null: bool) -> Vec<u8> {
+    pub(super) fn num3(
+        &self,
+        value: u32,
+        previous_thousands: bool,
+        suppress_null: bool,
+    ) -> Vec<u8> {
         let control = 2 | u32::from(previous_thousands);
         let hundreds = value / 100;
         let tensunits = value % 100;
@@ -547,11 +563,17 @@ impl OrdinalNumbers<'_> {
         found
     }
 
-    fn hundred_and(&self, value: u32, hundreds: u32, tensunits: u32, previous_thousands: bool) -> Vec<u8> {
+    fn hundred_and(
+        &self,
+        value: u32,
+        hundreds: u32,
+        tensunits: u32,
+        previous_thousands: bool,
+    ) -> Vec<u8> {
         let mut ph_hundred_and = Vec::new();
         if tensunits > 0 && !(self.ordinal && self.has2(NUM2_MULTIPLE_ORDINAL)) {
-            let wants_and = self.has(NUM_HUNDRED_AND)
-                || (self.has(NUM_HUNDRED_AND_DIGIT) && tensunits < 10);
+            let wants_and =
+                self.has(NUM_HUNDRED_AND) || (self.has(NUM_HUNDRED_AND_DIGIT) && tensunits < 10);
             if (value > 100 || previous_thousands) && wants_and {
                 ph_hundred_and = self.lk("_0and");
             }

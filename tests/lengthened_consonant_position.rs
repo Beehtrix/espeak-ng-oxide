@@ -3,17 +3,16 @@
 // of the previous word. C also writes the lengthener through the consonant's
 // own IPA name. Expected strings are espeak-ng master (f0fb11a8) output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
-fn ipa(lang: &str, text: &str) -> Option<String> {
-    let t = Translator::new_default(lang).ok()?;
-    t.text_to_ipa(text).ok()
-}
-
 fn check(lang: &str, cases: &[(&str, &str)]) {
-    let Some(_) = ipa(lang, "a") else { return };
+    let Some(t) = repo_data::load(|dir| Translator::new(lang, Some(dir))) else {
+        return;
+    };
     for (text, want) in cases {
-        assert_eq!(ipa(lang, text).as_deref(), Some(*want), "{lang} {text}");
+        assert_eq!(t.text_to_ipa(text).unwrap(), *want, "{lang} {text}");
     }
 }
 
@@ -31,13 +30,24 @@ fn word_initial_geminate_moves_to_the_previous_word() {
 
 #[test]
 fn clause_initial_consonant_is_not_doubled() {
-    check("ar", &[("عمرو", "ʕʕmr"), ("عمرو ب", "ʕʕmr bˈaːʔ"), ("ب، عمرو", "bˈaːʔ\nʕʕmr")]);
+    check(
+        "ar",
+        &[
+            ("عمرو", "ʕʕmr"),
+            ("عمرو ب", "ʕʕmr bˈaːʔ"),
+            ("ب، عمرو", "bˈaːʔ\nʕʕmr"),
+        ],
+    );
 }
 
 #[test]
 fn word_internal_geminates_are_unchanged() {
     check(
         "it",
-        &[("mamma", "mˈamma"), ("anno", "ˈanno"), ("la mamma", "la mˈamma")],
+        &[
+            ("mamma", "mˈamma"),
+            ("anno", "ˈanno"),
+            ("la mamma", "la mˈamma"),
+        ],
     );
 }

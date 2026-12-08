@@ -2,11 +2,13 @@
 // is unpronounceable (LOPT_UNPRONOUNCABLE = 0x432), so в plus three consonants
 // is read as a word. Expected strings are espeak-ng master (f0fb11a8).
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 fn ipa(lang: &str, text: &str) -> Option<String> {
-    let t = Translator::new_default(lang).ok()?;
-    t.text_to_ipa(text).ok()
+    let t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
+    Some(t.text_to_ipa(text).unwrap())
 }
 
 #[test]

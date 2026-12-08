@@ -22,7 +22,8 @@ static SPEED_LOOKUP: [u8; 280] = [
 ];
 
 static PAUSE_FACTOR_350: [u8; 25] = [
-    22, 22, 22, 22, 22, 22, 22, 21, 21, 21, 21, 20, 20, 19, 19, 18, 17, 16, 15, 15, 15, 15, 15, 15, 15,
+    22, 22, 22, 22, 22, 22, 22, 21, 21, 21, 21, 20, 20, 19, 19, 18, 17, 16, 15, 15, 15, 15, 15, 15,
+    15,
 ];
 
 static WAV_FACTOR_350: [u8; 101] = [
@@ -81,7 +82,11 @@ impl Speed {
         self.lenmod_factor = 110;
         self.lenmod2_factor = 100;
         self.min_pause = 5;
-        let wpm = if voice.speed_percent > 0 { wpm * voice.speed_percent / 100 } else { wpm };
+        let wpm = if voice.speed_percent > 0 {
+            wpm.saturating_mul(voice.speed_percent) / 100
+        } else {
+            wpm
+        };
         let (x, wpm) = speed_multiplier(wpm);
         if control & 1 != 0 {
             self.set_factors(x, voice);
@@ -92,7 +97,11 @@ impl Speed {
     }
 
     fn set_factors(&mut self, x: i32, voice: &WVoice) {
-        self.len_speeds = [x * voice.speedf1 / 256, x * voice.speedf2 / 256, x * voice.speedf3 / 256];
+        self.len_speeds = [
+            x * voice.speedf1 / 256,
+            x * voice.speedf2 / 256,
+            x * voice.speedf3 / 256,
+        ];
         if x <= 7 {
             self.len_speeds = [x, x - 1, x - 1];
         }
@@ -107,7 +116,11 @@ impl Speed {
             self.lenmod2_factor = 110 - (wpm - 250) / 2;
         }
         let s1 = x * speedf1 / 256;
-        self.wav_factor = if wpm >= 170 { 110 + (150 * s1) / 128 } else { 128 + (128 * s1) / 130 };
+        self.wav_factor = if wpm >= 170 {
+            110 + (150 * s1) / 128
+        } else {
+            128 + (128 * s1) / 130
+        };
         if wpm >= 350 {
             self.wav_factor = WAV_FACTOR_350[(wpm - 350) as usize] as i32;
         }

@@ -21,7 +21,12 @@ const CASES: [Case; 7] = [
     ("uk", "US", "(en)jˌuːˈɛs(uk)", "(en)j,u:'Es(uk)"),
     ("ar", "US", "(en)jˌuːˈɛs(ar)", "(en)j,u:'Es(ar)"),
     ("ru", "US x", "(en)jˌuːˈɛs ˈɛks(ru)", "(en)j,u:'Es 'Eks(ru)"),
-    ("ru", "OK now", "(en)ˌəʊkˈeɪ nˈaʊ(ru)", "(en),oUk'eI n'aU(ru)"),
+    (
+        "ru",
+        "OK now",
+        "(en)ˌəʊkˈeɪ nˈaʊ(ru)",
+        "(en),oUk'eI n'aU(ru)",
+    ),
     ("el", "US", "(en)jˌuːˈɛs(el)", "(en)j,u:'Es(el)"),
     ("ko", "US", "(en)jˌuːˈɛs(ko)", "(en)j,u:'Es(ko)"),
 ];

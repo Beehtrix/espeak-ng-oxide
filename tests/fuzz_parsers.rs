@@ -12,6 +12,9 @@
 //   * a real file with single bytes corrupted,
 // and must return `Ok`/`Err`/`None` rather than unwinding.
 
+mod repo_data;
+
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 /// A tiny deterministic PRNG, so a failure is always reproducible from its seed.
@@ -22,7 +25,10 @@ impl Lcg {
         Lcg(seed.wrapping_mul(6364136223846793005).wrapping_add(1))
     }
     fn next_u8(&mut self) -> u8 {
-        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
         (self.0 >> 33) as u8
     }
     fn bytes(&mut self, n: usize) -> Vec<u8> {
@@ -31,8 +37,7 @@ impl Lcg {
 }
 
 fn data_dir() -> Option<PathBuf> {
-    let d = PathBuf::from("espeak-ng-data");
-    d.join("phontab").exists().then_some(d)
+    repo_data::load(|dir| Ok::<_, Infallible>(dir.to_path_buf()))
 }
 
 fn read(dir: &Path, name: &str) -> Option<Vec<u8>> {
@@ -77,7 +82,6 @@ fn hammer(real: &[u8], mut f: impl FnMut(&[u8])) {
 #[test]
 fn phoneme_table_parser_survives_corrupt_input() {
     let Some(dir) = data_dir() else {
-        eprintln!("[SKIP] no data");
         return;
     };
     let real = read(&dir, "phontab").expect("phontab");
@@ -89,10 +93,7 @@ fn phoneme_table_parser_survives_corrupt_input() {
 #[test]
 fn dictionary_parser_survives_corrupt_input() {
     let Some(dir) = data_dir() else { return };
-    let Some(real) = read(&dir, "en_dict") else {
-        eprintln!("[SKIP] no en_dict");
-        return;
-    };
+    let real = read(&dir, "en_dict").expect("en_dict");
     hammer(&real, |bytes| {
         // Parsing may fail; looking a word up in whatever survived must not.
         if let Ok(dict) = espeak_ng::dictionary::Dictionary::from_bytes("en", bytes.to_vec()) {
@@ -107,7 +108,7 @@ fn dictionary_parser_survives_corrupt_input() {
 #[test]
 fn mbrola_table_parser_survives_corrupt_input() {
     let Some(dir) = data_dir() else { return };
-    let Some(real) = read(&dir, "mbrola_ph/en1_phtrans") else { return };
+    let real = read(&dir, "mbrola_ph/en1_phtrans").expect("en1_phtrans");
     hammer(&real, |bytes| {
         if let Ok(t) = espeak_ng::mbrola::MbrolaTable::parse(bytes) {
             // Round-tripping and looking a name up must be total, too.
@@ -125,7 +126,7 @@ fn mbrola_table_parser_survives_corrupt_input() {
 #[test]
 fn spect_sequence_parser_survives_corrupt_input() {
     let Some(dir) = data_dir() else { return };
-    let Some(real) = read(&dir, "phondata") else { return };
+    let real = read(&dir, "phondata").expect("phondata");
     // `phondata` is large; hammer a representative slice rather than all of it.
     let slice = &real[..real.len().min(64 * 1024)];
     hammer(slice, |bytes| {
@@ -147,7 +148,7 @@ fn spect_sequence_parser_survives_corrupt_input() {
 #[test]
 fn translation_with_a_corrupt_dictionary_does_not_panic() {
     let Some(dir) = data_dir() else { return };
-    let Some(real) = read(&dir, "en_dict") else { return };
+    let real = read(&dir, "en_dict").expect("en_dict");
     let mut rng = Lcg::new(0xC0FFEE);
     for _ in 0..40 {
         let mut copy = real.clone();
@@ -167,10 +168,13 @@ fn translation_with_a_corrupt_dictionary_does_not_panic() {
 
 #[test]
 fn random_bytes_as_text_never_panic_in_the_translator() {
-    let Some(_) = data_dir() else { return };
+    let Some(dir) = data_dir() else { return };
     let mut rng = Lcg::new(0xFEED);
-    for lang in ["en", "de", "fr", "ru", "ar", "cmn", "ja", "hi", "om", "ku", "tr", "vi"] {
-        let Ok(t) = espeak_ng::Translator::new(lang, None) else { continue };
+    for lang in [
+        "en", "de", "fr", "ru", "ar", "cmn", "ja", "hi", "om", "ku", "tr", "vi",
+    ] {
+        let t = espeak_ng::Translator::new(lang, Some(dir.as_path())).unwrap();
+        t.text_to_ipa("a").unwrap();
         for _ in 0..25 {
             let len = (rng.next_u8() as usize) + 1;
             let text = String::from_utf8_lossy(&rng.bytes(len)).into_owned();

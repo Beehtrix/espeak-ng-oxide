@@ -1,5 +1,7 @@
 // Expected strings are espeak-ng 1.52.0 output.
 
+mod repo_data;
+
 use espeak_ng::Translator;
 
 const GROUP: &str = "nˈaɪnti nˈaɪn";
@@ -7,11 +9,7 @@ const HUNDRED: &str = "nˈaɪnhˈʌndɹɪdən";
 const ONE_TO_NINE: &str = "wˈɒntˈuːθɹˈiːfˈɔːfˈaɪvsˈɪkssˈɛvənˈeɪtnˈaɪn";
 
 fn english() -> Option<Translator> {
-    let t = Translator::new("en", None).ok();
-    if t.is_none() {
-        eprintln!("[SKIP] no en data");
-    }
-    t
+    repo_data::load(|dir| Translator::new("en", Some(dir)))
 }
 
 fn nines(scale_words: &[&str]) -> String {
@@ -99,7 +97,9 @@ const C_MASTER_100K: &str = include_str!("fixtures/en_digits_100k_c_master.ipa")
 #[test]
 fn hundred_thousand_digits_match_c_master_without_hanging() {
     let Some(t) = english() else { return };
-    let input: String = (0..100_000).map(|i| char::from(b'1' + (i % 9) as u8)).collect();
+    let input: String = (0..100_000)
+        .map(|i| char::from(b'1' + (i % 9) as u8))
+        .collect();
     let got = t.text_to_ipa(&input).unwrap();
     assert_eq!(got.trim_end(), C_MASTER_100K.trim_end());
 }

@@ -12,17 +12,45 @@ fn run(lang: &str, flag: &str, text: &str) -> String {
         .args(["-q", flag, "-m", "-v", lang, text])
         .output()
         .expect("run");
-    String::from_utf8_lossy(&out.stdout).replace('\n', " ").trim().to_string()
+    String::from_utf8_lossy(&out.stdout)
+        .replace('\n', " ")
+        .trim()
+        .to_string()
 }
 
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 const CASES: [Case; 5] = [
-    ("en", "<speak>word<mark name=\"m\"/>.-next</speak>", "wˈɜːd dˈɒtnˈɛkst", "w'3:d d'0tn'Ekst"),
-    ("it", "<speak>word<mark name=\"m\"/>.-next</speak>", "wˈɔrd nˈekst", "w2'O@-*d _|n'ekst"),
-    ("en", "<speak>a <mark name=\"m\"/>.-next</speak>", "ˈeɪ dˈɒtnˈɛkst", "'eI d'0tn'Ekst"),
-    ("en", "<speak>word<break time=\"1ms\"/>.-next</speak>", "wˈɜːd dˈɒtnˈɛkst", "w'3:d d'0tn'Ekst"),
-    ("en", "<speak>word<mark name=\"m\"/> .-next</speak>", "wˈɜːd dˈɒtnˈɛkst", "w'3:d d'0tn'Ekst"),
+    (
+        "en",
+        "<speak>word<mark name=\"m\"/>.-next</speak>",
+        "wˈɜːd dˈɒtnˈɛkst",
+        "w'3:d d'0tn'Ekst",
+    ),
+    (
+        "it",
+        "<speak>word<mark name=\"m\"/>.-next</speak>",
+        "wˈɔrd nˈekst",
+        "w2'O@-*d _|n'ekst",
+    ),
+    (
+        "en",
+        "<speak>a <mark name=\"m\"/>.-next</speak>",
+        "ˈeɪ dˈɒtnˈɛkst",
+        "'eI d'0tn'Ekst",
+    ),
+    (
+        "en",
+        "<speak>word<break time=\"1ms\"/>.-next</speak>",
+        "wˈɜːd dˈɒtnˈɛkst",
+        "w'3:d d'0tn'Ekst",
+    ),
+    (
+        "en",
+        "<speak>word<mark name=\"m\"/> .-next</speak>",
+        "wˈɜːd dˈɒtnˈɛkst",
+        "w'3:d d'0tn'Ekst",
+    ),
 ];
 
 #[test]

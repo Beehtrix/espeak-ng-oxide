@@ -9,7 +9,9 @@ fn cli(lang: &str, text: &str) -> String {
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run cli");
-    String::from_utf8_lossy(&out.stdout).trim().replace('\n', "|")
+    String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .replace('\n', "|")
 }
 
 fn cases(lang: &str, rows: &[(&str, &str)]) {
@@ -55,10 +57,49 @@ fn thai_digits_keep_their_tones_on_the_vowel() {
 
 #[test]
 fn other_languages_without_a_number_grammar() {
-    cases("mi", &[("10", "t,ahik'ORe_!_|"), ("1234567", "t'ahi_| R,uatOR'u_!fa:_| R,ima,ono_!f'itu_|")]);
-    cases("qu", &[("10", "huktS?'usak_!"), ("1234567", "h'uk ,iskajk,imsa_!t'awa p,itSkas,ukta_!k'antSis")]);
-    cases("uz", &[("10", "b'y*n'o:L_!"), ("1234567", "b'y* 'ykky'UtS_!t'o*t b'eSALt'y_!jet:'y")]);
-    cases("piqd", &[("10", "wa?p'ar-_!"), ("1234567", "w'a? tSa?w'EdZ_!l'oS v'ar-dZ'av_!S'otS")]);
-    cases("xex", &[("10", "n'Enu_!"), ("1234567", "nE dwotjE_!kwa peIljo_!Z'aI")]);
-    cases("quc", &[("10", "j'un_!"), ("1234567", "j'un keb'oxib_!k'ajib jobw'aqib_!w'uqub")]);
+    cases(
+        "mi",
+        &[
+            ("10", "t,ahik'ORe_!_|"),
+            ("1234567", "t'ahi_| R,uatOR'u_!fa:_| R,ima,ono_!f'itu_|"),
+        ],
+    );
+    cases(
+        "qu",
+        &[
+            ("10", "huktS?'usak_!"),
+            (
+                "1234567",
+                "h'uk ,iskajk,imsa_!t'awa p,itSkas,ukta_!k'antSis",
+            ),
+        ],
+    );
+    cases(
+        "uz",
+        &[
+            ("10", "b'y*n'o:L_!"),
+            ("1234567", "b'y* 'ykky'UtS_!t'o*t b'eSALt'y_!jet:'y"),
+        ],
+    );
+    cases(
+        "piqd",
+        &[
+            ("10", "wa?p'ar-_!"),
+            ("1234567", "w'a? tSa?w'EdZ_!l'oS v'ar-dZ'av_!S'otS"),
+        ],
+    );
+    cases(
+        "xex",
+        &[
+            ("10", "n'Enu_!"),
+            ("1234567", "nE dwotjE_!kwa peIljo_!Z'aI"),
+        ],
+    );
+    cases(
+        "quc",
+        &[
+            ("10", "j'un_!"),
+            ("1234567", "j'un keb'oxib_!k'ajib jobw'aqib_!w'uqub"),
+        ],
+    );
 }

@@ -6,6 +6,8 @@
 
 use std::process::Command;
 
+mod repo_data;
+
 fn run(flag: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", flag, "-m", text])
@@ -16,8 +18,7 @@ fn run(flag: &str, text: &str) -> String {
 
 #[test]
 fn full_stop_before_tag_adds_no_empty_clause() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     let cases = [
@@ -36,7 +37,11 @@ fn full_stop_before_tag_adds_no_empty_clause() {
             "stˈɒp\nɡˈəʊ",
             "st'0p\ng'oU",
         ),
-        ("<speak><s>One.</s> <s>Two.</s></speak>", "wˈɒn\n\ntˈuː", "w'0n\n\nt'u:"),
+        (
+            "<speak><s>One.</s> <s>Two.</s></speak>",
+            "wˈɒn\n\ntˈuː",
+            "w'0n\n\nt'u:",
+        ),
     ];
     let bad: Vec<String> = cases
         .iter()

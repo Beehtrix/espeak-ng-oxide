@@ -2,8 +2,9 @@
 // line) for any mark, a spoken name for `!` and `:`, and nothing for a leading
 // `:)`. Expected stdout is from C espeak-ng master f0fb11a8.
 
-use std::path::Path;
 use std::process::Command;
+
+mod repo_data;
 
 fn run(flag: &str, lang: &str, text: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
@@ -24,8 +25,18 @@ const CASES: &[(&str, &str, &str, &str)] = &[
     ("en", "hello . . .", "həlˈəʊ\n\n", "h@l'oU\n\n"),
     ("en", "hello :(", "həlˈəʊ\n\n", "h@l'oU\n\n"),
     ("en", "hello :)", "həlˈəʊ\n\n", "h@l'oU\n\n"),
-    ("en", "hello , world , ,", "həlˈəʊ\nwˈɜːld\n\n", "h@l'oU\nw'3:ld\n\n"),
-    ("en", "hello! !", "həlˈəʊ\nˈɛkskləmˌeɪʃən\n", "h@l'oU\n_:'Ekskl@m,eIS@n_:\n"),
+    (
+        "en",
+        "hello , world , ,",
+        "həlˈəʊ\nwˈɜːld\n\n",
+        "h@l'oU\nw'3:ld\n\n",
+    ),
+    (
+        "en",
+        "hello! !",
+        "həlˈəʊ\nˈɛkskləmˌeɪʃən\n",
+        "h@l'oU\n_:'Ekskl@m,eIS@n_:\n",
+    ),
     ("en", "hello: :", "həlˈəʊ\nkˈəʊlən\n", "h@l'oU\nk'oUl@n\n"),
     ("en", ":)", "kˈəʊlən\n", "k'oUl@n\n"),
     ("de", "Hallo , ,", "hˈaloː\n\n", "h'alo:\n\n"),
@@ -39,8 +50,7 @@ const CASES: &[(&str, &str, &str, &str)] = &[
 
 #[test]
 fn marks_after_the_last_clause_give_one_empty_clause() {
-    if !Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] no data");
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
     for &(lang, text, ipa, x) in CASES {

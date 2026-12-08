@@ -6,6 +6,8 @@
 // Expected values come from `espeak-ng -v <voice> -q -x|--ipa <text>`, `-w out.wav` (sample count
 // and FNV-1a 64 hash of the PCM bytes) and the C library's word and end events, C f0fb11a8.
 
+mod repo_data;
+
 #[path = "common/reading_cases.rs"]
 mod reading_cases;
 
