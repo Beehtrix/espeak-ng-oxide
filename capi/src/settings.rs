@@ -303,6 +303,19 @@ mod tests {
         File,
     }
 
+    /// Removes the temporary voice file even when an assertion panics mid-test.
+    struct TempVoiceFile(PathBuf);
+
+    impl Drop for TempVoiceFile {
+        fn drop(&mut self) {
+            match std::fs::remove_file(&self.0) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => eprintln!("could not remove {}: {e}", self.0.display()),
+            }
+        }
+    }
+
     /// Sample counts from espeak-ng 1.52.0 through its C API, with `espeak_ng_SetRandSeed(1)`,
     /// no `espeakENDPAUSE` and a fresh process per row.  Each engine gets its own fresh state: the process-wide
     /// one is shared with the other tests running at the same time.
@@ -320,11 +333,11 @@ mod tests {
         if !data.join("en_dict").exists() {
             return;
         }
-        let voice_file = std::env::temp_dir().join(format!(
+        let voice_file = TempVoiceFile(std::env::temp_dir().join(format!(
             "espeak_oxide_capi_intonation_{}",
             std::process::id()
-        ));
-        std::fs::write(&voice_file, "name test\nlanguage en\nintonation 2\n")
+        )));
+        std::fs::write(&voice_file.0, "name test\nlanguage en\nintonation 2\n")
             .expect("write the voice file");
         let samples = |ops: &[Op], text: &str| -> usize {
             let globals = SynthGlobals::default();
@@ -353,7 +366,7 @@ mod tests {
                         assert!(
                             crate::ops::select_voice_file(
                                 &mut s,
-                                voice_file.to_str().expect("utf-8 path")
+                                voice_file.0.to_str().expect("utf-8 path")
                             ),
                             "the voice file loads"
                         );
@@ -414,7 +427,6 @@ mod tests {
             .iter()
             .map(|(ops, text, _)| samples(ops, text))
             .collect();
-        std::fs::remove_file(&voice_file).ok();
         for ((ops, text, want), got) in rows.iter().zip(got) {
             assert_eq!(got, *want, "{text:?} after {} ops", ops.len());
         }
