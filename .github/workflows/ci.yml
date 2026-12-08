@@ -28,10 +28,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # The C ABI tests share one probe path, so they stay on `cargo test`.
           - name: test (baseline)
-            command: cargo test --locked
+            command: |
+              cargo nextest run --locked --no-fail-fast -p espeak-ng-oxide
+              cargo test --locked --doc -p espeak-ng-oxide
+              cargo test --locked -p espeak-ng-oxide-capi
           - name: test (c-oracle parity)
-            command: cargo test --locked --features "c-oracle,bundled-espeak"
+            command: |
+              cargo nextest run --locked --no-fail-fast -p espeak-ng-oxide --features c-oracle,bundled-espeak
+              cargo test --locked --doc -p espeak-ng-oxide --features c-oracle,bundled-espeak
+              cargo test --locked -p espeak-ng-oxide-capi --features espeak-ng/c-oracle,espeak-ng/bundled-espeak
           - name: test (bundled data)
             command: cargo test --locked --release -p espeak-ng-oxide --features bundled-data --test bundled_data_complete
           # Without `bundled-data`, so the tests can assert that other languages stay absent.
@@ -42,6 +49,8 @@ jobs:
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      # Keeps debug assertions and overflow checks; unoptimised tests run far longer than the build saves.
+      CARGO_PROFILE_DEV_OPT_LEVEL: 1
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,6 +64,13 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-nextest
 
       - name: Install system dependencies
         run: |
@@ -110,7 +126,10 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # Not nextest: on this runner it was far slower and hit the timeout.
       - name: Tests
         run: cargo test --locked --release --no-fail-fast -p espeak-ng-oxide
 
@@ -138,6 +157,8 @@ jobs:
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build library
         run: cargo build --locked --release -p espeak-ng-oxide --lib --target ${{ matrix.target }}

@@ -72,6 +72,7 @@ jobs:
         with:
           workspaces: fuzz
           shared-key: fuzz-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --version 0.13.2 --locked

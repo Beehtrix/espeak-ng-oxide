@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The `parity` workflow compares every pull request that changes more than documentation with its base, and `main` with its state of a week earlier every night (#185). `parity.py run --shard I/N` and `check.py --shard I/N` split the rows and the golden languages over runners.
+- CI runs the Linux library tests under `cargo-nextest` with lightly optimised debug builds, splits the golden ratchet over four runners and saves build caches only from `main`.
 - `Synthesizer::synthesize_clauses_each` hands each clause's audio to a callback as it renders and stops when the callback returns true. Without a data directory it renders everything first and calls the callback once (#27).
 - `tests/sonic_oracle.rs` (ignored; set `SONIC_SRC` to a directory holding `sonic.c` and `sonic.h`; needs a C compiler) compares `change_tempo` and `change_pitch` in `synthesize::tempo` with C Sonic on length, fundamental frequency and level.
 - `tests/parity/parity.py` builds two versions of the port, runs seeded and known inputs through both and through C espeak-ng, and reports what the newer version breaks.

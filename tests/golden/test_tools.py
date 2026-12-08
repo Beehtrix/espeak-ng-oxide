@@ -369,5 +369,87 @@ class ParityReferenceOutputs(unittest.TestCase):
         self.assertIn("C", self.compare(self.engines(C=self.build("C", says="other")))[1])
 
 
+class GoldenShards(unittest.TestCase):
+    SIZES = {"aa": 900, "bb": 500, "cc": 400, "dd": 100, "ee": 100}
+
+    def setUp(self):
+        self.check = load("tests", "golden", "check.py")
+
+    def shards(self, count):
+        return [self.check.shard_langs(self.SIZES, index, count) for index in range(1, count + 1)]
+
+    def test_every_language_is_in_exactly_one_shard(self):
+        self.assertEqual(sorted(lang for shard in self.shards(3) for lang in shard), sorted(self.SIZES))
+
+    def test_shards_balance_by_corpus_size(self):
+        sizes = [sum(self.SIZES[lang] for lang in shard) for shard in self.shards(2)]
+        self.assertEqual(sorted(sizes), [1000, 1000])
+
+    def test_a_shard_outside_the_count_is_refused(self):
+        for text in ("0/4", "5/4", "x", "1/0"):
+            with self.assertRaises(ValueError, msg=text):
+                self.check.parse_shard(text)
+        self.assertEqual(self.check.parse_shard("2/4"), (2, 4))
+
+    def test_one_shard_cannot_rewrite_the_ceilings(self):
+        done = subprocess.run(
+            [sys.executable, "-I", os.path.join(ROOT, "tests", "golden", "check.py"),
+             "--shard", "1/4", "--write-ceilings"], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("--write-ceilings", done.stderr)
+
+
+class ParityShards(unittest.TestCase):
+    def setUp(self):
+        self.parity = load("tests", "parity", "parity.py")
+
+    def options(self, shard, **given):
+        return argparse.Namespace(shard=shard, langs="en", rows=5, lib_rows=3, **given)
+
+    def keys(self, jobs):
+        return [self.parity.job_key(*job) for job in jobs]
+
+    def test_the_shards_together_run_every_row_once(self):
+        for jobs in (lambda options: self.parity.jobs_for("1", options), self.parity.known_jobs_for):
+            whole = self.keys(jobs(self.options(None)))
+            parts = [key for index in (1, 2, 3) for key in self.keys(jobs(self.options(f"{index}/3")))]
+            self.assertEqual(sorted(parts), sorted(whole))
+
+    def test_a_bad_shard_is_a_setup_failure(self):
+        for text in ("0/3", "4/3", "3", "a/b"):
+            with self.assertRaises(self.parity.SetupError, msg=text):
+                self.parity.shard_of([1, 2, 3], text)
+
+    def test_a_reproduction_command_runs_from_any_checkout(self):
+        options = argparse.Namespace(base="abc", new="def")
+        command = self.parity.repro_command(options, {"lang": "en", "args": [], "text": "a"}, "x")
+        self.assertIn("python3 -I tests/parity/parity.py one", command)
+
+    def test_a_run_saved_without_a_shard_can_still_be_resumed(self):
+        self.assertIn("shard", self.parity.SAVED)
+        self.assertIsNone(self.parity.with_added_defaults({})["shard"])
+
+
+class ParityNeeded(unittest.TestCase):
+    def setUp(self):
+        self.ci = load("tests", "parity", "ci.py")
+
+    def test_documentation_alone_skips_the_comparison(self):
+        self.assertFalse(self.ci.needs_comparison(["README.md", "docs/modules/ROOT/nav.adoc", "tests/golden/GAPS.md"]))
+
+    def test_any_other_path_runs_it(self):
+        for path in ("src/lib.rs", "Cargo.lock", "something/unheard-of", "docs.rs", "src/docs/x.rs", "a.md.rs"):
+            self.assertTrue(self.ci.needs_comparison(["README.md", path]), path)
+
+    def test_an_empty_list_runs_it(self):
+        self.assertTrue(self.ci.needs_comparison([]))
+
+    def test_the_command_reads_nul_separated_paths(self):
+        script = os.path.join(ROOT, "tests", "parity", "ci.py")
+        for given, wanted in ((b"README.md\0docs/a b.png\0", "false"), (b"README.md\0src/a\nb.md.rs\0", "true")):
+            done = subprocess.run([sys.executable, "-I", script], input=given, capture_output=True, timeout=60)
+            self.assertEqual(done.stdout.decode().strip(), wanted)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -378,16 +378,33 @@ def field(result):
 
 # --- Comparison sets ------------------------------------------------------
 
+def shard_of(jobs, shard):
+    """Every count-th job of "index/count", or all of them without a shard."""
+    if shard is None:
+        return jobs
+    try:
+        index, count = (int(part) for part in shard.split("/"))
+    except ValueError:
+        index, count = 0, 0
+    if not 1 <= index <= count:
+        raise SetupError(f"--shard takes I/N with 1 <= I <= N, not {shard!r}")
+    return jobs[index - 1::count]
+
+
 def jobs_for(seed, options):
     langs = options.langs.split(",") if options.langs else rows.LANGS
     cli = [(row, mode) for row in rows.cli_rows(seed, options.rows, langs) for mode in CLI_MODES]
     lib = [(row, "lib") for row in rows.lib_rows(seed, options.lib_rows, langs)]
-    return cli + lib
+    return shard_of(cli + lib, options.shard)
 
 
 def known_jobs():
     cli = [(row, mode) for row in rows.known_cli_rows() for mode in CLI_MODES]
     return cli + [(row, "lib") for row in rows.known_lib_rows()]
+
+
+def known_jobs_for(options):
+    return shard_of(known_jobs(), options.shard)
 
 
 def job_key(row, mode):
@@ -454,7 +471,7 @@ def shrink(text, still_fails):
 
 def repro_command(options, row, mode):
     text = row["text"].encode("unicode_escape").decode("ascii")
-    command = ["python3", "-I", str(HERE / "parity.py"), "one", "--base", options.base, "--new", options.new,
+    command = ["python3", "-I", "tests/parity/parity.py", "one", "--base", options.base, "--new", options.new,
                "--mode", mode, "--lang", row["lang"], f"--text={text}"]
     command += [f"--arg={arg}" for arg in row["args"]]
     if mode == "lib":
@@ -602,7 +619,7 @@ def checkpoint(report, name, produce):
 
 
 def run_comparisons(engines, options, summary, report):
-    summary["known"] = compare_all(engines, known_jobs(), options.jobs, report / "rows-known.jsonl")
+    summary["known"] = compare_all(engines, known_jobs_for(options), options.jobs, report / "rows-known.jsonl")
     print("\nknown cases\n" + table(summary["known"]), flush=True)
     results = list(summary["known"])
     for seed in options.seeds.split(","):
@@ -636,8 +653,13 @@ def failed(summary):
 
 
 SAVED = ("base", "new", "repo", "espeak_repo", "c_build", "c_src",
-         "seeds", "rows", "lib_rows", "langs", "shrink", "perf", "gates", "fresh")
+         "seeds", "rows", "lib_rows", "langs", "shrink", "perf", "gates", "fresh", "shard")
 PATHS = ("repo", "c_build", "c_src")
+
+
+def with_added_defaults(saved):
+    """A saved run, with the arguments that did not exist when it was started."""
+    return {"fresh": False, "shard": None, **saved}
 
 
 def tree_digest(source):
@@ -696,8 +718,7 @@ def restore(options):
     path = report / "run.json"
     if not path.exists():
         raise SetupError(f"{report} holds no saved run")
-    saved = json.loads(path.read_text(encoding="utf-8"))
-    saved.setdefault("fresh", False)
+    saved = with_added_defaults(json.loads(path.read_text(encoding="utf-8")))
     for key in SAVED:
         recorded = saved[key]
         value = Path(recorded) if key in PATHS and recorded else recorded
@@ -806,6 +827,7 @@ def add_run_arguments(run):
     run.add_argument("--rows", type=int, default=6000, help="CLI rows per seed")
     run.add_argument("--lib-rows", type=int, default=6000, help="library rows per seed")
     run.add_argument("--langs", help="comma-separated voices")
+    run.add_argument("--shard", metavar="I/N", help="run part I of N of the rows; the N parts cover every row")
     run.add_argument("--jobs", type=int, default=max(1, os.cpu_count() - 2))
     run.add_argument("--shrink", type=int, default=15, help="regressions to minimise per field")
     run.add_argument("--resume", metavar="RUN_ID",

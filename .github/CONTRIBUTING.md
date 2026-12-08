@@ -26,6 +26,9 @@ Run the gates CI runs:
     cargo test --locked --release -p espeak-ng-oxide-capi
     GH_TOKEN="$(gh auth token)" zizmor .    # after workflow changes; no token skips the online audits
 
+On Linux, CI runs the library tests under `cargo nextest`, one process per test, and builds the
+debug tests with `CARGO_PROFILE_DEV_OPT_LEVEL=1`. Windows stays on `cargo test`, which is much faster there.
+
 CI tests macOS only nightly (`macos-nightly.yml`, #92). If you change file paths, the CLI or `capi`,
 run that workflow on your branch: `gh workflow run macos-nightly.yml --ref <branch>`.
 
@@ -41,6 +44,9 @@ To see what a change breaks against its base and C, run the parity recheck
 
 Once CI has passed on the commit, `--ceilings` can replace `--gates`; [`AGENTS.md`](../AGENTS.md) lists
 the conditions.
+
+The `parity` workflow runs the same comparison on every pull request that changes more than
+`docs/**` and `*.md`; see [`tests/parity/README.md`](../tests/parity/README.md#in-ci).
 
 ## Ratchets only go down
 
