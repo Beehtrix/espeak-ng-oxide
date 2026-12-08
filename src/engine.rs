@@ -625,9 +625,10 @@ impl EspeakNg {
     /// The `intonation` keyword of the selected voice's files, which loading the voice writes to
     /// C's `option_tone_flags`; `None` when they have none.
     pub fn voice_tone_flags(&self) -> Option<i32> {
-        let installed = self.installed_voices();
-        let entry = self.base_voice_entry(&installed);
-        let files = self.voice_file_texts(&self.voice_spec, entry.as_ref());
+        // `voice_file` names the selected voice's file; without one only the `+variant` file the
+        // spec names is read. Listing every installed voice here would parse the whole data
+        // directory on each engine build and voice selection.
+        let files = self.voice_file_texts(&self.voice_spec, self.voice_file.as_ref());
         crate::synthesize::cgen::voicefile::tone_flags(&files)
     }
 

@@ -771,8 +771,11 @@ pub fn voice_file_texts(
                 .join(variant_file_name(v)),
         )
     });
-    base.map(|b| std::iter::once(b).chain(variant).collect())
-        .unwrap_or_default()
+    match base {
+        Some(b) => std::iter::once(b).chain(variant).collect(),
+        // A `+variant` is named by the spec, so its file is readable without the catalog entry.
+        None => variant.into_iter().collect(),
+    }
 }
 
 /// The `intonation <n>` group a language's voice file selects, if any.
