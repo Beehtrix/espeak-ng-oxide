@@ -86,6 +86,26 @@ fn open_clause(kind: &EventKind, ends_seen: usize) -> usize {
     }
 }
 
+/// Adds `ev` to the block of its clause that holds sample `offset`.
+fn attach(blocks: &mut [Block], ev: &Ev, offset: i32, size: usize) {
+    let last = blocks.len() - 1;
+    let ix = (offset.max(0) as usize / size).min(last);
+    blocks[ix].events.push(ev.clone());
+}
+
+/// The first sample of each clause and the sample after its last.
+fn clause_bounds(chunks: &[Vec<i16>]) -> (Vec<i32>, Vec<i32>) {
+    let mut at = 0i32;
+    chunks
+        .iter()
+        .map(|chunk| {
+            let start = at;
+            at += chunk.len() as i32;
+            (start, at)
+        })
+        .unzip()
+}
+
 /// Cut `chunks` (one per clause) into buffers of `size` samples and attach the
 /// events in the order the engine produced them.  An event at an exact buffer
 /// boundary opens the next buffer; the last buffer of a clause also takes the
@@ -93,14 +113,7 @@ fn open_clause(kind: &EventKind, ends_seen: usize) -> usize {
 /// has the buffers of each clause apart.
 pub fn build(chunks: &[Vec<i16>], events: &[Ev], size: usize) -> Vec<Vec<Block>> {
     let size = size.max(1);
-    let mut starts = Vec::with_capacity(chunks.len());
-    let mut ends = Vec::with_capacity(chunks.len());
-    let mut at = 0i32;
-    for chunk in chunks {
-        starts.push(at);
-        at += chunk.len() as i32;
-        ends.push(at);
-    }
+    let (starts, ends) = clause_bounds(chunks);
     let mut parts: Vec<Vec<Block>> = chunks.iter().map(|c| split_chunk(c, size)).collect();
     let mut ends_seen = 0usize;
     for ev in events.iter().filter(|e| e.kind != EventKind::MsgTerminated) {
@@ -108,9 +121,7 @@ pub fn build(chunks: &[Vec<i16>], events: &[Ev], size: usize) -> Vec<Vec<Block>>
         let Some(blocks) = parts.get_mut(k) else {
             continue;
         };
-        let last = blocks.len() - 1;
-        let ix = ((ev.sample - starts[k]).max(0) as usize / size).min(last);
-        blocks[ix].events.push(ev.clone());
+        attach(blocks, ev, ev.sample - starts[k], size);
         ends_seen += usize::from(matches!(ev.kind, EventKind::End(_)));
     }
     parts

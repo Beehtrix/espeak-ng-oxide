@@ -92,14 +92,7 @@ impl Settings {
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
         engine.set_globals(process_globals());
-        let p = &self.params;
-        engine.set_parameter(Parameter::Rate, p[PARAM_RATE]);
-        engine.set_parameter(Parameter::Volume, p[PARAM_VOLUME]);
-        engine.set_parameter(Parameter::Pitch, p[PARAM_PITCH]);
-        engine.set_parameter(Parameter::Range, p[PARAM_RANGE]);
-        engine.set_parameter(Parameter::Capitals, p[PARAM_CAPITALS]);
-        engine.set_parameter(Parameter::WordGap, p[PARAM_WORDGAP]);
-        engine.set_parameter(Parameter::SsmlBreak, p[PARAM_SSML_BREAK]);
+        self.set_speech_params(&mut engine);
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
         engine.set_voice_file(self.voice_file.clone());
@@ -108,6 +101,17 @@ impl Settings {
             self.phoneme_events & PHONEME_IPA != 0,
         );
         Ok(engine)
+    }
+
+    fn set_speech_params(&self, engine: &mut EspeakNg) {
+        let p = &self.params;
+        engine.set_parameter(Parameter::Rate, p[PARAM_RATE]);
+        engine.set_parameter(Parameter::Volume, p[PARAM_VOLUME]);
+        engine.set_parameter(Parameter::Pitch, p[PARAM_PITCH]);
+        engine.set_parameter(Parameter::Range, p[PARAM_RANGE]);
+        engine.set_parameter(Parameter::Capitals, p[PARAM_CAPITALS]);
+        engine.set_parameter(Parameter::WordGap, p[PARAM_WORDGAP]);
+        engine.set_parameter(Parameter::SsmlBreak, p[PARAM_SSML_BREAK]);
     }
 
     fn punct_chars(&self) -> Option<Vec<char>> {

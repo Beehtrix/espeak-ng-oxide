@@ -1,7 +1,7 @@
 // Shared CLI implementation for `espeak-ng` and `espeak-ng-rs` binaries.
 
 use std::collections::VecDeque;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -52,10 +52,10 @@ struct Cli {
     compile: Option<String>,
     /// `--compile-phonemes[=<source>]`: compile a phoneme-table source file into
     /// the binary `phontab`.  `Some("")` = the data dir's `phonemes` file.
-    compile_phonemes: Option<String>,
+    compile_phonemes: Option<OsString>,
     /// `--compile-mbrola=<source>`: compile an MBROLA phoneme-translation source
     /// into `<data>/mbrola_ph/<name>_phtrans`.
-    compile_mbrola: Option<String>,
+    compile_mbrola: Option<OsString>,
     /// `--pho`: write the MBROLA `.pho` phoneme/duration/pitch script instead of
     /// speaking.
     pho: bool,
@@ -69,6 +69,8 @@ struct Cli {
     /// tag (lower-cased, `_` → `-`), which would corrupt the file path
     /// `--load` expects.
     voice_raw: Option<String>,
+    /// The whole `-v` argument; `--load` reads it as a file path.
+    voice_file: Option<PathBuf>,
     /// The `apostrophe` bits of the voice file `-v` selected, which replace the language's.
     voice_apostrophe: Option<i32>,
     /// `--ssml-break=<percentage>`: scale every SSML `<break time=…>`.
@@ -168,7 +170,10 @@ fn run() -> std::io::Result<()> {
     let mut loaded_pitch = None;
     let mut loaded_voice = None;
     if cli.load_voice {
-        let path = PathBuf::from(cli.voice_raw.as_deref().unwrap_or(&cli.voice));
+        let path = cli
+            .voice_file
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(&cli.voice));
         match espeak_ng::voices::load_voice_file(&path) {
             Some(v) => {
                 loaded_pitch = v.pitch;
@@ -314,18 +319,12 @@ fn run() -> std::io::Result<()> {
         return stream_wav(&engine, &texts, stream, &announce);
     }
     if let Some(ref p) = cli.wave_out {
-        return match std::fs::File::create(p) {
-            Ok(file) => {
-                let file = std::io::BufWriter::with_capacity(1 << 16, file);
-                let stream = WavStream::new(
-                    &cli,
-                    engine.sample_rate(),
-                    Box::new(file) as Box<dyn WavOut>,
-                );
-                stream_wav(&engine, &texts, stream, &announce)
-            }
-            Err(_) => report_unwritable(&cli, &texts, p, &announce),
-        };
+        if !wave_is_writable(p) {
+            return report_unwritable(&cli, &texts, p, &announce);
+        }
+        let out = Box::new(LazyWavFile::new(p.clone()));
+        let stream = WavStream::new(&cli, engine.sample_rate(), out);
+        return stream_wav(&engine, &texts, stream, &announce);
     }
 
     let _ = engine.synth(&text).map_err(std::io::Error::other)?;
@@ -525,7 +524,8 @@ fn run_compile_intonations(cli: &Cli) -> std::io::Result<()> {
 }
 
 /// `--compile[=<voice>]`: compile the dictionary of the voice (`lang_arg`,
-/// else `-v`) from `<data>/<dictionary>_*` into `<data>/<dictionary>_dict`.
+/// else `-v`) from `<dictionary>_*` in the working directory into
+/// `<data>/<dictionary>_dict`.
 fn run_compile(lang_arg: &str, cli: &Cli) -> std::io::Result<()> {
     use espeak_ng::dictionary::compile_files::{compile_for_voice, CompileVoice};
 
@@ -536,8 +536,8 @@ fn run_compile(lang_arg: &str, cli: &Cli) -> std::io::Result<()> {
         lang_arg
     };
     let voice = CompileVoice::named(&data_dir, name);
-    let source = data_dir.join("");
-    match compile_for_voice(&data_dir, &voice, source.as_os_str(), &voice.dictionary) {
+    let working_directory = std::ffi::OsStr::new("");
+    match compile_for_voice(&data_dir, &voice, working_directory, &voice.dictionary) {
         Ok((out, size)) => {
             eprintln!(
                 "Compiled {} → {} ({size} bytes)",
@@ -559,7 +559,7 @@ fn run_compile(lang_arg: &str, cli: &Cli) -> std::io::Result<()> {
 /// `parse_phoneme_dsl` + `compile_phontab`.  `src_arg` empty → the data dir's
 /// `phonemes` file.  Only the phoneme *table* is produced (the `phonindex` /
 /// `phondata` program+acoustic data are compiled separately and not regenerated).
-fn run_compile_phonemes(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
+fn run_compile_phonemes(src_arg: &OsStr, cli: &Cli) -> std::io::Result<()> {
     use espeak_ng::phoneme::parse_phoneme_dsl;
     use espeak_ng::phoneme::table::compile_phontab;
 
@@ -622,7 +622,7 @@ fn run_compile_phonemes(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
 /// `espeak-ng.c`'s `--compile-mbrola` via `espeak_ng_CompileMbrolaVoice`.
 ///
 /// The output file is named after the source file, as in C.
-fn run_compile_mbrola(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
+fn run_compile_mbrola(src_arg: &OsStr, cli: &Cli) -> std::io::Result<()> {
     use espeak_ng::mbrola::MbrolaTable;
 
     let src_path = PathBuf::from(src_arg);
@@ -632,10 +632,8 @@ fn run_compile_mbrola(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
             format!("mbrola source not found: {}", src_path.display()),
         ));
     }
-    let name = src_path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let mut name = src_path.file_name().unwrap_or_default().to_os_string();
+    name.push("_phtrans");
 
     let source = std::fs::read_to_string(&src_path)?;
     let table = MbrolaTable::compile(&source);
@@ -643,7 +641,7 @@ fn run_compile_mbrola(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
     let data_dir = resolved_data_dir(cli.path_override.as_deref());
     let out_dir = data_dir.join("mbrola_ph");
     std::fs::create_dir_all(&out_dir)?;
-    let out = out_dir.join(format!("{name}_phtrans"));
+    let out = out_dir.join(name);
     let bytes = table.to_bytes();
     std::fs::write(&out, &bytes)?;
     eprintln!(
@@ -1161,12 +1159,33 @@ fn part_is_writable(path: &Path) -> bool {
 
 /// The file of part `number`: `out.wav` → `out_01.wav`, `out` → `out_01`.
 fn split_part_path(path: &Path, number: usize) -> PathBuf {
-    let name = path.to_string_lossy().into_owned();
-    let (stem, ext) = match name.rfind('.') {
-        Some(ix) if name.len() - ix <= 4 => (&name[..ix], &name[ix..]),
-        _ => (name.as_str(), ""),
-    };
-    PathBuf::from(format!("{stem}_{number:02}{ext}"))
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let dot = bytes.iter().rposition(|&b| b == b'.');
+    let at = dot
+        .filter(|ix| bytes.len() - ix <= 4)
+        .unwrap_or(bytes.len());
+    let (mut part, extension) = split_name(path.as_os_str(), at);
+    part.push(format!("_{number:02}"));
+    part.push(extension);
+    PathBuf::from(part)
+}
+
+#[cfg(unix)]
+fn split_name(name: &OsStr, at: usize) -> (OsString, OsString) {
+    use std::os::unix::ffi::OsStrExt;
+    let (stem, extension) = name.as_bytes().split_at(at);
+    (
+        OsStr::from_bytes(stem).to_os_string(),
+        OsStr::from_bytes(extension).to_os_string(),
+    )
+}
+
+#[cfg(not(unix))]
+fn split_name(name: &OsStr, at: usize) -> (OsString, OsString) {
+    let text = name.to_string_lossy();
+    let stem = text.get(..at).unwrap_or(&text);
+    let extension = text.get(at..).unwrap_or("");
+    (stem.into(), extension.into())
 }
 
 /// C's 60 ms output buffer in samples (`outbuf_size / 2` for `buflength` 0).
@@ -1320,14 +1339,72 @@ trait WavOut: std::io::Write {
     fn patch_header(&mut self, header: &[u8; 44]) -> std::io::Result<bool>;
 }
 
-impl WavOut for std::io::BufWriter<std::fs::File> {
+/// The `-w` file, created at the first write so a failed synthesis leaves an
+/// existing file alone.
+struct LazyWavFile {
+    path: PathBuf,
+    file: Option<std::io::BufWriter<std::fs::File>>,
+}
+
+impl LazyWavFile {
+    fn new(path: PathBuf) -> Self {
+        Self { path, file: None }
+    }
+
+    fn file(&mut self) -> std::io::Result<&mut std::io::BufWriter<std::fs::File>> {
+        let file = match self.file.take() {
+            Some(open) => open,
+            None => {
+                let created = std::fs::File::create(&self.path)?;
+                std::io::BufWriter::with_capacity(1 << 16, created)
+            }
+        };
+        Ok(self.file.insert(file))
+    }
+}
+
+impl std::io::Write for LazyWavFile {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.file()?.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.file.as_mut().map_or(Ok(()), std::io::Write::flush)
+    }
+}
+
+impl WavOut for LazyWavFile {
+    /// A pipe cannot seek, so it keeps the placeholder sizes, as C does.
     fn patch_header(&mut self, header: &[u8; 44]) -> std::io::Result<bool> {
-        use std::io::{Seek, SeekFrom};
-        self.seek(SeekFrom::Start(0))?;
-        self.write_all(header)?;
-        self.flush()?;
+        use std::io::{Seek, SeekFrom, Write};
+        let file = self.file()?;
+        file.flush()?;
+        match file.seek(SeekFrom::Start(0)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotSeekable => return Ok(false),
+            sought => sought?,
+        };
+        file.write_all(header)?;
+        file.flush()?;
         Ok(true)
     }
+}
+
+/// Opening a pipe to probe it would end its reader's stream early.
+fn wave_is_writable(path: &Path) -> bool {
+    match std::fs::metadata(path) {
+        Ok(found) if is_pipe(&found) => !found.permissions().readonly(),
+        _ => part_is_writable(path),
+    }
+}
+
+#[cfg(unix)]
+fn is_pipe(found: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::FileTypeExt::is_fifo(&found.file_type())
+}
+
+#[cfg(not(unix))]
+fn is_pipe(_found: &std::fs::Metadata) -> bool {
+    false
 }
 
 impl WavOut for std::io::BufWriter<std::io::Stdout> {
@@ -1439,11 +1516,7 @@ fn stream_wav(
 }
 
 fn parse_args(args: Vec<OsString>) -> Cli {
-    let words: Vec<String> = args
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    let parsed = getopt::parse(&words, SHORT_OPTIONS, LONG_OPTIONS);
+    let parsed = getopt::parse(&args, SHORT_OPTIONS, LONG_OPTIONS);
     let mut cli = Cli {
         voice: "en".to_string(),
         ..Default::default()
@@ -1453,7 +1526,7 @@ fn parse_args(args: Vec<OsString>) -> Cli {
             return cli;
         }
     }
-    cli.positionals = parsed.positionals.into_iter().map(OsString::from).collect();
+    cli.positionals = parsed.positionals;
     cli.error_exit = parsed
         .error
         .map(|m| (format!("{}: {m}", argv0_display()), 0));
@@ -1468,11 +1541,37 @@ fn parse_args(args: Vec<OsString>) -> Cli {
 /// Apply one option in command-line order; `true` means C would have left
 /// `getopt` at this option (help, version, voices, a compile action, an error).
 fn apply_option(cli: &mut Cli, opt: &getopt::Opt) -> bool {
-    let arg = opt.arg.as_deref().unwrap_or("");
-    match opt.short {
-        Some(c) => apply_short(cli, c, arg),
-        None => apply_long(cli, &opt.long, opt.arg.as_deref()),
+    if apply_path_option(cli, opt) {
+        return false;
     }
+    let arg = opt.arg.as_deref().map(OsStr::to_string_lossy);
+    match opt.short {
+        Some(c) => apply_short(cli, c, arg.as_deref().unwrap_or("")),
+        None => apply_long(cli, &opt.long, arg.as_deref()),
+    }
+}
+
+/// The options whose argument names a file and so keeps its bytes.
+fn apply_path_option(cli: &mut Cli, opt: &getopt::Opt) -> bool {
+    let path = opt.arg.as_deref().map(PathBuf::from);
+    match (opt.short, opt.long.as_str()) {
+        (Some('f'), _) => cli.file_input = path.filter(|p| !p.as_os_str().is_empty()),
+        (Some('w'), _) => set_wave_out(cli, path.unwrap_or_default()),
+        (None, "path") => cli.path_override = path,
+        (None, "phonout") => cli.phonout = path,
+        (None, "compile-mbrola") => cli.compile_mbrola = Some(source_argument(opt)),
+        (None, "compile-phonemes") => cli.compile_phonemes = Some(source_argument(opt)),
+        (Some('v'), _) => {
+            cli.voice_file = path;
+            return false;
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn source_argument(opt: &getopt::Opt) -> OsString {
+    opt.arg.clone().unwrap_or_default()
 }
 
 fn apply_short(cli: &mut Cli, c: char, arg: &str) -> bool {
@@ -1482,7 +1581,6 @@ fn apply_short(cli: &mut Cli, c: char, arg: &str) -> bool {
         'b' => cli.input_encoding = add_encoding_flag(cli.input_encoding, arg),
         'D' => cli.deterministic = true,
         'd' => cli.device = Some(arg.to_string()),
-        'f' => cli.file_input = (!arg.is_empty()).then(|| PathBuf::from(arg)),
         'g' => cli.word_gap = nonneg(n),
         'h' => {
             cli.print_help = true;
@@ -1496,7 +1594,6 @@ fn apply_short(cli: &mut Cli, c: char, arg: &str) -> bool {
         'q' => cli.quiet = true,
         's' => cli.rate = positive(n),
         'v' => set_voice(cli, arg),
-        'w' => set_wave_out(cli, arg),
         'x' => cli.x_mnem = true,
         'X' => cli.trace_rules = true,
         _ => cli.no_final_pause = true,
@@ -1514,9 +1611,9 @@ fn set_voice(cli: &mut Cli, arg: &str) {
     cli.voice_raw = Some(name);
 }
 
-fn set_wave_out(cli: &mut Cli, arg: &str) {
-    cli.stdout_wav = arg == "stdout";
-    cli.wave_out = (!cli.stdout_wav).then(|| PathBuf::from(arg));
+fn set_wave_out(cli: &mut Cli, path: PathBuf) {
+    cli.stdout_wav = path.as_os_str() == "stdout";
+    cli.wave_out = (!cli.stdout_wav).then_some(path);
 }
 
 fn apply_long(cli: &mut Cli, name: &str, arg: Option<&str>) -> bool {
@@ -1529,16 +1626,8 @@ fn apply_long(cli: &mut Cli, name: &str, arg: Option<&str>) -> bool {
         }
         "compile" | "compile-debug" => return set_compile(cli, name, arg),
         // Deferred to the end of parsing so a later `--path` still applies.
-        "compile-mbrola" => {
-            cli.compile_mbrola = Some(arg.unwrap_or("").to_string());
-            return false;
-        }
         "compile-intonations" => {
             cli.compile_intonations = true;
-            return false;
-        }
-        "compile-phonemes" => {
-            cli.compile_phonemes = Some(arg.unwrap_or("").to_string());
             return false;
         }
         _ => {
@@ -1566,13 +1655,11 @@ fn set_compile(cli: &mut Cli, name: &str, arg: Option<&str>) -> bool {
 fn apply_plain_long(cli: &mut Cli, name: &str, arg: Option<&str>) {
     match name {
         "stdin" => cli.stdin_all = true,
-        "stdout" => set_wave_out(cli, "stdout"),
+        "stdout" => set_wave_out(cli, PathBuf::from("stdout")),
         "punct" => cli.punct = Some(punct_list(arg)),
         "split" => {
             cli.split_minutes = Some(arg.map_or(30, |a| nonneg(getopt::atoi(a)).unwrap_or(0)))
         }
-        "path" => cli.path_override = arg.map(PathBuf::from),
-        "phonout" => cli.phonout = arg.map(PathBuf::from),
         "pho" => cli.pho = true,
         "ipa" => set_ipa(cli, arg),
         "sep" => set_sep(cli, arg),
@@ -1695,7 +1782,7 @@ or text is spoken from stdin, read separately one line by line at a time.
 \t   directory. <voice name> specifies the language
 --compile-debug=<voice name>
 \t   Compile pronunciation rules and dictionary from the current
-\t   directory, including line numbers for use with -X.
+\t   directory. Same as --compile.
 \t   <voice name> specifies the language
 --compile-intonations
 \t   Compile the intonation data
@@ -1724,6 +1811,7 @@ or text is spoken from stdin, read separately one line by line at a time.
 \t   List the available voices for the specified language.
 \t   If <language> is omitted, then list all voices.
 --load     Load voice from a file in current directory by name.
+\t   Unlike espeak-ng, a path longer than 39 characters loads.
 -h, --help Show this help.
 ";
 

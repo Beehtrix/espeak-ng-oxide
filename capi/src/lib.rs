@@ -16,5 +16,6 @@ mod ptr;
 mod repo_data;
 mod settings;
 mod state;
+mod synth;
 mod types;
 mod voicetab;

@@ -2,6 +2,8 @@
 //! permutation, `--` termination, unique-prefix abbreviations of long options,
 //! clustered short options, and glibc's diagnostics.
 
+use std::ffi::{OsStr, OsString};
+
 /// Whether a long option takes an argument.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HasArg {
@@ -33,7 +35,7 @@ pub struct Opt {
     /// The full long name (abbreviations are expanded), empty for a short option.
     pub long: String,
     /// The attached or following argument.
-    pub arg: Option<String>,
+    pub arg: Option<OsString>,
 }
 
 /// A parsed command line: the options in order, the non-option words, and the
@@ -43,32 +45,49 @@ pub struct Parsed {
     /// Recognised options, in command-line order.
     pub opts: Vec<Opt>,
     /// Non-option words, in order (the permuted tail of `argv`).
-    pub positionals: Vec<String>,
+    pub positionals: Vec<OsString>,
     /// The diagnostic text without the `argv[0]: ` prefix.
     pub error: Option<String>,
 }
 
 /// Parse `args` (without `argv[0]`) against a `getopt` option string such as
-/// `"a:b:Dh"` and a long-option table.
-pub fn parse(args: &[String], shorts: &str, longs: &[LongOpt]) -> Parsed {
+/// `"a:b:Dh"` and a long-option table. Option names are read as text; arguments
+/// and non-option words keep their bytes, except that off Unix an argument
+/// attached to its option is converted lossily.
+pub fn parse(args: &[OsString], shorts: &str, longs: &[LongOpt]) -> Parsed {
     let mut out = Parsed::default();
     let mut i = 0;
     while i < args.len() && out.error.is_none() {
-        let a = &args[i];
+        let word = &args[i];
         i += 1;
-        if a == "--" {
+        let bytes = word.as_encoded_bytes();
+        if bytes == b"--" {
             out.positionals.extend(args[i..].iter().cloned());
             break;
         }
-        if let Some(body) = a.strip_prefix("--") {
-            i += take_long(body, a, args.get(i), longs, &mut out);
-        } else if a.len() > 1 && a.starts_with('-') {
-            i += take_shorts(&a[1..], args.get(i), shorts, &mut out);
+        if bytes.starts_with(b"--") {
+            i += take_long(word, args.get(i), longs, &mut out);
+        } else if bytes.len() > 1 && bytes.starts_with(b"-") {
+            i += take_shorts(word, args.get(i), shorts, &mut out);
         } else {
-            out.positionals.push(a.clone());
+            out.positionals.push(word.clone());
         }
     }
     out
+}
+
+/// The part of `word` from byte `at`, which must follow an ASCII character.
+#[cfg(unix)]
+fn tail(word: &OsStr, at: usize) -> OsString {
+    use std::os::unix::ffi::OsStrExt;
+    OsStr::from_bytes(&word.as_bytes()[at..]).to_os_string()
+}
+
+#[cfg(not(unix))]
+fn tail(word: &OsStr, at: usize) -> OsString {
+    String::from_utf8_lossy(&word.as_encoded_bytes()[at..])
+        .into_owned()
+        .into()
 }
 
 fn arg_kind(shorts: &str, c: char) -> Option<bool> {
@@ -77,9 +96,10 @@ fn arg_kind(shorts: &str, c: char) -> Option<bool> {
 }
 
 /// Returns how many following words were consumed.
-fn take_shorts(cluster: &str, next: Option<&String>, shorts: &str, out: &mut Parsed) -> usize {
-    for (at, c) in cluster.char_indices() {
-        let rest = &cluster[at + c.len_utf8()..];
+fn take_shorts(word: &OsStr, next: Option<&OsString>, shorts: &str, out: &mut Parsed) -> usize {
+    let text = word.to_string_lossy();
+    for (at, c) in text.char_indices().skip(1) {
+        let rest = at + c.len_utf8();
         match arg_kind(shorts, c) {
             None => {
                 out.error = Some(format!("invalid option -- '{c}'"));
@@ -90,11 +110,11 @@ fn take_shorts(cluster: &str, next: Option<&String>, shorts: &str, out: &mut Par
                 long: String::new(),
                 arg: None,
             }),
-            Some(true) if !rest.is_empty() => {
+            Some(true) if rest < word.as_encoded_bytes().len() => {
                 out.opts.push(Opt {
                     short: Some(c),
                     long: String::new(),
-                    arg: Some(rest.to_string()),
+                    arg: Some(tail(word, rest)),
                 });
                 return 0;
             }
@@ -104,7 +124,7 @@ fn take_shorts(cluster: &str, next: Option<&String>, shorts: &str, out: &mut Par
     0
 }
 
-fn short_arg_from_next(c: char, next: Option<&String>, out: &mut Parsed) -> usize {
+fn short_arg_from_next(c: char, next: Option<&OsString>, out: &mut Parsed) -> usize {
     match next {
         Some(n) => {
             out.opts.push(Opt {
@@ -143,19 +163,14 @@ fn lookup<'a>(name: &str, longs: &'a [LongOpt]) -> Lookup<'a> {
 }
 
 /// Returns how many following words were consumed.
-fn take_long(
-    body: &str,
-    whole: &str,
-    next: Option<&String>,
-    longs: &[LongOpt],
-    out: &mut Parsed,
-) -> usize {
-    let (name, value) = match body.split_once('=') {
-        Some((n, v)) => (n, Some(v.to_string())),
-        None => (body, None),
-    };
-    match lookup(name, longs) {
+fn take_long(word: &OsStr, next: Option<&OsString>, longs: &[LongOpt], out: &mut Parsed) -> usize {
+    let bytes = word.as_encoded_bytes();
+    let equals = bytes.iter().position(|&b| b == b'=');
+    let name = String::from_utf8_lossy(&bytes[2..equals.unwrap_or(bytes.len())]);
+    let value = equals.map(|at| tail(word, at + 1));
+    match lookup(&name, longs) {
         Lookup::Unknown => {
+            let whole = word.to_string_lossy();
             out.error = Some(format!("unrecognized option '{whole}'"));
             0
         }
@@ -172,8 +187,8 @@ fn take_long(
 
 fn take_found(
     l: &LongOpt,
-    value: Option<String>,
-    next: Option<&String>,
+    value: Option<OsString>,
+    next: Option<&OsString>,
     out: &mut Parsed,
 ) -> usize {
     let push = |out: &mut Parsed, arg| {
@@ -249,8 +264,8 @@ mod tests {
         },
     ];
 
-    fn words(a: &[&str]) -> Vec<String> {
-        a.iter().map(|s| s.to_string()).collect()
+    fn words(a: &[&str]) -> Vec<OsString> {
+        a.iter().map(OsString::from).collect()
     }
 
     #[test]

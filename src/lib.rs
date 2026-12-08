@@ -122,7 +122,7 @@ pub mod analysis;
 /// Install all bundled eSpeak NG data files into `dest_dir`.
 ///
 /// Only available when the `bundled-data` Cargo feature is enabled.  The
-/// data sub-crates (`espeak-ng-data-phonemes`, `espeak-ng-data-dicts` and the
+/// data sub-crates (`espeak-ng-oxide-data-phonemes`, `espeak-ng-oxide-data-dicts` and the
 /// `ru`, `fo` and `ps` dictionary crates) embed every data file at compile
 /// time; this function extracts them to a user-supplied directory so the
 /// engine can read them.

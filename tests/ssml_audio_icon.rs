@@ -48,6 +48,33 @@ fn render(dir: &std::path::Path, text: &str) -> Vec<u8> {
 }
 
 #[test]
+fn a_refused_clip_is_spoken_like_a_missing_one() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("ssml_audio_refused_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let big = dir.join("big.wav");
+    std::fs::write(&big, icon_wav()).expect("icon");
+    let file = std::fs::File::options()
+        .write(true)
+        .open(&big)
+        .expect("open");
+    file.set_len((16 << 20) + 1).expect("grow");
+    let spoken = |src: &str| {
+        render(
+            &dir,
+            &format!("x <audio src=\"{src}\">fallback text</audio> y"),
+        )
+    };
+
+    let missing = spoken("/nonexistent/nope.wav");
+    assert!(!missing.is_empty());
+    assert!(spoken(&big.to_string_lossy()) == missing);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn audio_tag_plays_the_clip_like_c() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;

@@ -48,6 +48,7 @@ fn compile_dict_then_lookup() {
 
     // Compile.
     let out = Command::new(bin)
+        .current_dir(&dir)
         .args(["--compile=en", "--path"])
         .arg(&dir)
         .output()
@@ -98,6 +99,7 @@ fn compile_missing_source_errors_cleanly() {
     // No zz_list / zz_rules present.
     let bin = env!("CARGO_BIN_EXE_espeak_cli");
     let out = Command::new(bin)
+        .current_dir(&dir)
         .args(["--compile=zz", "--path"])
         .arg(&dir)
         .output()

@@ -1,6 +1,8 @@
 //! Phoneme strings: the one clause per call of `espeak_TextToPhonemes`, and the
 //! per-clause lines of the synthesis trace.
 
+use std::path::Path;
+
 use espeak_ng::phoneme::PhonemeData;
 use espeak_ng::phoneme_text::format_mnemonics;
 use espeak_ng::translate::clause_step::ClauseStep;
@@ -44,20 +46,19 @@ pub fn lines(settings: &Settings, text: &str, mode: i32) -> espeak_ng::Result<Ve
     let rendered = if mode & PHONEMES_IPA != 0 {
         t.text_to_ipa_clauses(text)?
     } else {
-        let codes = t.translate_to_clause_codes(text)?;
-        let mut phdata = PhonemeData::load(&settings.data_dir)?;
-        select_phoneme_table(&mut phdata, &settings.data_dir, t.options.lang.as_str())?;
-        let (sep, tie) = (t.options.ipa_separator, t.options.ipa_tie);
-        format_mnemonics(
-            &codes,
-            &phdata,
-            sep,
-            tie,
-            &settings.data_dir,
-            t.options.lang.as_str(),
-        )
+        mnemonics(&t, &settings.data_dir, text)?
     };
     Ok(rendered.split('\n').map(str::to_string).collect())
+}
+
+/// The clauses of `text` as phoneme mnemonics, one per line.
+fn mnemonics(t: &Translator, data: &Path, text: &str) -> espeak_ng::Result<String> {
+    let codes = t.translate_to_clause_codes(text)?;
+    let mut phdata = PhonemeData::load(data)?;
+    let lang = t.options.lang.as_str();
+    select_phoneme_table(&mut phdata, data, lang)?;
+    let (sep, tie) = (t.options.ipa_separator, t.options.ipa_tie);
+    Ok(format_mnemonics(&codes, &phdata, sep, tie, data, lang))
 }
 
 /// The settings a [`Translator`] is built from.

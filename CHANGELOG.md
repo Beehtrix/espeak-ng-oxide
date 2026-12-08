@@ -26,8 +26,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 
+### Security
+
+- Sound icons and SSML `<audio src>` read only regular files of at most 16 MiB with a sample rate of 4 to 384 kHz, and one table holds at most 32 Mi decoded samples. A refused clip is treated like a missing one, so the text inside the tag is spoken. One render plays at most 32 Mi sound-icon samples; an `<audio>` or punctuation icon that no longer fits is skipped, without the `<audio>` fallback text. One render also stops opening sound files after reading 256 MiB. `synth_streaming_texts` with punctuation icons or post-processing renders each text on its own; with markup alone all texts form one render. A WAV with an oversized chunk length no longer hangs or panics on 32-bit targets. The public `ClauseExtras` struct gains an `icon_budget` field. On Unix the library now depends on the `libc` crate in every build.
+
 ### Fixed
 
+- `espeak-ng-rs --compile` reads the rule sources from the current directory, as C does, instead of the data directory (#97).
+- `espeak-ng-rs --help` no longer claims that `--compile-debug` adds line numbers (#168).
+- `espeak-ng-rs --load -v <path>` loads a path longer than 39 characters; C cuts it there (#47).
+- `espeak-ng-rs -w` creates the file at the first write, so a failed synthesis leaves an existing file unchanged, and writes to a named pipe instead of failing on the header seek (#34).
+- **Breaking:** `getopt::parse` takes `OsString` words and returns `OsString` arguments and positionals, so `espeak-ng-rs` opens file names that are not UTF-8 (#34).
+- A vowel frame stretched past 255 steps keeps its length instead of wrapping (#18).
+- **Breaking:** `compile_spect_seq`, `compile_wav_sample`, `SpectFrame::to_bytes_t` and `SpectFrame::to_bytes_t2` return a `Result` and reject input their fields cannot hold, and `SpectFrame::length` is a `u16` (#18).
+- A voice file with `clarity` below -1 renders as `clarity -1` instead of panicking; C reads outside its peak array there (#17).
+- `SynthGlobals::restore` from a clone of itself returns instead of deadlocking (#17).
 - Each render inside `with_isolated_state` starts from fresh synthesizer state, so two calls in one closure return the same audio as one call each (#28).
 - `synth_streaming_with_events`, `synth_streaming_texts` and `synth_streaming_texts_with_events` deliver SSML clause by clause and stop rendering at the clause the callback refuses, instead of rendering the whole document first. With sound icons or post tempo or pitch they still render first, as does `synth_streaming` with markup (#27).
 - Corrupt formant data wraps in the harmonic synthesizer as C's `int` arithmetic does, instead of panicking in debug builds (#45).

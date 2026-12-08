@@ -24,10 +24,11 @@ espeak-ng-rs --path=/path/to/espeak-ng-data --ipa -v de "schön"
 | `--sep` | Separator between phonemes.
 | `--path` | Data directory.
 | `--phonout` | Write the phoneme output to a file.
-| `-w`, `--stdout` | Write a WAV file or stream it to standard output.
+| `-w`, `--stdout` | Write a WAV file or stream it to standard output. A failed synthesis leaves an existing file unchanged; a pipe keeps placeholder sizes in the header.
+| `--load` | Read the `-v` argument as the path of a voice file. Unlike C `espeak-ng`, which cuts it at 39 characters, the whole path is used.
 | `--stdin` | Read the text from standard input.
 | `-s`, `-p`, `-P`, `-a` | Speed, pitch, pitch range, amplitude.
-| `--compile=<voice>` | Compile pronunciation rules and dictionary for `<voice>` from the data directory into `<dictionary>_dict`.
+| `--compile=<voice>` | Compile pronunciation rules and dictionary for `<voice>` from the sources in the current directory into `<dictionary>_dict` in the data directory.
 | `--compile-debug=<voice>` | Like `--compile=<voice>`.
 | `--compile-phonemes[=<source>]` | Rebuild only the binary phoneme table (`phontab`); `phonindex` and `phondata` are not regenerated. See the warning under <<_editing_pronunciation_rules,Editing pronunciation rules>>.
 | `--compile-intonations` | Unsupported (exits with an error).
@@ -38,19 +39,19 @@ espeak-ng-rs --path=/path/to/espeak-ng-data --ipa -v de "schön"
 
 This repository does not ship the dictionary and rule source files (`*_rules`, `*_list`); obtain them from upstream `espeak-ng` under `dictsource/` (at the matching upstream revision, `f0fb11a8`).
 
-Unlike C `espeak-ng`, which reads rule sources from the current working directory, `espeak-ng-rs --compile` reads them from the resolved data directory (see <<_data_directory,Data directory>>). Passing `--path` alone does not guard against writing to a fallback location: the `--path` directory (or `<path>/espeak-ng-data`) must exist, otherwise `espeak-ng-rs` silently falls back to the default data directory. Verify that the `--path` directory exists before compiling; if it does not and the fallback directory contains the required source files, `--compile` can overwrite the dictionary there.
+As C `espeak-ng` does, `espeak-ng-rs --compile` reads rule sources from the current working directory and writes the dictionary into the resolved data directory (see <<_data_directory,Data directory>>). Passing `--path` alone does not guard against writing to a fallback location: the `--path` directory (or `<path>/espeak-ng-data`) must exist, otherwise `espeak-ng-rs` silently falls back to the default data directory and overwrites the dictionary there. Verify that the `--path` directory exists before compiling.
 
 To add a new pronunciation in `en_list`, compile it, and verify the result:
 
 [source,bash]
 ----
 # 1. Work on a copy of an already-compiled espeak-ng-data/ directory (compiling
-#    overwrites its en_dict), and copy upstream dictsource/en_* (revision f0fb11a8)
-#    into it. Use -x on an existing word to see its eSpeak phoneme mnemonics, then
-#    add an entry such as "zorblat h@l'oU" to /path/to/copy/espeak-ng-data/en_list.
+#    overwrites its en_dict). Use -x on an existing word to see its eSpeak phoneme
+#    mnemonics, then add an entry such as "zorblat h@l'oU" to en_list.
 espeak-ng-rs --path=/path/to/copy/espeak-ng-data -q -x -v en "hello"
 
-# 2. Compile the English dictionary:
+# 2. From upstream's dictsource/ directory (the one that holds en_rules and en_list),
+#    compile the English dictionary:
 espeak-ng-rs --path=/path/to/copy/espeak-ng-data --compile=en
 
 # 3. Synthesize speech to hear the updated pronunciation:

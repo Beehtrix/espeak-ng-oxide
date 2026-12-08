@@ -44,30 +44,41 @@ fn gender_code(g: char) -> u8 {
     }
 }
 
+/// `v`'s C record, which points into the heap buffers of the name, identifier and languages.
+fn c_voice(v: &VoiceEntry, name: &CString, ident: &CString, languages: &[u8]) -> EspeakVoice {
+    EspeakVoice {
+        name: name.as_ptr(),
+        languages: languages.as_ptr().cast(),
+        identifier: ident.as_ptr(),
+        gender: gender_code(v.gender),
+        age: v.age,
+        variant: 0,
+        xx1: 0,
+        score: 0,
+        spare: ptr::null_mut::<c_void>(),
+    }
+}
+
 impl VoiceTable {
     pub fn from_entries(entries: &[VoiceEntry]) -> Self {
         let mut strings = Vec::new();
         let mut languages = Vec::new();
         let mut voices = Vec::new();
         for v in entries {
-            let name = cstring(&v.name);
-            let ident = cstring(&v.file);
+            let (name, ident) = (cstring(&v.name), cstring(&v.file));
             let langs = language_list(v);
-            voices.push(EspeakVoice {
-                name: name.as_ptr(),
-                languages: langs.as_ptr().cast(),
-                identifier: ident.as_ptr(),
-                gender: gender_code(v.gender),
-                age: v.age,
-                variant: 0,
-                xx1: 0,
-                score: 0,
-                spare: ptr::null_mut::<c_void>(),
-            });
-            strings.push(name);
-            strings.push(ident);
+            voices.push(c_voice(v, &name, &ident, &langs));
+            strings.extend([name, ident]);
             languages.push(langs);
         }
+        Self::terminated(strings, languages, voices)
+    }
+
+    fn terminated(
+        strings: Vec<CString>,
+        languages: Vec<Vec<u8>>,
+        voices: Vec<EspeakVoice>,
+    ) -> Self {
         let mut ptrs: Vec<*const EspeakVoice> = voices.iter().map(|v| v as *const _).collect();
         ptrs.push(ptr::null());
         VoiceTable {

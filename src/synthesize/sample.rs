@@ -144,16 +144,22 @@ pub fn parse_wav_sample(
 ///
 /// Header: `wav_length` (u16 LE = byte count) + `wav_scale` (`0` → 16-bit LE
 /// data) + a padding byte, followed by the samples as little-endian `i16`.
-pub fn compile_wav_sample(samples: &[i16]) -> Vec<u8> {
-    let wav_length = samples.len() * 2;
-    let mut out = Vec::with_capacity(4 + wav_length);
-    out.extend_from_slice(&(wav_length as u16).to_le_bytes());
+///
+/// # Errors
+/// [`Error::InvalidData`](crate::Error::InvalidData) when the byte count exceeds `u16::MAX`.
+pub fn compile_wav_sample(samples: &[i16]) -> crate::Result<Vec<u8>> {
+    let wav_length = u16::try_from(samples.len() * 2).map_err(|_| {
+        let count = samples.len();
+        crate::Error::InvalidData(format!("WAV sample of {count} samples is too long"))
+    })?;
+    let mut out = Vec::with_capacity(4 + usize::from(wav_length));
+    out.extend_from_slice(&wav_length.to_le_bytes());
     out.push(0); // wav_scale = 0 → 16-bit samples
     out.push(0); // reserved / padding
     for &s in samples {
         out.extend_from_slice(&s.to_le_bytes());
     }
-    out
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -165,9 +171,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_sample_too_long_for_its_byte_count_is_rejected() {
+        let longest = usize::from(u16::MAX / 2);
+        let compiles = |len| compile_wav_sample(&vec![0; len]).is_ok();
+        assert_eq!((compiles(longest), compiles(longest + 1)), (true, false));
+    }
+
+    #[test]
     fn wav_sample_compile_round_trip() {
         let samples = vec![1000i16, -2000, 500, 12000, -8000];
-        let bytes = compile_wav_sample(&samples);
+        let bytes = compile_wav_sample(&samples).expect("compile");
 
         // Structural: header + raw i16 LE data (exact, independent of the
         // reader's amplitude scaling).

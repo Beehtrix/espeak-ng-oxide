@@ -97,12 +97,11 @@ fn wide_chars(units: &[WChar]) -> impl Iterator<Item = (char, usize)> + '_ {
 
 #[cfg(not(windows))]
 fn wide_chars(units: &[WChar]) -> impl Iterator<Item = (char, usize)> + '_ {
-    units.iter().map(|&u| {
-        (
-            char::from_u32(u as u32).unwrap_or(char::REPLACEMENT_CHARACTER),
-            1,
-        )
-    })
+    units.iter().map(|&u| (scalar(u as u32), 1))
+}
+
+fn scalar(code: u32) -> char {
+    char::from_u32(code).unwrap_or(char::REPLACEMENT_CHARACTER)
 }
 
 fn byte_chars(bytes: &[u8], encoding: Encoding, mode: DecodeMode) -> Vec<(char, usize)> {
@@ -114,10 +113,7 @@ fn byte_chars(bytes: &[u8], encoding: Encoding, mode: DecodeMode) -> Vec<(char, 
         let c = decoder.next_codepoint()?;
         let width = left - decoder.remaining().len();
         left = decoder.remaining().len();
-        Some((
-            char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER),
-            width,
-        ))
+        Some((scalar(c), width))
     })
     .collect()
 }

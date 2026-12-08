@@ -15,18 +15,33 @@
 //! any channel count, and any sample rate, down-mixing to mono and resampling to
 //! the engine rate.
 //!
+//! Unlike C, the loader also limits what an untrusted `<audio src>` can cost: it
+//! reads only regular files of at most 16 MiB with a sample rate of 4 to 384 kHz,
+//! and one table holds at most 32 Mi decoded samples.  One render spends one
+//! [`IconBudget`]: an icon that no longer fits its samples is skipped, and once its
+//! read bytes are used up only [`SoundIconTable::register_punct`] still opens files.
+//!
 //! Sound icons carry **no shipped data** — they are entirely opt-in.  Register
 //! punctuation icons with [`EspeakNg::add_soundicon`](crate::EspeakNg::add_soundicon)
 //! and enable SSML `<audio>` with
 //! [`EspeakNg::set_markup`](crate::EspeakNg::set_markup).
 
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::Read;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::{Error, Result};
 
 /// Maximum number of sound-icon slots (mirrors `N_SOUNDICON_TAB`).
 pub const N_SOUNDICON_TAB: usize = 80;
+
+const MAX_FILE_BYTES: u64 = 16 << 20;
+const MAX_TABLE_SAMPLES: usize = 32 << 20;
+const MAX_READ_BYTES: u64 = 16 * MAX_FILE_BYTES;
+const SOURCE_RATES: RangeInclusive<u32> = 4_000..=384_000;
 
 /// A single sound-icon entry (mirrors `SOUND_ICON`).
 #[derive(Debug, Clone, Default)]
@@ -44,6 +59,7 @@ pub struct SoundIcon {
 pub struct SoundIconTable {
     icons: Vec<SoundIcon>,
     sample_rate: u32,
+    budget: IconBudget,
 }
 
 impl SoundIconTable {
@@ -53,6 +69,15 @@ impl SoundIconTable {
         SoundIconTable {
             icons: Vec::new(),
             sample_rate: sample_rate.max(1),
+            budget: IconBudget::default(),
+        }
+    }
+
+    /// A copy of the table whose reads are charged to `budget`.
+    pub(crate) fn for_render(&self, budget: &IconBudget) -> Self {
+        SoundIconTable {
+            budget: budget.clone(),
+            ..self.clone()
         }
     }
 
@@ -82,7 +107,8 @@ impl SoundIconTable {
     /// Register (and eagerly load) a punctuation → file mapping.  Mirrors the
     /// `soundicon <char> <file>` voice directive; returns the icon index.
     ///
-    /// `base_dir` resolves relative paths (typically `<data>/soundicons`).
+    /// `base_dir` resolves relative paths (typically `<data>/soundicons`).  The
+    /// read is charged to a fresh budget, not to a render's [`IconBudget`].
     pub fn register_punct(
         &mut self,
         ch: char,
@@ -93,7 +119,7 @@ impl SoundIconTable {
         if let Some(idx) = self.icons.iter().position(|i| i.name == Some(ch)) {
             self.icons[idx].filename = Some(path.into());
             self.icons[idx].samples.clear();
-            self.load(idx, base_dir)?;
+            self.load(idx, base_dir, &IconBudget::default())?;
             return Ok(idx);
         }
         // C registers the mapping before loading, so a failed load keeps it.
@@ -102,7 +128,7 @@ impl SoundIconTable {
             samples: Vec::new(),
             filename: Some(path.into()),
         })?;
-        self.load(idx, base_dir)?;
+        self.load(idx, base_dir, &IconBudget::default())?;
         Ok(idx)
     }
 
@@ -119,7 +145,9 @@ impl SoundIconTable {
     /// file can't be loaded.
     pub fn lookup_punct(&mut self, ch: char, base_dir: &Path) -> Option<usize> {
         let idx = self.icons.iter().position(|i| i.name == Some(ch))?;
-        if self.icons[idx].samples.is_empty() && self.load(idx, base_dir).is_err() {
+        if self.icons[idx].samples.is_empty()
+            && self.load(idx, base_dir, &self.budget.clone()).is_err()
+        {
             return None;
         }
         Some(idx)
@@ -135,7 +163,7 @@ impl SoundIconTable {
             .position(|i| i.filename.as_deref() == Some(path.as_path()))
         {
             if self.icons[idx].samples.is_empty() {
-                self.load(idx, base_dir)?;
+                self.load(idx, base_dir, &self.budget.clone())?;
             }
             return Ok(idx);
         }
@@ -145,7 +173,7 @@ impl SoundIconTable {
             filename: Some(path),
         })?;
         // Unlike a punctuation mapping, a failed load frees the slot, as C `LoadSoundFile2` does.
-        if let Err(e) = self.load(idx, base_dir) {
+        if let Err(e) = self.load(idx, base_dir, &self.budget.clone()) {
             self.icons.pop();
             return Err(e);
         }
@@ -153,21 +181,25 @@ impl SoundIconTable {
     }
 
     /// Decode the WAV file for icon `idx` into mono 16-bit PCM at the table rate.
-    fn load(&mut self, idx: usize, base_dir: &Path) -> Result<()> {
+    fn load(&mut self, idx: usize, base_dir: &Path, budget: &IconBudget) -> Result<()> {
         let fname = self.icons[idx]
             .filename
             .clone()
             .ok_or_else(|| Error::InvalidData("soundicon has no filename".into()))?;
         let full = resolve_path(&fname, base_dir);
-        let bytes = std::fs::read(&full).map_err(Error::Io)?;
-        let samples = decode_wav_mono16(&bytes, self.sample_rate)?;
-        if samples.is_empty() {
-            return Err(Error::InvalidData(format!(
-                "soundicon file has no audio: {}",
-                full.display()
-            )));
-        }
-        self.icons[idx].samples = samples;
+        let bytes = read_bounded(&full, budget)?;
+        let held: usize = self.icons.iter().map(|i| i.samples.len()).sum();
+        let room = MAX_TABLE_SAMPLES.saturating_sub(held);
+        let samples = decode_bounded(&bytes, self.sample_rate, room).and_then(|samples| {
+            if samples.is_empty() {
+                return Err(Error::InvalidData(format!(
+                    "soundicon file has no audio: {}",
+                    full.display()
+                )));
+            }
+            Ok(samples)
+        });
+        self.icons[idx].samples = samples?;
         Ok(())
     }
 }
@@ -180,6 +212,58 @@ fn resolve_path(fname: &Path, base_dir: &Path) -> PathBuf {
     } else {
         base_dir.join(fname)
     }
+}
+
+fn read_bounded(path: &Path, budget: &IconBudget) -> Result<Vec<u8>> {
+    check_before_open(path, budget)?;
+    let file = open_regular(path)
+        .map_err(Error::Io)?
+        .ok_or_else(|| refused(path, "is not a regular file"))?;
+    let bytes = read_charged(file, budget).map_err(Error::Io)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(refused(path, "is too large"));
+    }
+    Ok(bytes)
+}
+
+fn refused(path: &Path, why: &str) -> Error {
+    Error::InvalidData(format!("soundicon file {why}: {}", path.display()))
+}
+
+/// Refuses without opening: opening a device can have side effects.
+fn check_before_open(path: &Path, budget: &IconBudget) -> Result<()> {
+    let meta = std::fs::metadata(path).map_err(Error::Io)?;
+    if !meta.is_file() {
+        return Err(refused(path, "is not a regular file"));
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(refused(path, "is too large"));
+    }
+    if !budget.can_read() {
+        return Err(refused(path, "exceeds the read limit"));
+    }
+    Ok(())
+}
+
+/// `None` unless the opened file is regular.  On Unix the open does not block on a
+/// FIFO that replaced `path` after [`check_before_open`].
+fn open_regular(path: &Path) -> std::io::Result<Option<File>> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let file = options.open(path)?;
+    let regular = file.metadata()?.is_file();
+    Ok(regular.then_some(file))
+}
+
+/// Reads one byte past the file limit at most, for a file that grows or reports no
+/// length, and charges `budget` even when the read fails.
+fn read_charged(source: impl Read, budget: &IconBudget) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let read = source.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes);
+    budget.charge_read(bytes.len());
+    read.map(|_| bytes)
 }
 
 /// Scale a sound icon's PCM by the same factor eSpeak NG's `PlayWave` applies to
@@ -286,8 +370,13 @@ fn split_with(
 /// Decode a WAV byte stream to mono 16-bit PCM at `target_rate` Hz.
 ///
 /// Supports PCM (8/16/24/32-bit) and IEEE-float (32/64-bit), any channel count
-/// (down-mixed to mono), and any source rate (linearly resampled).
+/// (down-mixed to mono), and a source rate of 4 to 384 kHz (linearly resampled).
+/// Fails if the result would exceed 32 Mi samples.
 pub fn decode_wav_mono16(bytes: &[u8], target_rate: u32) -> Result<Vec<i16>> {
+    decode_bounded(bytes, target_rate, MAX_TABLE_SAMPLES)
+}
+
+fn decode_bounded(bytes: &[u8], target_rate: u32, max_samples: usize) -> Result<Vec<i16>> {
     let err = |m: &str| Error::InvalidData(format!("soundicon WAV: {m}"));
     if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err(err("not a RIFF/WAVE file"));
@@ -297,11 +386,12 @@ pub fn decode_wav_mono16(bytes: &[u8], target_rate: u32) -> Result<Vec<i16>> {
     let mut data: Option<&[u8]> = None;
 
     let mut pos = 12;
-    while pos + 8 <= bytes.len() {
+    while bytes.len().saturating_sub(pos) >= 8 {
         let id = &bytes[pos..pos + 4];
         let size = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap()) as usize;
         let bs = pos + 8;
-        let be = (bs + size).min(bytes.len());
+        let end = bs.saturating_add(size);
+        let be = end.min(bytes.len());
         match id {
             b"fmt " if size >= 16 && be - bs >= 16 => {
                 let mut af = u16::from_le_bytes(bytes[bs..bs + 2].try_into().unwrap());
@@ -318,13 +408,19 @@ pub fn decode_wav_mono16(bytes: &[u8], target_rate: u32) -> Result<Vec<i16>> {
             b"data" => data = Some(&bytes[bs..be]),
             _ => {}
         }
-        pos = bs + size + (size & 1); // chunks are word-aligned
+        pos = end.saturating_add(size & 1); // chunks are word-aligned
     }
 
     let (af, channels, rate, bits) = fmt.ok_or_else(|| err("no fmt chunk"))?;
     let data = data.ok_or_else(|| err("no data chunk"))?;
     let channels = channels.max(1) as usize;
-    let rate = rate.max(1);
+    if !SOURCE_RATES.contains(&rate) {
+        return Err(err(&format!("implausible sample rate {rate}")));
+    }
+    let frames = (data.len() / usize::from(bits / 8).max(1)).div_ceil(channels);
+    if resampled_len(frames, rate, target_rate) > max_samples {
+        return Err(err("too long"));
+    }
 
     // Decode to interleaved f32 in [-1, 1].
     let interleaved: Vec<f32> = match (af, bits) {
@@ -385,13 +481,65 @@ pub fn decode_wav_mono16(bytes: &[u8], target_rate: u32) -> Result<Vec<i16>> {
         .collect())
 }
 
+/// What one render may still spend on sound icons: 32 Mi played samples and 256 MiB
+/// of files read.  Clones share it.
+#[derive(Debug, Clone)]
+pub struct IconBudget(Arc<Mutex<Remaining>>);
+
+#[derive(Debug)]
+struct Remaining {
+    samples: usize,
+    bytes: u64,
+}
+
+impl Default for IconBudget {
+    fn default() -> Self {
+        IconBudget(Arc::new(Mutex::new(Remaining {
+            samples: MAX_TABLE_SAMPLES,
+            bytes: MAX_READ_BYTES,
+        })))
+    }
+}
+
+impl IconBudget {
+    /// Takes `samples` from the budget; `false`, leaving it as it was, if they don't fit.
+    pub fn take(&self, samples: usize) -> bool {
+        let mut left = self.remaining();
+        left.samples
+            .checked_sub(samples)
+            .map(|rest| left.samples = rest)
+            .is_some()
+    }
+
+    fn can_read(&self) -> bool {
+        self.remaining().bytes > 0
+    }
+
+    fn charge_read(&self, bytes: usize) {
+        let mut left = self.remaining();
+        left.bytes = left.bytes.saturating_sub(bytes as u64);
+    }
+
+    fn remaining(&self) -> MutexGuard<'_, Remaining> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn resampled_len(frames: usize, src_rate: u32, dst_rate: u32) -> usize {
+    if src_rate == dst_rate || frames == 0 {
+        return frames;
+    }
+    let scaled = frames as f64 * (dst_rate as f64 / src_rate as f64);
+    (scaled.round() as usize).max(1)
+}
+
 /// Linear resampler from `src_rate` to `dst_rate`.
 fn resample_linear(input: &[f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
     if src_rate == dst_rate || input.is_empty() {
         return input.to_vec();
     }
     let ratio = dst_rate as f64 / src_rate as f64;
-    let out_len = ((input.len() as f64) * ratio).round().max(1.0) as usize;
+    let out_len = resampled_len(input.len(), src_rate, dst_rate);
     let mut out = Vec::with_capacity(out_len);
     for i in 0..out_len {
         let src_pos = i as f64 / ratio;
@@ -412,7 +560,7 @@ mod tests {
     fn make_wav(samples: &[i16], rate: u32, channels: u16) -> Vec<u8> {
         let bits = 16u16;
         let block_align = channels * bits / 8;
-        let byte_rate = rate * block_align as u32;
+        let byte_rate = rate.saturating_mul(u32::from(block_align));
         let data_len = samples.len() * 2;
         let mut w = Vec::new();
         w.extend_from_slice(b"RIFF");
@@ -496,6 +644,147 @@ mod tests {
             .is_err());
         assert_eq!(table.len(), 1);
         assert_eq!(table.lookup_punct('!', &dir), None);
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("oxide-icon-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("d")).unwrap();
+        dir
+    }
+
+    fn load_error(table: &mut SoundIconTable, path: &Path, base: &Path) -> String {
+        table.load_file(path, base).unwrap_err().to_string()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_device_file_is_not_read() {
+        let mut table = SoundIconTable::new(22_050);
+        let error = load_error(&mut table, Path::new("/dev/null"), Path::new("/"));
+        assert!(error.contains("not a regular file"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_swapped_in_after_the_type_check_does_not_block_the_open() {
+        let dir = scratch_dir("fifo-swap");
+        let pipe = dir.join("pipe.wav");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|status| status.success()));
+
+        let (sent, opened) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sent.send(open_regular(&pipe).map(|file| file.is_none())));
+        let refused = opened.recv_timeout(std::time::Duration::from_secs(10));
+
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(refused, Ok(Ok(true))), "{refused:?}");
+    }
+
+    #[test]
+    fn an_oversized_file_is_rejected() {
+        let dir = scratch_dir("oversized");
+        let path = dir.join("big.wav");
+        std::fs::write(&path, make_wav(&[500i16; 50], 22_050, 1)).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_len((16 << 20) + 1).unwrap();
+
+        let mut table = SoundIconTable::new(22_050);
+        let error = load_error(&mut table, &path, &dir);
+        assert!(error.contains("too large"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_read_is_charged_even_when_the_file_proves_too_long() {
+        let budget = IconBudget::default();
+        let endless = || std::io::repeat(0).take((16 << 20) + 100);
+        for _ in 0..16 {
+            assert!(budget.can_read());
+            let read = read_charged(endless(), &budget).unwrap();
+            assert_eq!(read.len(), (16 << 20) + 1);
+        }
+
+        assert!(!budget.can_read());
+    }
+
+    #[test]
+    fn a_table_stops_reading_clips_that_keep_failing() {
+        let dir = scratch_dir("failing");
+        let junk = dir.join("junk.wav");
+        let file = std::fs::File::create(&junk).unwrap();
+        file.set_len(16 << 20).unwrap();
+        let good = dir.join("good.wav");
+        std::fs::write(&good, make_wav(&[500i16; 50], 22_050, 1)).unwrap();
+
+        let mut table = SoundIconTable::new(22_050);
+        for _ in 0..16 {
+            let error = load_error(&mut table, &junk, &dir);
+            assert!(error.contains("not a RIFF/WAVE file"), "{error}");
+        }
+        let error = load_error(&mut table, &good, &dir);
+
+        assert!(error.contains("exceeds the read limit"), "{error}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_chunk_longer_than_the_file_ends_the_scan() {
+        let mut bytes = b"RIFF\0\0\0\0WAVEjunk".to_vec();
+        bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+
+        let error = decode_wav_mono16(&bytes, 22_050).unwrap_err().to_string();
+
+        assert!(error.contains("no fmt chunk"), "{error}");
+    }
+
+    #[test]
+    fn an_implausible_sample_rate_is_rejected() {
+        for rate in [0, 1, 3_999, 384_001, u32::MAX] {
+            let wav = make_wav(&[500i16; 100], rate, 1);
+            assert!(decode_wav_mono16(&wav, 22_050).is_err(), "rate {rate}");
+        }
+        for rate in [4_000, 384_000] {
+            let wav = make_wav(&[500i16; 100], rate, 1);
+            assert!(decode_wav_mono16(&wav, 22_050).is_ok(), "rate {rate}");
+        }
+    }
+
+    #[test]
+    fn a_table_holds_a_bounded_amount_of_audio() {
+        let dir = scratch_dir("budget");
+        std::fs::write(
+            dir.join("a.wav"),
+            make_wav(&vec![500i16; 4 << 20], 22_050, 1),
+        )
+        .unwrap();
+
+        let mut table = SoundIconTable::new(22_050);
+        let loaded = (1..=12)
+            .filter(|&n| {
+                let alias = format!("{}a.wav", "d/../".repeat(n));
+                table.load_file(alias, &dir).is_ok()
+            })
+            .count();
+        let held: usize = (0..table.len()).map(|i| table.samples(i).len()).sum();
+        assert_eq!(loaded, 8);
+        assert!(held <= 32 << 20, "{held}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clip_that_resamples_to_one_sample_does_not_fit_a_full_table() {
+        let wav = make_wav(&[500i16], 384_000, 1);
+        let full = decode_bounded(&wav, 22_050, 0).map(|samples| samples.len());
+        let one_left = decode_bounded(&wav, 22_050, 1).map(|samples| samples.len());
+        assert!(full.is_err(), "{full:?}");
+        assert_eq!(one_left.ok(), Some(1));
+    }
+
+    #[test]
+    fn a_clip_longer_than_the_budget_once_resampled_is_rejected() {
+        let wav = make_wav(&vec![500i16; 7 << 20], 4_000, 1);
+        let error = decode_wav_mono16(&wav, 22_050).unwrap_err().to_string();
+        assert!(error.contains("too long"), "{error}");
     }
 
     #[test]
