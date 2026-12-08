@@ -8534,7 +8534,7 @@ fn opening_silent_words(
             matches!(
                 tokens.get(k),
                 Some(Token::Punctuation(_) | Token::Operator(_))
-            ) && silent(k)
+            ) && (silent(k) || swallowed.get(k).copied().unwrap_or(false))
         })
     };
     (0..entries.len())
@@ -11938,7 +11938,7 @@ fn follow_text(tokens: &[Token], from: usize, lang: &str) -> [u8; 32] {
     let mut ix = from;
     while let Some(t) = tokens.get(ix) {
         if let Some(end) = symbol_run_end(tokens, ix) {
-            text.extend(tokens[ix..end].iter().filter_map(symbol_char));
+            text.extend(tokens[ix..end].iter().filter_map(run_char));
             text.push(' ');
             ix = end;
         } else {
@@ -12009,6 +12009,7 @@ fn is_non_ascii_symbol(c: char) -> bool {
     let symbol_block = matches!(
         code,
         0xA2..=0xA9 | 0xAC | 0xAE..=0xB1 | 0x20A0..=0x20CF | 0x2100..=0x214F | 0x2190..=0x23FF | 0x25A0..=0x25FF
+            | 0xB4 | 0xB6 | 0xB8 | 0x2020..=0x2021 | 0x2039..=0x203A | 0x203B | 0x3008..=0x3011 | 0x301C
     );
     symbol_block
         && !c.is_alphanumeric()
@@ -12024,18 +12025,40 @@ fn symbol_char(token: &Token) -> Option<char> {
     }
 }
 
-/// C cuts a run of adjacent symbols such as the `://` of a URL as one word: the index after the
-/// run that starts at `at`.
+/// C cuts a run of adjacent symbols such as the `://` of a URL, or a `.` that opens a symbol word
+/// ([`dot_opens_run`]), as one word: the index after the run that starts at `at`.
 fn symbol_run_end(tokens: &[Token], at: usize) -> Option<usize> {
-    symbol_char(tokens.get(at)?)?;
+    let first = tokens.get(at)?;
+    if symbol_char(first).is_none() && !dot_opens_run(tokens, at) {
+        return None;
+    }
     // A run cannot outgrow the clause buffer, N_TR_SOURCE bytes (translate.h).
     Some(
         at + tokens[at..]
             .iter()
             .take(CLAUSE_SOURCE_BYTES)
-            .take_while(|t| symbol_char(t).is_some())
+            .enumerate()
+            .take_while(|&(i, t)| symbol_char(t).is_some() || (i == 0 && dot_opens_run(tokens, at)))
             .count(),
     )
+}
+
+/// A `.` that starts the clause or follows a blank, with a symbol next, opens that symbol's word:
+/// `TranslateClause` keeps it in the word buffer there (translate.c).
+fn dot_opens_run(tokens: &[Token], at: usize) -> bool {
+    matches!(tokens.get(at), Some(Token::Punctuation('.')))
+        && matches!(
+            at.checked_sub(1).and_then(|p| tokens.get(p)),
+            None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
+        )
+        && tokens.get(at + 1).and_then(symbol_char).is_some()
+}
+
+fn run_char(token: &Token) -> Option<char> {
+    match token {
+        Token::Punctuation('.') => Some('.'),
+        _ => symbol_char(token),
+    }
 }
 
 /// C's `phonemes_repeat_count`: the symbol whose `$max3` entry was read last and how many times
@@ -12087,7 +12110,7 @@ fn symbols_after_word(tokens: &[Token], at: usize) -> Option<(usize, String)> {
     let end = symbol_run_end(tokens, start)?;
     Some((
         end,
-        tokens[start..end].iter().filter_map(symbol_char).collect(),
+        tokens[start..end].iter().filter_map(run_char).collect(),
     ))
 }
 
@@ -12392,10 +12415,7 @@ pub(crate) fn build_translate_entries(
             .flatten()
             .filter(|&end| end - token_ix > 1)
             .map(|end| {
-                let run: String = tokens[token_ix..end]
-                    .iter()
-                    .filter_map(symbol_char)
-                    .collect();
+                let run: String = tokens[token_ix..end].iter().filter_map(run_char).collect();
                 let expect = PosExpect {
                     at_clause_end: at_end[token_ix],
                     at_clause_start: at_start[token_ix],
@@ -15783,7 +15803,8 @@ impl<'a> CodeBuilder<'a> {
         let clause = self.clause;
         let (token, entry) = (&clause.tokens[token_ix], &clause.entries[token_ix]);
         let emphasized_silent = self.option_emphasis >= 3
-            && (matches!(token, Token::Punctuation('.'))
+            && ((matches!(token, Token::Punctuation('.'))
+                && !dot_opens_run(&clause.tokens, token_ix))
                 || clause.silent_words.get(token_ix) == Some(&true));
         if entry.phonemes.is_empty() && !emphasized_silent {
             return false;
