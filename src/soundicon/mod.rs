@@ -20,6 +20,7 @@
 //! and enable SSML `<audio>` with
 //! [`EspeakNg::set_markup`](crate::EspeakNg::set_markup).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::{Error, Result};
@@ -225,6 +226,16 @@ pub fn split_pieces(
     base_dir: &Path,
     markup: bool,
 ) -> Vec<Piece> {
+    split_with(text, markup, &mut |c| table.lookup_punct(c, base_dir))
+}
+
+fn split_with(
+    text: &str,
+    markup: bool,
+    lookup: &mut dyn FnMut(char) -> Option<usize>,
+) -> Vec<Piece> {
+    // C retries a failed load at every occurrence; one try per call still sees a file that appears later.
+    let mut icons: HashMap<char, Option<usize>> = HashMap::new();
     let chars: Vec<char> = text.chars().collect();
     let mut pieces: Vec<Piece> = Vec::new();
     let mut cur = String::new();
@@ -254,13 +265,14 @@ pub fn split_pieces(
             i = end;
             continue;
         }
-        if let Some(idx) = table.lookup_punct(chars[i], base_dir) {
+        let c = chars[i];
+        if let Some(idx) = *icons.entry(c).or_insert_with(|| lookup(c)) {
             flush!();
             pieces.push(Piece::Icon(idx));
             i += 1;
             continue;
         }
-        cur.push(chars[i]);
+        cur.push(c);
         i += 1;
     }
     flush!();
@@ -505,6 +517,17 @@ mod tests {
             ]
         );
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn split_looks_each_character_up_once() {
+        let mut asked = Vec::new();
+        let pieces = split_with("a!b!a!", false, &mut |c| {
+            asked.push(c);
+            None
+        });
+        assert_eq!(asked, vec!['a', '!', 'b']);
+        assert_eq!(pieces, vec![Piece::Text("a!b!a!".into())]);
     }
 
     #[test]

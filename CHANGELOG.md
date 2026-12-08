@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Each render inside `with_isolated_state` starts from fresh synthesizer state, so two calls in one closure return the same audio as one call each (#28).
 - `synth_streaming_with_events`, `synth_streaming_texts` and `synth_streaming_texts_with_events` deliver SSML clause by clause and stop rendering at the clause the callback refuses, instead of rendering the whole document first. With sound icons or post tempo or pitch they still render first, as does `synth_streaming` with markup (#27).
+- Corrupt formant data wraps in the harmonic synthesizer as C's `int` arithmetic does, instead of panicking in debug builds (#45).
+- A punctuation sound icon whose file fails to load is tried once per render, not once per occurrence of its character (#165).
 - `espeak_SetPhonemeTrace` lines sent to stderr are flushed per line, so an aborting process keeps them as C does (#49).
 - `espeak_SetVoiceByProperties` ranks voices by gender, age and variant as C's `SelectVoice` does; before, it used language, name and variant only (#41).
 - `capi/scripts/package.sh` installs the `.dylib` as `libespeak-ng.1.dylib` and `libespeak-ng.dylib` on macOS instead of failing on the `.so` copy; the macOS path is untested (#43).

@@ -487,7 +487,7 @@ impl Wavegen {
         htab[1] = htab[1].wrapping_mul(self.option_harmonic1) / 8;
         if control & 1 != 0 {
             for (h, inc) in self.harm_inc.iter_mut().enumerate().take(N_LOWHARM).skip(1) {
-                *inc = (htab[h] - self.hspect[self.harmspect][h]) >> 3;
+                *inc = htab[h].wrapping_sub(self.hspect[self.harmspect][h]) >> 3;
             }
         }
         let n = (hmax.max(0) as usize + 1).min(MAX_HARMONIC);
@@ -508,21 +508,21 @@ impl Wavegen {
             }
             let fp = p.freq;
             let fhi = p.freq.wrapping_add(p.right);
-            let mut h = ((p.freq - p.left) / pitch + 1).max(1);
+            let mut h = (p.freq.wrapping_sub(p.left) / pitch + 1).max(1);
             let mut f = pitch.wrapping_mul(h);
             while f < fp && (h as usize) < MAX_HARMONIC {
-                let ix = ((fp - f) / (p.left >> 8).max(1)).clamp(0, 256) as usize;
+                let ix = (fp.wrapping_sub(f) / (p.left >> 8).max(1)).clamp(0, 256) as usize;
                 htab[h as usize] =
                     htab[h as usize].wrapping_add((shape[ix] as i32).wrapping_mul(p.height));
                 h += 1;
-                f += pitch;
+                f = f.wrapping_add(pitch);
             }
             while f < fhi && (h as usize) < MAX_HARMONIC {
-                let ix = ((f - fp) / (p.right >> 8).max(1)).clamp(0, 256) as usize;
+                let ix = (f.wrapping_sub(fp) / (p.right >> 8).max(1)).clamp(0, 256) as usize;
                 htab[h as usize] =
                     htab[h as usize].wrapping_add((shape[ix] as i32).wrapping_mul(p.height));
                 h += 1;
-                f += pitch;
+                f = f.wrapping_add(pitch);
             }
         }
     }
@@ -845,24 +845,24 @@ impl Wavegen {
         let waveph = (self.wavephase >> 16) as u16;
         let mut total = self.harmonic_sum(waveph);
         if self.voicing != 64 {
-            total = (total >> 6) * self.voicing;
+            total = (total >> 6).wrapping_mul(self.voicing);
         }
         if self.voice.breath[0] != 0 {
             let peaks = &self.peaks;
             total = total.wrapping_add(self.breath.apply(&self.voice, |pk| peaks[pk].height));
         }
         let z2 = self.mix_sample(phondata);
-        let mut z1 = z2 + (((total >> 8) * self.amplitude2) >> 13);
-        z1 += self.echo() >> 8;
-        let mut z = (z1 * self.agc) >> 8;
+        let mut z1 = z2.wrapping_add((total >> 8).wrapping_mul(self.amplitude2) >> 13);
+        z1 = z1.wrapping_add(self.echo() >> 8);
+        let mut z = z1.wrapping_mul(self.agc) >> 8;
         if z >= 32768 {
             let ov = 8_388_608 / z1 - 1;
             self.agc = self.agc.min(ov);
-            z = (z1 * self.agc) >> 8;
+            z = z1.wrapping_mul(self.agc) >> 8;
         } else if z <= -32768 {
             let ov = -8_388_608 / z1 - 1;
             self.agc = self.agc.min(ov);
-            z = (z1 * self.agc) >> 8;
+            z = z1.wrapping_mul(self.agc) >> 8;
         }
         self.emit(z);
     }
@@ -1363,6 +1363,72 @@ mod resume_tests {
         g.resume(WVoice::default(), next, false, false);
         let got = [EMBED_S, EMBED_S2, EMBED_P, EMBED_A, EMBED_R].map(|i| g.embedded_value[i]);
         assert_eq!(got, [300, 300, 70, 150, 20]);
+    }
+
+    fn corrupt_frame(freq: i16) -> SpectFrame {
+        SpectFrame {
+            ffreq: [freq; 7],
+            fheight: [u8::MAX; 8],
+            fwidth: [u8::MAX; 6],
+            fright: [u8::MAX; 3],
+            ..SpectFrame::default()
+        }
+    }
+
+    #[test]
+    fn corrupt_frame_values_wrap_instead_of_overflowing() {
+        let ends = [i16::MIN, -1, i16::MAX];
+        for (from, to) in ends.iter().flat_map(|a| ends.map(|b| (*a, b))) {
+            let mut w = Wavegen::new(WVoice::default(), EMBEDDED_DEFAULT, 1);
+            w.wdata.pitch = 102_400;
+            w.set_synth(1024, 0, &corrupt_frame(from), &corrupt_frame(to), true);
+            w.wavegen(&[]);
+            assert_eq!(w.out.len(), 1024, "{from} to {to}");
+        }
+    }
+
+    #[test]
+    fn arbitrary_frame_bytes_do_not_overflow() {
+        let mut state = 1u32;
+        let mut byte = move || {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (state >> 16) as u8
+        };
+        let pitches = [102_400, 409_600, 819_200, 1_638_400];
+        for case in 0..4000 {
+            let mut frame = || {
+                let bytes: [u8; 44] = std::array::from_fn(|_| byte());
+                SpectFrame::from_bytes_t2(&bytes).expect("a whole frame")
+            };
+            let (from, to) = (frame(), frame());
+            let mut w = loud_wavegen(pitches[case as usize % pitches.len()]);
+            w.set_synth(256, case & 0xfff, &from, &to, case % 3 != 0);
+            w.wavegen(&[]);
+            assert!(w.out.len() >= 256, "case {case}");
+        }
+    }
+
+    fn loud_wavegen(pitch: i32) -> Wavegen {
+        let voice = WVoice {
+            voicing: 339,
+            ..WVoice::default()
+        };
+        let mut w = Wavegen::new(voice, EMBEDDED_DEFAULT, 1);
+        w.set_amplitude(0, None, 40);
+        w.wdata.pitch = pitch;
+        w
+    }
+
+    #[test]
+    fn corrupt_peaks_at_any_pitch_do_not_overflow() {
+        let pitches = [102_400, 409_600, 1_638_400];
+        let freqs = [200, 500, 1000, 4000, i16::MAX];
+        for (pitch, freq) in pitches.iter().flat_map(|p| freqs.map(|f| (*p, f))) {
+            let mut w = loud_wavegen(pitch);
+            w.set_synth(1024, 0, &corrupt_frame(freq), &corrupt_frame(freq), true);
+            w.wavegen(&[]);
+            assert_eq!(w.out.len(), 1024, "pitch {pitch} freq {freq}");
+        }
     }
 
     #[test]
