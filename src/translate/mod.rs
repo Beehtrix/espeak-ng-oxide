@@ -12009,7 +12009,7 @@ fn is_non_ascii_symbol(c: char) -> bool {
     let symbol_block = matches!(
         code,
         0xA2..=0xA9 | 0xAC | 0xAE..=0xB1 | 0x20A0..=0x20CF | 0x2100..=0x214F | 0x2190..=0x23FF | 0x25A0..=0x25FF
-            | 0xB4 | 0xB6 | 0xB8 | 0x2020..=0x2021 | 0x2039..=0x203A | 0x203B | 0x3008..=0x3011 | 0x301C
+            | 0xB4 | 0xB6 | 0xB8 | 0xD7 | 0xF7 | 0x2032..=0x2037 | 0x2020..=0x2021 | 0x2039..=0x203A | 0x203B | 0x3008..=0x3011 | 0x301C
     );
     symbol_block
         && !c.is_alphanumeric()
@@ -12038,7 +12038,11 @@ fn symbol_run_end(tokens: &[Token], at: usize) -> Option<usize> {
             .iter()
             .take(CLAUSE_SOURCE_BYTES)
             .enumerate()
-            .take_while(|&(i, t)| symbol_char(t).is_some() || (i == 0 && dot_opens_run(tokens, at)))
+            .take_while(|&(i, t)| {
+                symbol_char(t).is_some()
+                    || (i == 0 && dot_opens_run(tokens, at))
+                    || dot_between_symbols(tokens, at + i)
+            })
             .count(),
     )
 }
@@ -12051,6 +12055,17 @@ fn dot_opens_run(tokens: &[Token], at: usize) -> bool {
             at.checked_sub(1).and_then(|p| tokens.get(p)),
             None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
         )
+        && tokens.get(at + 1).and_then(symbol_char).is_some()
+}
+
+/// True when the `.` at `at` has a symbol on both sides, so the symbol run continues across it.
+fn dot_between_symbols(tokens: &[Token], at: usize) -> bool {
+    matches!(tokens.get(at), Some(Token::Punctuation('.')))
+        && at
+            .checked_sub(1)
+            .and_then(|p| tokens.get(p))
+            .and_then(symbol_char)
+            .is_some()
         && tokens.get(at + 1).and_then(symbol_char).is_some()
 }
 
@@ -13247,7 +13262,7 @@ pub(crate) fn build_translate_entries(
                 let english_reading = (mode == SymbolName::Inline
                     && phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
                     && !dict_names_symbol(dict, *c, options.dict_condition))
-                .then(|| english_word(*c, symbol_ends_clause(tokens, token_ix)));
+                .then(|| english_word(*c, *c != '.' && symbol_ends_clause(tokens, token_ix)));
                 let phonemes = if english_reading == Some(None) {
                     Vec::new()
                 } else {
@@ -15804,7 +15819,8 @@ impl<'a> CodeBuilder<'a> {
         let (token, entry) = (&clause.tokens[token_ix], &clause.entries[token_ix]);
         let emphasized_silent = self.option_emphasis >= 3
             && ((matches!(token, Token::Punctuation('.'))
-                && !dot_opens_run(&clause.tokens, token_ix))
+                && !dot_opens_run(&clause.tokens, token_ix)
+                && !dot_between_symbols(&clause.tokens, token_ix))
                 || clause.silent_words.get(token_ix) == Some(&true));
         if entry.phonemes.is_empty() && !emphasized_silent {
             return false;

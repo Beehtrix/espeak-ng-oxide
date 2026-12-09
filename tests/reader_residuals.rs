@@ -473,6 +473,17 @@ fn a_symbol_glued_behind_a_dot_has_no_second_emphasis_pause() {
     assert_eq!(engine.synth("\u{1}3F.@").expect("synth").0.len(), 19893);
 }
 
+// Sample count from espeak-ng f0fb11a8 `-v en -w`. A `.` between two symbols is part of their C word.
+#[test]
+fn a_dot_between_symbols_has_no_emphasis_pause_of_its_own() {
+    let engine = espeak_ng::EspeakNg::builder()
+        .voice("en")
+        .data_dir(std::path::Path::new("espeak-ng-data"))
+        .build()
+        .expect("en data loads");
+    assert_eq!(engine.synth("\u{1}3F#.×").expect("synth").0.len(), 28961);
+}
+
 // C emphasizes a word before it translates it, so a word read in another language takes the
 // emphasis stress and the pause too.
 #[test]
