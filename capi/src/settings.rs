@@ -40,6 +40,9 @@ pub struct Settings {
     /// What `espeak_SetParameter(espeakINTONATION)` and the voices selected since left in C;
     /// `None` until the first call or a voice with an `intonation` keyword.
     pub intonation: Option<Intonation>,
+    /// Bumped on every write that can change `intonation`, so a call can tell whether a
+    /// callback set the flags while it delivered audio (the later write, which wins).
+    pub intonation_seq: u64,
     /// C's `option_phoneme_input`: the last synthesis call's `espeakPHONEMES` flag.
     pub phoneme_input: bool,
 }
@@ -69,6 +72,7 @@ impl Settings {
             punct_list: Vec::new(),
             phoneme_events: 0,
             intonation: None,
+            intonation_seq: 0,
             phoneme_input: false,
         }
     }
@@ -100,6 +104,7 @@ impl Settings {
         };
         self.params[index] = new_value;
         if index == PARAM_INTONATION {
+            self.intonation_seq = self.intonation_seq.wrapping_add(1);
             let group = match new_value & 0xff {
                 0 => self.intonation.and_then(|i| i.group),
                 low => Some(low as usize),
@@ -142,6 +147,7 @@ impl Settings {
             }
             (None, None) => {}
         }
+        self.intonation_seq = self.intonation_seq.wrapping_add(1);
         true
     }
 
@@ -163,11 +169,13 @@ impl Settings {
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
         engine.set_voice_file(self.voice_file.clone());
+        // Take the shared state first: `set_parameter` and `set_intonation_state` clear the
+        // `group_dropped` marker a `<voice>` left, and a later `set_globals` would put it back.
+        engine.set_globals(process_globals());
         if let Some(i) = self.intonation {
             engine.set_parameter(Parameter::Intonation, self.params[PARAM_INTONATION]);
             engine.set_intonation_state(i.group, i.tone_flags);
         }
-        engine.set_globals(process_globals());
         // `Settings` carries the flags a call's markup left, so the engine's copy in the shared
         // state must not shadow what `espeak_SetParameter` or a voice selection sets later.
         process_globals().take_tone_flags();

@@ -738,6 +738,10 @@ impl EspeakNg {
             Parameter::Intonation => {
                 if value & 0xff != 0 {
                     self.intonation_group = Some((value & 0xff) as usize);
+                } else if self.globals.intonation_group_dropped() {
+                    // A `<voice>` in the last call replaced C's translator, which keeps no
+                    // group; a value that names none must not bring the old one back.
+                    self.intonation_group = None;
                 }
                 self.tone_flags = value;
                 self.globals.take_tone_flags();
@@ -796,10 +800,13 @@ impl EspeakNg {
     /// flags.  `None` only goes back to looking the voice up.
     pub fn set_voice_file(&mut self, voice: Option<crate::voices::VoiceEntry>) {
         let selected = voice.is_some();
+        // Only clearing a file that was set goes back to the installed voice's keyword; with no
+        // file set there is nothing to reload, so the flags set since must stay.
+        let cleared = self.voice_file.is_some() && !selected;
         self.voice_file = voice;
         if selected {
             self.voice_selected();
-        } else {
+        } else if cleared {
             // Back to the installed voice: read its files' `intonation` keyword again instead of
             // keeping the one the explicit file set.
             self.load_tone_flags();

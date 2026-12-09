@@ -223,3 +223,36 @@ fn markup_voice_flags_survive_a_keyword_free_voice_and_the_next_streamed_input()
     .expect("synthesis");
     assert_eq!(n, 6931 + 55480);
 }
+
+/// A markup stream stopped in a later input keeps only the voices read up to the stop: the
+/// second input's `pl` sets flags 2, so the next call has no capitals emphasis (58502 marks the
+/// `en` group with caps emphasis, and 55480 the same text with flags 2).  C's exact count for a
+/// stop depends on which 1324-sample callback buffer it lands on; this stream delivers whole
+/// clauses, so the test pins the state, not a C sample count.
+#[test]
+fn a_stopped_markup_stream_keeps_the_later_inputs_voice() {
+    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
+        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
+        return;
+    }
+    let pl = "<voice xml:lang=\"pl\">tak</voice>";
+    let mut e = EspeakNg::new("en").expect("create the en engine");
+    e.set_rand_seed(1);
+    e.set_no_final_pause(true);
+    e.set_parameter(Parameter::Intonation, 0x100);
+    e.globals()
+        .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
+    e.set_markup(true);
+    let mut calls = 0;
+    e.synth_streaming_texts(&["Hello there.", pl], |_, _| {
+        calls += 1;
+        calls == 2
+    })
+    .expect("stream");
+    e.set_markup(false);
+    let after = e.synth(CAPS).expect("synthesis").0.len();
+    assert!(
+        (54_000..57_000).contains(&after),
+        "no caps emphasis after the stopped stream, got {after}"
+    );
+}

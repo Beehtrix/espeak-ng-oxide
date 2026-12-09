@@ -142,6 +142,65 @@ fn a_stopped_call_keeps_the_intonation_of_the_voices_read_before_the_stop_like_c
     assert_eq!(after, 55480);
 }
 
+/// Sets `espeakINTONATION` on the closing callback, which C calls with no audio, then collects.
+///
+/// # Safety
+/// As [`collect`]: `wav` is null or points to `count` samples.
+unsafe extern "C" fn set_flags_on_final(
+    wav: *mut i16,
+    count: c_int,
+    events: *mut EspeakEvent,
+) -> c_int {
+    if wav.is_null() {
+        assert_eq!(espeak_SetParameter(PARAM_INTONATION, 0x100, 0), EE_OK);
+    }
+    // SAFETY: the library passes its own buffer of `count` samples and its event list.
+    unsafe { collect(wav, count, events) }
+}
+
+/// A final callback that sets `espeakINTONATION` to 256 after `<voice xml:lang="pl">` is the
+/// last write: C keeps 256, while the voice's group 2 also stays, so the next call emphasizes
+/// capitals in that group (58492 samples, not the 58502 of the `en` group).
+#[test]
+fn a_final_callback_parameter_outlives_the_rendered_voice_like_c() {
+    let Some(parent) = data_parent() else {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    };
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(initialize(&parent) > 0);
+    crate::settings::process_globals().restore(&SynthGlobals::default());
+    espeak_SetSynthCallback(Some(set_flags_on_final));
+    synth("<voice xml:lang=\"pl\">tak</voice>", SSML);
+    espeak_SetSynthCallback(Some(collect));
+    let after = synth(CAPS, 0);
+    espeak_Terminate();
+    assert_eq!(after, 58492);
+}
+
+/// A `<voice name="pt">` call drops the intonation group; the next `espeakINTONATION` value
+/// that names a group (2) applies it, so `Hello world` renders group 2 (16164), not the 16195
+/// of no group, as C.
+#[test]
+fn a_parameter_after_a_voice_in_the_text_applies_its_group_like_c() {
+    let Some(parent) = data_parent() else {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    };
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(initialize(&parent) > 0);
+    crate::settings::process_globals().restore(&SynthGlobals::default());
+    synth("<voice name=\"pt\">tak</voice>", SSML);
+    assert_eq!(espeak_SetParameter(PARAM_INTONATION, 2, 0), EE_OK);
+    let after = synth("Hello world", 0);
+    espeak_Terminate();
+    assert_eq!(after, 16164);
+}
+
 /// A voice whose clause comes after the stop is not read: the flags stay those
 /// `espeak_SetParameter` set, so the next call still emphasizes capitals.
 #[test]

@@ -183,17 +183,30 @@ fn replay(text: &str, v: &mut WVoice, tr: &mut Option<LangSynth>, tunes: &[Tune]
 
 /// The value C's `option_tone_flags` has after loading `files` (a voice file and its variants):
 /// the last `intonation` keyword that `sscanf("%d")` reads, or `None` when no file has one.
+///
+/// C reads language options only once a `language` line has created the translator, so an
+/// `intonation` keyword before it is ignored. A variant keeps the translator the base file
+/// created, so its keywords count even without its own `language` line.
 pub fn tone_flags(files: &[String]) -> Option<i32> {
-    files
-        .iter()
-        .flat_map(|text| text.lines())
-        .filter_map(|l| {
-            let (key, rest) = split_key(l.split("//").next().unwrap_or("").trim());
-            (key == "intonation")
-                .then(|| scan_int(rest).map(|(v, _)| v))
-                .flatten()
-        })
-        .next_back()
+    let mut flags = None;
+    let mut translated = false;
+    for (index, text) in files.iter().enumerate() {
+        if index > 0 {
+            translated = true;
+        }
+        for line in text.lines() {
+            let (key, rest) = split_key(line.split("//").next().unwrap_or("").trim());
+            if key == "language" && !translated && language_of(rest).is_some() {
+                translated = true;
+            }
+            if key == "intonation" && translated {
+                if let Some((value, _)) = scan_int(rest) {
+                    flags = Some(value);
+                }
+            }
+        }
+    }
+    flags
 }
 
 /// Loads `files[0]` as the voice and the rest as its variants.
@@ -218,22 +231,46 @@ mod tests {
     fn tone_flags_are_the_last_intonation_keyword_sscanf_reads() {
         let files = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
         assert_eq!(
-            tone_flags(&files("name x\nintonation 2\n", "pitch 80 90\n")),
+            tone_flags(&files(
+                "language en\nname x\nintonation 2\n",
+                "pitch 80 90\n"
+            )),
             Some(2)
         );
         assert_eq!(
-            tone_flags(&files("intonation 2 // note\n", "intonation -25\n")),
+            tone_flags(&files(
+                "language en\nintonation 2 // note\n",
+                "intonation -25\n"
+            )),
             Some(-25)
         );
         assert_eq!(
-            tone_flags(&files("intonation 256\n", "intonation x\n")),
+            tone_flags(&files("language en\nintonation 256\n", "intonation x\n")),
             Some(256)
         );
         assert_eq!(
-            tone_flags(&files("// intonation 3\nintonations 4\n", "")),
+            tone_flags(&files("language en\n// intonation 3\nintonations 4\n", "")),
             None
         );
         assert_eq!(tone_flags(&[]), None);
+    }
+
+    #[test]
+    fn intonation_before_a_language_line_is_ignored_like_c() {
+        let one = |text: &str| tone_flags(&[text.to_string()]);
+        assert_eq!(one("intonation 512\nlanguage en\n"), None);
+        assert_eq!(one("language en\nintonation 512\n"), Some(512));
+        assert_eq!(one("name x\nlanguage en 1\nintonation 256\n"), Some(256));
+        // A variant shares the base file's translator, so its keywords count.
+        let files = |a: &str, b: &str| vec![a.to_string(), b.to_string()];
+        assert_eq!(
+            tone_flags(&files("language en\n", "intonation 256\n")),
+            Some(256)
+        );
+        assert_eq!(
+            tone_flags(&files("language en\n", "language variant\nintonation 8\n")),
+            Some(8)
+        );
     }
 
     #[test]

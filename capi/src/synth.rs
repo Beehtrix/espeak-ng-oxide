@@ -166,17 +166,31 @@ impl Session {
     ) -> espeak_ng::Result<Option<usize>> {
         let globals = process_globals();
         globals.restore(pre_call);
+        let before = with_state(|s| s.settings.intonation_seq);
         let (rendered, flow) = self.pass(target, known, from)?;
+        // C keeps the flags a call's markup left, unless a callback wrote `espeakINTONATION`
+        // while the call delivered audio: that later write wins, and only the group of the
+        // last voice load is kept from the rendering.
         match flow {
             Flow::Done => {
-                with_state(|s| ops::keep_tone_flags(&mut s.settings, &rendered));
+                with_state(|s| {
+                    // A callback that wrote the setting is the later write; the final callback
+                    // runs after the call's voice changes are undone, as C's does.
+                    if before == Some(s.settings.intonation_seq) {
+                        ops::keep_tone_flags(&mut s.settings, &rendered);
+                    }
+                });
                 Ok(None)
             }
             Flow::Restart(k) => Ok(Some(k)),
             Flow::Stopped { clause, samples } => {
                 globals.restore(pre_call);
                 self.settle(&rendered, known, clause, samples);
-                with_state(|s| ops::keep_tone_flags_through(&mut s.settings, &rendered, clause));
+                with_state(|s| {
+                    if before == Some(s.settings.intonation_seq) {
+                        ops::keep_tone_flags_through(&mut s.settings, &rendered, clause);
+                    }
+                });
                 Ok(None)
             }
         }
