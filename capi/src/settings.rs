@@ -376,10 +376,7 @@ mod tests {
                     }
                     Op::File => {
                         assert!(
-                            crate::ops::select_voice_file(
-                                &mut s,
-                                voice_file.0.to_str().expect("utf-8 path")
-                            ),
+                            crate::ops::select_voice_file(&mut s, voice_file.0.as_path()),
                             "the voice file loads"
                         );
                     }
