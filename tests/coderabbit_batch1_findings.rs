@@ -1,9 +1,13 @@
 //! Malformed-data hardening for the dictionary, phoneme and sound-icon loaders:
 //! none of these inputs may panic, and the sound-icon splitter keeps SSML tags whole.
 
-use std::path::PathBuf;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use scratch::Scratch;
 
 use espeak_ng::dictionary::lookup::{lookup, LookupCtx};
 use espeak_ng::dictionary::rules::{
@@ -178,9 +182,8 @@ fn rule_condition_numbers_select_bits_as_c_does() {
 
 // ── phoneme/load.rs ─────────────────────────────────────────────────────────
 
-fn phoneme_dir(tag: &str, tables: &[PhonemeTabList]) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("espeak_cr1_{tag}_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+fn phoneme_dir(tables: &[PhonemeTabList]) -> Scratch {
+    let dir = Scratch::new();
     std::fs::write(dir.join("phontab"), compile_phontab(tables).unwrap()).unwrap();
     std::fs::write(dir.join("phonindex"), []).unwrap();
     std::fs::write(dir.join("intonations"), []).unwrap();
@@ -204,43 +207,40 @@ fn table(name: &str, includes: u8, codes: &[u8]) -> PhonemeTabList {
     }
 }
 
-fn load(tag: &str, tables: &[PhonemeTabList]) -> PhonemeData {
-    PhonemeData::load(&phoneme_dir(tag, tables)).unwrap()
+fn load(tables: &[PhonemeTabList]) -> PhonemeData {
+    PhonemeData::load(&phoneme_dir(tables)).unwrap()
 }
 
 #[cfg(target_pointer_width = "64")]
 #[test]
 fn select_table_rejects_an_index_that_truncates_to_the_current_one() {
-    let mut data = load("trunc", &[table("a", 0, &[1])]);
+    let mut data = load(&[table("a", 0, &[1])]);
     data.select_table(0).unwrap();
     assert!(data.select_table(1usize << 32).is_err());
 }
 
 #[test]
 fn inherited_table_index_out_of_range_is_invalid_data() {
-    let mut data = load("range", &[table("a", 2, &[1])]);
+    let mut data = load(&[table("a", 2, &[1])]);
     assert!(matches!(data.select_table(0), Err(Error::InvalidData(_))));
 }
 
 #[test]
 fn self_inheriting_table_is_invalid_data() {
-    let mut data = load("self", &[table("a", 1, &[1])]);
+    let mut data = load(&[table("a", 1, &[1])]);
     assert!(matches!(data.select_table(0), Err(Error::InvalidData(_))));
 }
 
 #[test]
 fn mutually_inheriting_tables_are_invalid_data() {
-    let mut data = load("cycle", &[table("a", 2, &[1]), table("b", 1, &[2])]);
+    let mut data = load(&[table("a", 2, &[1]), table("b", 1, &[2])]);
     assert!(matches!(data.select_table(0), Err(Error::InvalidData(_))));
     assert!(matches!(data.select_table(1), Err(Error::InvalidData(_))));
 }
 
 #[test]
 fn valid_parent_overlays_are_kept() {
-    let mut data = load(
-        "overlay",
-        &[table("base", 0, &[1, 2]), table("child", 1, &[2, 3])],
-    );
+    let mut data = load(&[table("base", 0, &[1, 2]), table("child", 1, &[2, 3])]);
     data.select_table(1).unwrap();
     assert!(data.get(1).is_some() && data.get(2).is_some() && data.get(3).is_some());
     assert_eq!(
@@ -251,14 +251,11 @@ fn valid_parent_overlays_are_kept() {
 
 #[test]
 fn a_failed_selection_leaves_the_previous_table_active() {
-    let mut data = load(
-        "keep",
-        &[
-            table("a", 0, &[1]),
-            table("b", 1, &[2]),
-            table("c", 3, &[4]),
-        ],
-    );
+    let mut data = load(&[
+        table("a", 0, &[1]),
+        table("b", 1, &[2]),
+        table("c", 3, &[4]),
+    ]);
     data.select_table(1).unwrap();
     assert!(data.select_table(2).is_err());
     assert!(data.get(1).is_some() && data.get(2).is_some());
@@ -266,7 +263,7 @@ fn a_failed_selection_leaves_the_previous_table_active() {
 
 #[test]
 fn lookups_survive_public_table_mutation_after_selection() {
-    let mut data = load("mutate", &[table("a", 0, &[1, 2])]);
+    let mut data = load(&[table("a", 0, &[1, 2])]);
     data.select_table(0).unwrap();
     data.tables[0].phonemes.clear();
     assert!(data.get(1).is_none());
@@ -277,7 +274,7 @@ fn lookups_survive_public_table_mutation_after_selection() {
 
 #[test]
 fn phondata_at_past_the_end_is_empty() {
-    let data = load("phondata", &[table("a", 0, &[1])]);
+    let data = load(&[table("a", 0, &[1])]);
     assert!(data.phondata_at(5).is_empty());
     assert!(data.phondata_at(usize::MAX).is_empty());
 }
@@ -369,11 +366,9 @@ fn complete_pcm_fmt_chunk_still_decodes() {
     );
 }
 
-fn table_with_icon(c: char) -> (SoundIconTable, usize, PathBuf) {
-    let dir = std::env::temp_dir();
-    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = dir.join(format!("espeak_cr1_icon_{}_{n}.wav", std::process::id()));
+fn table_with_icon(c: char) -> (SoundIconTable, usize, Scratch) {
+    let dir = Scratch::new();
+    let path = dir.join("icon.wav");
     std::fs::write(&path, pcm_wav(&[300; 20])).unwrap();
     let mut table = SoundIconTable::new(22_050);
     let idx = table.register_punct(c, &path, &dir).unwrap();
@@ -455,7 +450,7 @@ fn ipa_separator_equal_to_an_internal_layout_mark_is_written() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-v", "en", "-q", "--ipa", "--sep=\u{e000}", "see you"])
         .output()
         .expect("run");

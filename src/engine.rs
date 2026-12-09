@@ -489,7 +489,7 @@ impl EspeakNg {
     /// espeak_ng_SetVoiceByName("en");
     /// ```
     pub fn new(lang: &str) -> Result<Self> {
-        Self::with_data_dir(lang, Path::new(&default_data_dir()))
+        Self::with_data_dir(lang, &default_data_dir())
     }
 
     /// Initialise the engine pointing at an explicit data directory.
@@ -2523,9 +2523,7 @@ impl Builder {
     /// # Errors
     /// Returns [`Error::DataPath`] if the data directory does not exist.
     pub fn build(self) -> Result<EspeakNg> {
-        let dir = self
-            .data_dir
-            .unwrap_or_else(|| PathBuf::from(default_data_dir()));
+        let dir = self.data_dir.unwrap_or_else(default_data_dir);
 
         let mut engine = EspeakNg::with_data_dir(&self.lang, &dir)?;
         engine.rate = self.rate;

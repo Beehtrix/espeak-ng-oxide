@@ -60,48 +60,42 @@ pub fn data_dir_from_path(path: &Path) -> Option<PathBuf> {
 /// Return the default espeak-ng data directory.
 ///
 /// Resolution order:
-/// 1. `ESPEAK_DATA_PATH` environment variable.
-/// 2. A directory named `espeak-ng-data` next to the currently running
-///    executable (useful when the crate is used as a standalone binary).
-/// 3. `/usr/share/espeak-ng-data` (system installation).
-pub fn default_data_dir() -> String {
-    // 1. `ESPEAK_DATA_PATH` (as C: the parent of `espeak-ng-data`, or the data
-    //    directory itself), then `$HOME/espeak-ng-data`.
-    if let Some(dir) = std::env::var("ESPEAK_DATA_PATH")
-        .ok()
-        .and_then(|p| data_dir_from_path(Path::new(&p)))
-    {
-        return dir.to_string_lossy().into_owned();
-    }
-    if let Some(dir) = std::env::var_os("HOME")
+/// 1. `ESPEAK_DATA_PATH`: its `espeak-ng-data` subdirectory, else the
+///    directory itself; skipped when neither is a directory.
+/// 2. `$HOME/espeak-ng-data`.
+/// 3. `espeak-ng-data` next to the running executable, if it holds `en_dict`.
+/// 4. `espeak-ng-data` in the working directory, if it holds `en_dict`.
+/// 5. `/usr/share/espeak-ng-data`.
+pub fn default_data_dir() -> PathBuf {
+    env_data_dir()
+        .or_else(home_data_dir)
+        .or_else(exe_data_dir)
+        .or_else(cwd_data_dir)
+        .unwrap_or_else(|| PathBuf::from("/usr/share/espeak-ng-data"))
+}
+
+fn env_data_dir() -> Option<PathBuf> {
+    std::env::var_os("ESPEAK_DATA_PATH").and_then(|p| data_dir_from_path(Path::new(&p)))
+}
+
+fn home_data_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
         .map(|h| PathBuf::from(h).join("espeak-ng-data"))
         .filter(|d| d.is_dir())
-    {
-        return dir.to_string_lossy().into_owned();
-    }
+}
 
-    // 2. espeak-ng-data/ relative to the binary.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let local = dir.join("espeak-ng-data");
-            if local.join("en_dict").exists() {
-                return local.to_string_lossy().into_owned();
-            }
-        }
-    }
+fn exe_data_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let local = exe.parent()?.join("espeak-ng-data");
+    local.join("en_dict").exists().then_some(local)
+}
 
-    // 3. espeak-ng-data/ relative to the current working directory.
-    {
-        let cwd_local = std::path::Path::new("espeak-ng-data");
-        if cwd_local.join("en_dict").exists() {
-            if let Ok(abs) = cwd_local.canonicalize() {
-                return abs.to_string_lossy().into_owned();
-            }
-        }
+fn cwd_data_dir() -> Option<PathBuf> {
+    let local = Path::new("espeak-ng-data");
+    if !local.join("en_dict").exists() {
+        return None;
     }
-
-    // 4. System-wide installation.
-    "/usr/share/espeak-ng-data".to_string()
+    local.canonicalize().ok()
 }
 
 /// Normalise a voice / language tag to the form espeak-ng uses internally
@@ -4192,12 +4186,13 @@ fn confirm_prefix(
     dict: &Dictionary,
     lang_opts: &LangOptions,
     phdata: &PhonemeData,
+    expect_verb: bool,
 ) -> crate::dictionary::rules::RulesResult {
     const SUFX_B: u32 = 0x20000;
     if result.end_type & SUFX_P == 0 || result.end_type & SUFX_B != 0 {
         return result;
     }
-    let run = |buf: &[u8], start: usize, flags: u32| {
+    let run = |buf: &[u8], start: usize, flags: u32, expect_verb: bool| {
         let (mut vowels, mut stressed) = (0i32, 0i32);
         crate::dictionary::rules::translate_rules_ext(
             dict,
@@ -4211,12 +4206,14 @@ fn confirm_prefix(
             &mut stressed,
             Some(phdata),
             true,
+            expect_verb,
         )
     };
     let suffix_only = run(
         word_buf,
         word_start,
         word_flags | crate::dictionary::FLAG_NO_PREFIX,
+        expect_verb,
     );
     if suffix_only.end_type == 0 {
         return result;
@@ -4227,12 +4224,19 @@ fn confirm_prefix(
     let mut stem_buf = vec![b' '];
     stem_buf.extend_from_slice(stem.as_bytes());
     stem_buf.extend_from_slice(&[b' ', 0]);
-    let without_suffix = run(&stem_buf, 1, word_flags);
+    let stem_verb = verb_after(expect_verb, suffix_only.end_type);
+    let without_suffix = run(&stem_buf, 1, word_flags, stem_verb);
     if without_suffix.end_type & SUFX_P == 0 {
         suffix_only
     } else {
         without_suffix
     }
+}
+
+/// C's `expect_verb` once an ending of `end_type` is removed: a `SUFX_V` ending
+/// asks for the verb pronunciation of what is left.
+fn verb_after(expect_verb: bool, end_type: u32) -> bool {
+    expect_verb || end_type & crate::dictionary::SUFX_V != 0
 }
 
 /// C looks the word up with its prefix kept but its suffix removed (`unser`
@@ -4264,6 +4268,7 @@ fn prefix_with_stem_listed(
         &mut vowels,
         &mut stressed,
         Some(phdata),
+        expect.verb,
     );
     if rules.end_type == 0 || rules.end_type & SUFX_P != 0 {
         return None;
@@ -4272,7 +4277,7 @@ fn prefix_with_stem_listed(
     let ctx = LookupCtx {
         lookup_symbol: false,
         end_flags,
-        expect_verb: expect.verb,
+        expect_verb: verb_after(expect.verb, rules.end_type),
         expect_noun: expect.noun,
         expect_past: expect.past,
         dict_condition: lang_opts.dict_condition,
@@ -6544,7 +6549,14 @@ fn pos_expect_after(prev: Option<&str>) -> PosExpect {
 
 /// C's `expect_verb` / `expect_noun` / `expect_past`: the previous word's list
 /// flags (`$verbf`, `$nounf`, `$pastf`) say which homograph form the next word takes.
-fn pos_expect_after_in(prev: Option<&str>, dict: &Dictionary, dict_condition: u32) -> PosExpect {
+/// `prev_verb` is the previous word's own `expect_verb`, which a `$verbextend`
+/// word passes on.
+fn pos_expect_after_in(
+    prev: Option<&str>,
+    prev_verb: bool,
+    dict: &Dictionary,
+    dict_condition: u32,
+) -> PosExpect {
     let legacy = pos_expect_after(prev);
     let Some(word) = prev else { return legacy };
     let ctx = LookupCtx {
@@ -6555,8 +6567,9 @@ fn pos_expect_after_in(prev: Option<&str>, dict: &Dictionary, dict_condition: u3
     let past = flags2 & 0x8 != 0;
     let verb = !past && flags2 & 0x1 != 0;
     let noun = !past && !verb && flags2 & 0x4 != 0;
+    let extended = prev_verb && !past && !noun && flags2 & 0x100 != 0;
     PosExpect {
-        verb: legacy.verb || verb,
+        verb: legacy.verb || verb || extended,
         noun: legacy.noun || noun,
         past: legacy.past || past,
         ..legacy
@@ -6752,6 +6765,7 @@ fn peel_stacked_suffixes(
     letter_bits: &[u8; 256],
     lang_opts: &LangOptions,
     phdata: &PhonemeData,
+    expect_verb: bool,
 ) -> PeeledSuffixes {
     /// Same bound as C's prefix loop; no real word stacks this many suffixes.
     const MAX_SUFFIXES: usize = 50;
@@ -6760,6 +6774,7 @@ fn peel_stacked_suffixes(
     let mut cur_end_type = result.end_type;
     let mut end_phonemes: Vec<u8> = result.end_phonemes.to_vec();
     let mut stem_phonemes: Option<Vec<u8>> = None;
+    let mut verb = expect_verb;
 
     for _ in 0..MAX_SUFFIXES {
         if cur_end_type & SUFX_M == 0 {
@@ -6776,6 +6791,7 @@ fn peel_stacked_suffixes(
         stem_buf.extend_from_slice(stem.as_bytes());
         stem_buf.push(b' ');
         stem_buf.push(0);
+        verb = verb_after(verb, cur_end_type);
         let (mut vc, mut sc) = (0i32, 0i32);
         let stem_rules = translate_rules_phdata(
             dict,
@@ -6788,6 +6804,7 @@ fn peel_stacked_suffixes(
             &mut vc,
             &mut sc,
             Some(phdata),
+            verb,
         );
 
         if stem_rules.end_type == 0
@@ -6826,11 +6843,14 @@ fn peel_stacked_suffixes(
         end_type: cur_end_type,
         end_phonemes,
         stem_phonemes,
+        verb,
     }
 }
 
 /// What [`peel_stacked_suffixes`] found.
 struct PeeledSuffixes {
+    /// C's `expect_verb` after the endings removed on the way.
+    verb: bool,
     /// The innermost stem still to translate.
     word: String,
     /// That stem's own ending type.
@@ -7333,6 +7353,7 @@ fn word_to_phonemes_inner(
         &mut vowel_count,
         &mut stressed_count,
         Some(phdata),
+        expect.verb,
     );
     let result = confirm_prefix(
         result,
@@ -7344,6 +7365,7 @@ fn word_to_phonemes_inner(
         dict,
         lang_opts,
         phdata,
+        expect.verb,
     );
     if result.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH) && result.phonemes.len() > 2 {
         return WordResult {
@@ -7375,6 +7397,7 @@ fn word_to_phonemes_inner(
             &mut sc,
             Some(phdata),
             false,
+            expect.verb,
         );
         combine_rules_result(&r)
     };
@@ -7464,6 +7487,7 @@ fn word_to_phonemes_inner(
                     lang_opts,
                     stem_word_flags,
                     PosExpect {
+                        verb: verb_after(expect.verb, result.end_type),
                         defer_stress: true,
                         word_flags: rules_flags,
                         ..expect
@@ -7529,9 +7553,21 @@ fn word_to_phonemes_inner(
             // Bounded like C's prefix loop; upstream left this loop uncapped,
             // which is how a 440-byte `s's's…` smashed its stack (#2495).
             let keeps_stem_stress = result.end_type & crate::dictionary::SUFX_T != 0;
-            let peeled = peel_stacked_suffixes(word, &result, dict, letter_bits, lang_opts, phdata);
+            let peeled = peel_stacked_suffixes(
+                word,
+                &result,
+                dict,
+                letter_bits,
+                lang_opts,
+                phdata,
+                expect.verb,
+            );
             let word = peeled.word.as_str();
             let result_end_type = peeled.end_type;
+            let expect = PosExpect {
+                verb: verb_after(peeled.verb, result_end_type),
+                ..expect
+            };
             let result_end_phonemes = peeled.end_phonemes;
             let peeled_stem_phonemes = peeled.stem_phonemes;
             if let Some((stem, end_flags, stem_word_flags)) =
@@ -7609,6 +7645,7 @@ fn word_to_phonemes_inner(
                         &mut stem_vc,
                         &mut stem_sc,
                         Some(phdata),
+                        expect.verb,
                     );
                     // A stem can itself start with a standard prefix (German
                     // `be-`, `ge-`); the rules stop at it, so hand that case to
@@ -8538,7 +8575,7 @@ fn opening_silent_words(
             matches!(
                 tokens.get(k),
                 Some(Token::Punctuation(_) | Token::Operator(_))
-            ) && silent(k)
+            ) && (silent(k) || swallowed.get(k).copied().unwrap_or(false))
         })
     };
     (0..entries.len())
@@ -9257,6 +9294,7 @@ fn word_rules(
         &mut stressed,
         phdata,
         want_ending,
+        false,
     ))
 }
 
@@ -11942,7 +11980,7 @@ fn follow_text(tokens: &[Token], from: usize, lang: &str) -> [u8; 32] {
     let mut ix = from;
     while let Some(t) = tokens.get(ix) {
         if let Some(end) = symbol_run_end(tokens, ix) {
-            text.extend(tokens[ix..end].iter().filter_map(symbol_char));
+            text.extend(tokens[ix..end].iter().filter_map(run_char));
             text.push(' ');
             ix = end;
         } else {
@@ -12013,6 +12051,7 @@ fn is_non_ascii_symbol(c: char) -> bool {
     let symbol_block = matches!(
         code,
         0xA2..=0xA9 | 0xAC | 0xAE..=0xB1 | 0x20A0..=0x20CF | 0x2100..=0x214F | 0x2190..=0x23FF | 0x25A0..=0x25FF
+            | 0xB4 | 0xB6 | 0xB8 | 0xD7 | 0xF7 | 0x2032..=0x2037 | 0x2020..=0x2021 | 0x2039..=0x203A | 0x203B | 0x3008..=0x3011 | 0x301C
     );
     symbol_block
         && !c.is_alphanumeric()
@@ -12028,18 +12067,55 @@ fn symbol_char(token: &Token) -> Option<char> {
     }
 }
 
-/// C cuts a run of adjacent symbols such as the `://` of a URL as one word: the index after the
-/// run that starts at `at`.
+/// C cuts a run of adjacent symbols such as the `://` of a URL, or a `.` that opens a symbol word
+/// ([`dot_opens_run`]), as one word: the index after the run that starts at `at`.
 fn symbol_run_end(tokens: &[Token], at: usize) -> Option<usize> {
-    symbol_char(tokens.get(at)?)?;
+    let first = tokens.get(at)?;
+    if symbol_char(first).is_none() && !dot_opens_run(tokens, at) {
+        return None;
+    }
     // A run cannot outgrow the clause buffer, N_TR_SOURCE bytes (translate.h).
     Some(
         at + tokens[at..]
             .iter()
             .take(CLAUSE_SOURCE_BYTES)
-            .take_while(|t| symbol_char(t).is_some())
+            .enumerate()
+            .take_while(|&(i, t)| {
+                symbol_char(t).is_some()
+                    || (i == 0 && dot_opens_run(tokens, at))
+                    || dot_between_symbols(tokens, at + i)
+            })
             .count(),
     )
+}
+
+/// A `.` that starts the clause or follows a blank, with a symbol next, opens that symbol's word:
+/// `TranslateClause` keeps it in the word buffer there (translate.c).
+fn dot_opens_run(tokens: &[Token], at: usize) -> bool {
+    matches!(tokens.get(at), Some(Token::Punctuation('.')))
+        && matches!(
+            at.checked_sub(1).and_then(|p| tokens.get(p)),
+            None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
+        )
+        && tokens.get(at + 1).and_then(symbol_char).is_some()
+}
+
+/// True when the `.` at `at` has a symbol on both sides, so the symbol run continues across it.
+fn dot_between_symbols(tokens: &[Token], at: usize) -> bool {
+    matches!(tokens.get(at), Some(Token::Punctuation('.')))
+        && at
+            .checked_sub(1)
+            .and_then(|p| tokens.get(p))
+            .and_then(symbol_char)
+            .is_some()
+        && tokens.get(at + 1).and_then(symbol_char).is_some()
+}
+
+fn run_char(token: &Token) -> Option<char> {
+    match token {
+        Token::Punctuation('.') => Some('.'),
+        _ => symbol_char(token),
+    }
 }
 
 /// C's `phonemes_repeat_count`: the symbol whose `$max3` entry was read last and how many times
@@ -12091,7 +12167,7 @@ fn symbols_after_word(tokens: &[Token], at: usize) -> Option<(usize, String)> {
     let end = symbol_run_end(tokens, start)?;
     Some((
         end,
-        tokens[start..end].iter().filter_map(symbol_char).collect(),
+        tokens[start..end].iter().filter_map(run_char).collect(),
     ))
 }
 
@@ -12121,6 +12197,7 @@ fn run_symbol_reading(
         &mut vowels,
         &mut stressed,
         Some(phdata),
+        false,
     );
     let spoken = |phonemes: Vec<u8>| {
         (phonemes.first() != Some(&crate::phoneme::PHON_SWITCH)).then_some(phonemes)
@@ -12264,6 +12341,7 @@ pub(crate) fn build_translate_entries(
     // noun/adjective form, so only verb/past need triggering.  `prev_word` is the
     // previous *word* (carried across spaces, reset at a clause boundary).
     let mut prev_word: Option<String> = options.switched_after.clone();
+    let mut prev_verb = false;
 
     // Clause position per token, for the `$atend` / `$atstart` dictionary
     // entries: a word is "at the clause end" when no further word follows before
@@ -12399,10 +12477,7 @@ pub(crate) fn build_translate_entries(
             .flatten()
             .filter(|&end| end - token_ix > 1)
             .map(|end| {
-                let run: String = tokens[token_ix..end]
-                    .iter()
-                    .filter_map(symbol_char)
-                    .collect();
+                let run: String = tokens[token_ix..end].iter().filter_map(run_char).collect();
                 let expect = PosExpect {
                     at_clause_end: at_end[token_ix],
                     at_clause_start: at_start[token_ix],
@@ -12550,8 +12625,14 @@ pub(crate) fn build_translate_entries(
                     prev_tail: word_tail(
                         digits_glued_before(tokens, token_ix).or(prev_word.as_deref()),
                     ),
-                    ..pos_expect_after_in(prev_word.as_deref(), dict, options.dict_condition)
+                    ..pos_expect_after_in(
+                        prev_word.as_deref(),
+                        prev_verb,
+                        dict,
+                        options.dict_condition,
+                    )
                 };
+                prev_verb = expect.verb;
                 let mut wr =
                     word_to_phonemes_pos(&lower, dict, phdata, stress_opts, options, expect);
                 if let Some(run) =
@@ -13244,7 +13325,7 @@ pub(crate) fn build_translate_entries(
                 let english_reading = (mode == SymbolName::Inline
                     && phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
                     && !dict_names_symbol(dict, *c, options.dict_condition))
-                .then(|| english_word(*c, symbol_ends_clause(tokens, token_ix)));
+                .then(|| english_word(*c, *c != '.' && symbol_ends_clause(tokens, token_ix)));
                 let phonemes = if english_reading == Some(None) {
                     Vec::new()
                 } else {
@@ -13864,7 +13945,7 @@ impl Translator {
     pub fn new(lang: &str, data_dir: Option<&Path>) -> Result<Self> {
         let dir = data_dir
             .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| PathBuf::from(default_data_dir()));
+            .unwrap_or_else(default_data_dir);
 
         // A `+variant` suffix (`en+f3`) only affects the acoustic voice; the
         // base tag selects the language data used for text→phonemes.
@@ -15834,7 +15915,9 @@ impl<'a> CodeBuilder<'a> {
         let clause = self.clause;
         let (token, entry) = (&clause.tokens[token_ix], &clause.entries[token_ix]);
         let emphasized_silent = self.option_emphasis >= 3
-            && (matches!(token, Token::Punctuation('.'))
+            && ((matches!(token, Token::Punctuation('.'))
+                && !dot_opens_run(&clause.tokens, token_ix)
+                && !dot_between_symbols(&clause.tokens, token_ix))
                 || clause.silent_words.get(token_ix) == Some(&true));
         if entry.phonemes.is_empty() && !emphasized_silent {
             return false;

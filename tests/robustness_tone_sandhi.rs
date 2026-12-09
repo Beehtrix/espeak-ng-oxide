@@ -3,6 +3,9 @@
 // `espeak-ng -q -x -v cmn "ﾙ闹"`:
 //   @:11_|e11f_|e11f_|tS;'iou35_|tS;'iou21_:_| n'Au51_|
 
+#[path = "common/scratch.rs"]
+mod scratch;
+
 use std::process::Command;
 
 fn run(args: &[&str]) -> std::process::Output {
@@ -33,7 +36,8 @@ fn double_third_tone_inside_one_entry_does_not_panic() {
 
 #[test]
 fn utf16_fuzz_crash_input_exits_cleanly() {
-    let path = std::env::temp_dir().join("robustness_tone_sandhi_crash.bin");
+    let dir = scratch::Scratch::new();
+    let path = dir.join("crash.bin");
     std::fs::write(&path, [0x99u8, 0xff, 0xf9, 0x95]).expect("write fixture");
     let out = run(&[
         "-q",
@@ -45,7 +49,6 @@ fn utf16_fuzz_crash_input_exits_cleanly() {
         "-f",
         path.to_str().expect("utf8"),
     ]);
-    let _ = std::fs::remove_file(&path);
     assert!(
         out.status.success(),
         "{}",

@@ -9,9 +9,11 @@
 // text can, and does.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use espeak_ng::mbrola::{string_to_word, MbrolaTable};
+
+#[path = "common/cli.rs"]
+mod cli;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -43,8 +45,7 @@ fn compile_mbrola_then_parse() {
     let src = dir.join("en1");
     std::fs::write(&src, SOURCE).unwrap();
 
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .arg(format!("--compile-mbrola={}", src.display()))
         .arg("--path")
         .arg(&dir)
@@ -80,8 +81,7 @@ fn compile_mbrola_then_parse() {
 #[test]
 fn compile_mbrola_missing_source_errors() {
     let dir = scratch("mbrola_cli_missing");
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .arg("--compile-mbrola=/nonexistent/en1")
         .arg("--path")
         .arg(&dir)
@@ -100,8 +100,7 @@ fn compile_mbrola_missing_source_errors() {
 /// and space-separated `<position%> <Hz>` pitch targets.
 #[test]
 fn pho_output_is_well_formed() {
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["-v", "mb-en1", "--pho", "hello world"])
         .env("ESPEAK_DATA_PATH", data_dir())
         .output()
@@ -162,9 +161,8 @@ fn pho_output_is_well_formed() {
 /// translation table; the plain voice keeps eSpeak's own names.
 #[test]
 fn mbrola_voice_translates_phoneme_names() {
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
     let run = |voice: &str| -> String {
-        let out = Command::new(bin)
+        let out = cli::espeak_cli()
             .args(["-v", voice, "--pho", "hello"])
             .env("ESPEAK_DATA_PATH", data_dir())
             .output()
@@ -204,10 +202,9 @@ fn mbrola_voice_translates_phoneme_names() {
 fn mbrola_voice_falls_back_to_the_builtin_synthesizer() {
     let dir = scratch("mbrola_cli_speak");
     let wav = dir.join("out.wav");
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
     // Absolute, because the child runs in `dir`.
     let data = std::path::absolute(data_dir()).expect("absolute data dir");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["-v", "mb-en1", "-w"])
         .arg(&wav)
         .arg("hello")
@@ -265,9 +262,8 @@ fn mbrola_voice_file_is_parsed() {
 /// database the default male pitch is the first thing that makes it wrong.
 #[test]
 fn pho_pitch_follows_the_voice() {
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
     let targets = |voice: &str, text: &str| -> Vec<i32> {
-        let out = Command::new(bin)
+        let out = cli::espeak_cli()
             .args(["-v", voice, "--pho", text])
             .env("ESPEAK_DATA_PATH", data_dir())
             .output()

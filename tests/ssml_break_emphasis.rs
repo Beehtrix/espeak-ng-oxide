@@ -2,12 +2,14 @@
 // Expected values come from C espeak-ng master (f0fb11a8): whole stdout of
 // `espeak-ng -q -m -v en --ipa|-x <text>`.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 fn run(flag: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", "-m", "-v", "en", flag, text])
         .output()
         .expect("run");
@@ -51,12 +53,9 @@ fn break_ends_a_clause_without_a_tonic() {
 }
 
 fn samples(text: &str) -> usize {
-    let path = std::env::temp_dir().join(format!(
-        "ssml_emph_{}_{}.wav",
-        std::process::id(),
-        text.len()
-    ));
-    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let dir = scratch::Scratch::new();
+    let path = dir.join("out.wav");
+    let status = cli::espeak_cli()
         .args(["-m", "-v", "en", "-w"])
         .arg(&path)
         .arg(text)
@@ -64,7 +63,6 @@ fn samples(text: &str) -> usize {
         .expect("run");
     assert!(status.success());
     let bytes = std::fs::read(&path).expect("wav").len();
-    let _ = std::fs::remove_file(&path);
     bytes.saturating_sub(44) / 2
 }
 

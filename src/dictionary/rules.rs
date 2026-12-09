@@ -1326,11 +1326,13 @@ pub fn translate_rules(
         word_vowel_count,
         word_stressed_count,
         None,
+        false,
     )
 }
 
 /// Like [`translate_rules`] but also accepts optional [`PhonemeData`] for
-/// IPA-level phoneme resolution (used for language-specific overrides).
+/// IPA-level phoneme resolution (used for language-specific overrides), and
+/// whether the preceding words announce a verb (C `expect_verb`).
 ///
 /// [`PhonemeData`]: crate::phoneme::load::PhonemeData
 #[allow(clippy::too_many_arguments)] // mirrors the C TranslateRules() argument list
@@ -1345,6 +1347,7 @@ pub fn translate_rules_phdata(
     word_vowel_count: &mut i32,
     word_stressed_count: &mut i32,
     phdata: Option<&crate::phoneme::load::PhonemeData>,
+    expect_verb: bool,
 ) -> RulesResult {
     translate_rules_ext(
         dict,
@@ -1358,6 +1361,7 @@ pub fn translate_rules_phdata(
         word_stressed_count,
         phdata,
         true,
+        expect_verb,
     )
 }
 
@@ -1381,8 +1385,10 @@ pub fn translate_rules_ext(
     word_stressed_count: &mut i32,
     phdata: Option<&crate::phoneme::load::PhonemeData>,
     want_ending: bool,
+    expect_verb: bool,
 ) -> RulesResult {
     SYMBOL_UNMATCHED.with(|u| u.set(false));
+    let state = TranslatorState::new(&dict.lang, expect_verb);
     if dict.rules().is_empty() {
         return RulesResult::default();
     }
@@ -1480,7 +1486,7 @@ pub fn translate_rules_ext(
                         *word_stressed_count,
                     );
                     let mut np = pos;
-                    match1 = match_rule(dict, &ctx, g3_rules, g3_abs, &mut np);
+                    match1 = match_rule(dict, &state.apply(ctx), g3_rules, g3_abs, &mut np);
                     next_pos1 = np;
                     found = match1.points > 0 || np > pos;
                     group_exists = true;
@@ -1516,6 +1522,7 @@ pub fn translate_rules_ext(
                         *word_stressed_count,
                     );
                     let mut np2 = pos;
+                    let ctx2 = state.apply(ctx2);
                     let mut m2 = match_rule(dict, &ctx2, g2_rules, entry.offset, &mut np2);
                     if m2.points > 0 {
                         m2.points += 35;
@@ -1538,6 +1545,7 @@ pub fn translate_rules_ext(
                     if let Some(g1_rules) = dict.group1(c) {
                         let g1_abs = dict.groups.groups1[c as usize].unwrap_or(rules_abs_base);
                         let mut np1 = pos;
+                        let ctx1 = state.apply(ctx1);
                         match1 = match_rule(dict, &ctx1, g1_rules, g1_abs, &mut np1);
                         next_pos1 = np1;
                     }
@@ -1569,7 +1577,7 @@ pub fn translate_rules_ext(
                     *word_stressed_count,
                 );
                 let mut np = pos;
-                match1 = match_rule(dict, &ctx, g1_rules, g1_abs, &mut np);
+                match1 = match_rule(dict, &state.apply(ctx), g1_rules, g1_abs, &mut np);
                 next_pos1 = np;
             } else {
                 // Default group
@@ -1589,7 +1597,7 @@ pub fn translate_rules_ext(
                         *word_stressed_count,
                     );
                     let mut np = pos;
-                    match1 = match_rule(dict, &ctx, def_rules, def_abs, &mut np);
+                    match1 = match_rule(dict, &state.apply(ctx), def_rules, def_abs, &mut np);
                     next_pos1 = np;
                 }
 
@@ -1838,6 +1846,33 @@ pub(crate) fn tone_language(lang: &str) -> bool {
     tone_numbers(base) || matches!(base, "vi" | "shn")
 }
 
+/// The translator state that rule conditions read.
+#[derive(Clone, Copy)]
+struct TranslatorState {
+    expect_verb: bool,
+    suffix_option: u32,
+}
+
+impl TranslatorState {
+    fn new(lang: &str, expect_verb: bool) -> Self {
+        // The languages for which `tr_languages.c` sets `LOPT_SUFFIX`.
+        let lang = lang.split('-').next().unwrap_or("");
+        let suffix_option = u32::from(matches!(lang, "az" | "eu" | "kk" | "mn" | "tr"));
+        TranslatorState {
+            expect_verb,
+            suffix_option,
+        }
+    }
+
+    fn apply(self, ctx: RuleContext<'_>) -> RuleContext<'_> {
+        RuleContext {
+            expect_verb: self.expect_verb,
+            suffix_option: self.suffix_option,
+            ..ctx
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn make_ctx<'a>(
     word: &'a [u8],
@@ -2005,6 +2040,7 @@ mod tests {
             &mut 0,
             &mut 0,
             None,
+            false,
             false,
         );
         assert!(!last_call_left_symbol_unmatched());

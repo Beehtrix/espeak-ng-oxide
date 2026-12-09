@@ -3,12 +3,12 @@
 // `-m` phoneme output against C espeak-ng master (f0fb11a8).  Expected values
 // are what the C binary prints for `--ipa` and `-x`.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn run(flag: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", flag, "-m", text])
         .output()
         .expect("run");
@@ -110,7 +110,7 @@ fn emphasis_tags_between_a_bracket_and_a_quote_keep_one_pause() {
 }
 
 fn run_raw(flag: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", flag, "-m", text])
         .output()
         .expect("run");

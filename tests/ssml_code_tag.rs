@@ -2,12 +2,12 @@
 // Expected values are the whole stdout of C espeak-ng master (f0fb11a8)
 // `espeak-ng -q -m -v en --ipa|-x <text>`.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn run(flag: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", "-m", "-v", "en", flag, text])
         .output()
         .expect("run");

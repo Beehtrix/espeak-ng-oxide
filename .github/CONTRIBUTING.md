@@ -29,6 +29,10 @@ Run the gates CI runs:
 On Linux, CI runs the library tests under `cargo nextest`, one process per test, and builds the
 debug tests with `CARGO_PROFILE_DEV_OPT_LEVEL=1`. Windows stays on `cargo test`, which is much faster there.
 
+Tests that run `espeak_cli` take `cli::espeak_cli()` from `tests/common/cli.rs` or set
+`ESPEAK_DATA_PATH` themselves, and write temporary files into a `Scratch` directory
+(`tests/common/scratch.rs`). `tests/test_hygiene.rs` checks the data path.
+
 CI tests macOS only nightly (`macos-nightly.yml`, #92). If you change file paths, the CLI or `capi`,
 run that workflow on your branch: `gh workflow run macos-nightly.yml --ref <branch>`.
 

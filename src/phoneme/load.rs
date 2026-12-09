@@ -699,9 +699,7 @@ mod tests {
     // blob. Load a data dir with phondata removed and confirm IPA still works.
     #[test]
     fn load_and_phonemize_without_phondata() {
-        let dir = std::env::temp_dir().join("espeak-ng-rs-no-phondata");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::scratch::Scratch::new();
         for f in ["phontab", "phonindex", "intonations", "en_dict"] {
             std::fs::copy(Path::new(DATA_DIR).join(f), dir.join(f)).unwrap();
         }
@@ -710,7 +708,7 @@ mod tests {
         assert!(d.phondata.is_empty());
         assert_eq!(d.sample_rate, DEFAULT_SAMPLE_RATE);
 
-        let ipa = crate::Translator::new("en", Some(dir.as_path()))
+        let ipa = crate::Translator::new("en", Some(&*dir))
             .unwrap()
             .text_to_ipa("hello")
             .unwrap();

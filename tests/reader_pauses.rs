@@ -9,6 +9,7 @@ use espeak_ng::EspeakNg;
 fn cli(args: &[&str]) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak-ng-rs"))
         .arg(concat!("--path=", env!("CARGO_MANIFEST_DIR")))
+        .env("ESPEAK_DATA_PATH", env!("CARGO_MANIFEST_DIR"))
         .args(args)
         .output()
         .expect("run espeak-ng-rs");

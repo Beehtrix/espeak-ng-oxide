@@ -6,15 +6,12 @@
 // amplitude `A` are covered here; the values are in the same units as `-s`,
 // `-p` and `-a`.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn samples(markup: &[&str]) -> usize {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(markup)
-        .output()
-        .expect("run cli");
+    let out = cli::espeak_cli().args(markup).output().expect("run cli");
     assert!(
         out.status.success(),
         "{}",
@@ -91,7 +88,7 @@ fn pitch_and_amplitude_commands_apply() {
         return;
     }
     let run = |text: &str| -> Vec<u8> {
-        Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+        cli::espeak_cli()
             .args(["--stdout", text])
             .output()
             .expect("run")

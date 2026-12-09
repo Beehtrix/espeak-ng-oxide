@@ -6,21 +6,24 @@
 // on C f0fb11a8 with the same two files.
 #![cfg(unix)]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
+#[path = "common/cli.rs"]
+mod cli;
+#[path = "common/fnv.rs"]
+mod fnv;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
+use fnv::fnv1a;
+use scratch::Scratch;
 
 /// A data directory with the shipped data and the voices `apos1` and `apos2`.
-fn data_with_voices() -> PathBuf {
+fn data_with_voices() -> Scratch {
     let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
-    let dir = std::env::temp_dir().join(format!("voice_apostrophe_{}", std::process::id()));
+    let dir = Scratch::new();
     let voices = dir.join("voices");
     std::fs::create_dir_all(&voices).expect("voices dir");
     for entry in std::fs::read_dir(&shipped).expect("data dir").flatten() {
@@ -43,8 +46,8 @@ fn data_with_voices() -> PathBuf {
     dir
 }
 
-fn cli(data: &Path, voice: &str, args: &[&str]) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_espeak_cli"));
+fn voice_cli(data: &Path, voice: &str, args: &[&str]) -> Command {
+    let mut cmd = cli::espeak_cli();
     cmd.env("ESPEAK_DATA_PATH", data)
         .args(["-v", voice])
         .args(args);
@@ -52,7 +55,7 @@ fn cli(data: &Path, voice: &str, args: &[&str]) -> Command {
 }
 
 fn text(data: &Path, voice: &str, flag: &str, input: &str) -> String {
-    let out = cli(data, voice, &["-q", flag, "--", input])
+    let out = voice_cli(data, voice, &["-q", flag, "--", input])
         .output()
         .expect("run");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
@@ -63,7 +66,7 @@ fn pcm(data: &Path, voice: &str, input: &str) -> Vec<u8> {
         "{:x}.wav",
         fnv1a(format!("{voice}{input}").as_bytes())
     ));
-    let status = cli(data, voice, &["-w"])
+    let status = voice_cli(data, voice, &["-w"])
         .arg(&path)
         .arg("--")
         .arg(input)
@@ -135,6 +138,5 @@ fn the_voice_file_sets_the_apostrophe_bits() {
             })
         })
         .collect();
-    let _ = std::fs::remove_dir_all(&data);
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
 }

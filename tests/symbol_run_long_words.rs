@@ -20,9 +20,12 @@
 // byte length of the output including its newline, FNV-1a 64 of that output): the
 // `-q --ipa` output of the C build.
 
+#[path = "common/fnv.rs"]
+mod fnv;
 mod repo_data;
 
 use espeak_ng::Translator;
+use fnv::fnv1a;
 
 type Row = (
     &'static str,
@@ -125,12 +128,6 @@ const CUT_ROWS: &[Row] = &[
     ("he", "a :// ", "é", 81, "", 358, 0xe617f477d0b7a468),
 ];
 
-fn fnv1a(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
 fn cli_output(lang: &str, text: &str) -> Option<String> {
     let t = repo_data::load(|dir| Translator::new(lang, Some(dir)))?;
     let ipa = t.text_to_ipa(text).unwrap();
@@ -161,6 +158,6 @@ fn check(rows: &[Row]) {
         };
         let what = format!("{lang} {before:?} {filler:?}*{count} {after:?}");
         assert_eq!(got.len(), *len, "{what}: output length");
-        assert_eq!(fnv1a(&got), *hash, "{what}: output hash");
+        assert_eq!(fnv1a(got.as_bytes()), *hash, "{what}: output hash");
     }
 }

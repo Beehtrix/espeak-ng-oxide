@@ -5,6 +5,7 @@ use std::process::Command;
 /// The trimmed standard output of `<args> -- <input>`.
 pub fn text(args: &[&str], input: &str) -> String {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+        .env("ESPEAK_DATA_PATH", env!("CARGO_MANIFEST_DIR"))
         .args(args)
         .args(["--", input])
         .output()

@@ -31,7 +31,7 @@ def arg(name, default):
     return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 
 
-BIN = arg("--binary", os.path.join(ROOT, "target", "release", "espeak-ng-rs"))
+BIN = arg("--binary", ratchet.release_binary(ROOT, "espeak-ng-rs"))
 DATA = arg("--data", os.path.join(ROOT, "espeak-ng-data"))
 OUT = arg("--out", None)
 SHOW = int(arg("--show", "0"))

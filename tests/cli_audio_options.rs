@@ -8,23 +8,15 @@
 // values match a locally built upstream `espeak-ng` (`ba90c8e`) to within a few
 // milliseconds.
 
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
-fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_espeak_cli")
-}
-
-/// A temp path unique to this process *and* this call — the tests in this file
-/// run in parallel, so a shared name would race.
-fn tmp(name: &str) -> PathBuf {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static N: AtomicU32 = AtomicU32::new(0);
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!("espeak-rs-{}-{n}-{name}", std::process::id()))
-}
+use scratch::Scratch;
 
 /// Length of a mono 16-bit WAV, in milliseconds.
 fn wav_ms(path: &Path) -> u64 {
@@ -36,17 +28,16 @@ fn wav_ms(path: &Path) -> u64 {
 
 /// Synthesize to a WAV and return its length in ms.
 fn speak_ms(args: &[&str]) -> u64 {
-    let out = tmp("speak.wav");
-    let status = Command::new(bin())
+    let dir = Scratch::new();
+    let out = dir.join("speak.wav");
+    let status = cli::espeak_cli()
         .args(args)
         .arg("-w")
         .arg(&out)
         .status()
         .expect("run");
     assert!(status.success());
-    let ms = wav_ms(&out);
-    let _ = std::fs::remove_file(&out);
-    ms
+    wav_ms(&out)
 }
 
 macro_rules! skip_without_en {
@@ -117,17 +108,15 @@ fn split_writes_numbered_parts() {
         .map(|i| format!("Hello world this is sentence number {i}."))
         .collect::<Vec<_>>()
         .join(" ");
-    let base = tmp("split.wav");
+    let dir = Scratch::new();
+    let base = dir.join("split.wav");
     let part = |n: u32| {
         base.with_file_name(format!(
             "{}_{n:02}.wav",
             base.file_stem().unwrap().to_string_lossy()
         ))
     };
-    for n in 1..=3 {
-        let _ = std::fs::remove_file(part(n));
-    }
-    let status = Command::new(bin())
+    let status = cli::espeak_cli()
         .args(["--split=1", "-w"])
         .arg(&base)
         .arg(&text)
@@ -148,9 +137,6 @@ fn split_writes_numbered_parts() {
         total.abs_diff(whole) < 500,
         "split {total} ms vs whole {whole} ms"
     );
-    for n in 1..=2 {
-        let _ = std::fs::remove_file(part(n));
-    }
     // Without --split the plain name is used.
     assert!(!part(3).exists());
 }
@@ -164,15 +150,14 @@ fn load_reads_a_voice_definition_from_a_file() {
     }
     // The CLI keeps 39 characters of the `-v` value, as C's `voicename[40]` does, and a
     // temp directory path can be longer; so the file is named relative to the child's cwd.
-    let file = tmp("voice");
+    let dir = Scratch::new();
+    let file = dir.join("voice");
     std::fs::write(&file, "name test\nlanguage de\npitch 60 100\n").unwrap();
     let name = file.file_name().unwrap().to_str().unwrap();
     assert!(name.len() <= 39, "{name}");
-    let data = env!("CARGO_MANIFEST_DIR");
     let in_tmp = |args: &[&str]| {
-        Command::new(bin())
+        cli::espeak_cli()
             .current_dir(file.parent().unwrap())
-            .env("ESPEAK_DATA_PATH", data)
             .args(args)
             .output()
             .expect("run")
@@ -186,12 +171,11 @@ fn load_reads_a_voice_definition_from_a_file() {
     assert_eq!(loaded, x(&["-q", "-x", "-v", "de", "hallo welt"]));
 
     // The file's `pitch` is applied, so the audio is not the stock voice's.
-    let a = tmp("load-a.wav");
-    let b = tmp("load-b.wav");
+    let a = dir.join("load-a.wav");
+    let b = dir.join("load-b.wav");
     for (args, out) in [(vec!["--load", "-v", name], &a), (vec!["-v", "de"], &b)] {
-        let status = Command::new(bin())
+        let status = cli::espeak_cli()
             .current_dir(file.parent().unwrap())
-            .env("ESPEAK_DATA_PATH", data)
             .args(&args)
             .arg("-w")
             .arg(out)
@@ -205,8 +189,4 @@ fn load_reads_a_voice_definition_from_a_file() {
     // A path that is not a voice definition is reported, not spoken.
     let missing = x(&["--load", "-v", "/nonexistent/voice", "hallo"]);
     assert!(missing.is_empty(), "spoke anyway: {missing:?}");
-
-    for f in [&file, &a, &b] {
-        let _ = std::fs::remove_file(f);
-    }
 }

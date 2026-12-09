@@ -2,9 +2,11 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
-const BIN: &str = env!("CARGO_BIN_EXE_espeak_cli");
+#[path = "common/cli.rs"]
+mod cli;
+
 const DATA_PARENT: &str = env!("CARGO_MANIFEST_DIR");
 
 struct Run {
@@ -14,8 +16,7 @@ struct Run {
 }
 
 fn run_with(args: &[&str], stdin: &[u8]) -> Run {
-    let mut child = Command::new(BIN)
-        .env("ESPEAK_DATA_PATH", DATA_PARENT)
+    let mut child = cli::espeak_cli()
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

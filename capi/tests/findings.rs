@@ -25,13 +25,17 @@ fn probe() -> &'static PathBuf {
 }
 
 fn run_in(data: &Path, args: &[&OsStr]) -> String {
+    String::from_utf8_lossy(&run_bytes_in(data, args)).into_owned()
+}
+
+fn run_bytes_in(data: &Path, args: &[&OsStr]) -> Vec<u8> {
     let out = Command::new(probe())
         .args(args)
         .env("ESPEAK_DATA_PATH", data)
         .output()
         .expect("run probe");
     assert!(out.status.success(), "probe failed: {:?}", out.status);
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    out.stdout
 }
 
 fn run(args: &[&str]) -> String {
@@ -491,7 +495,7 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// A private data directory holding what compiling an English dictionary needs.
-fn private_data(name: &str) -> PathBuf {
+fn private_data(name: impl AsRef<Path>) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     let data = data_root();
@@ -560,6 +564,41 @@ fn compiling_writes_the_dictionary_of_the_current_voice() {
     let after = std::fs::read(data.join("en_dict")).expect("dictionary");
     assert!(after != installed, "en_dict was not rewritten");
     assert!(!data.join("en-us_dict").exists());
+}
+
+// APFS rejects file names that are not UTF-8.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn data_and_source_paths_need_not_be_utf8() {
+    if !have_data() {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    }
+    let data = private_data(OsStr::from_bytes(b"findings_latin1_\xE9"));
+    std::fs::write(
+        data.join("voices/zz_female"),
+        "language en\ngender female\n",
+    )
+    .expect("voice file");
+    let args = ["gender", "zz_female"].map(OsStr::new);
+    assert_eq!(run_in(&data, &args), "gender=0\ngender=2\n");
+    let mut file = std::ffi::OsString::from("file:");
+    file.push(data.join("voices/zz_female"));
+    let args = [OsStr::new("gender"), &file];
+    assert_eq!(run_in(&data, &args), "gender=0\ngender=2\n");
+    let info = run_bytes_in(&data, &["info", "-"].map(OsStr::new));
+    assert_eq!(info, [data.as_os_str().as_bytes(), b"\n"].concat());
+
+    std::fs::write(data.join("src/en_rules"), ".group h\n\th  h\n").expect("rules");
+    let mut prefix = data.join("src").into_os_string();
+    prefix.push("/");
+    let args = [
+        OsStr::new("compile"),
+        OsStr::new("en"),
+        &prefix,
+        OsStr::new("-"),
+    ];
+    assert_eq!(run_in(&data, &args), "status=0\n");
 }
 
 #[test]

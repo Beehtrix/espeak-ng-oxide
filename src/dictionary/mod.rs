@@ -113,24 +113,6 @@ pub const DOLLAR_NOPREFIX: u8 = 0x02;
 pub const DOLLAR_LIST: u8 = 0x03;
 
 // ---------------------------------------------------------------------------
-// Stress position rules  (LANGUAGE_OPTIONS::stress_rule)
-// ---------------------------------------------------------------------------
-
-pub const STRESSPOSN_1L: i32 = 0; // first vowel
-pub const STRESSPOSN_1R: i32 = 1; // last vowel
-pub const STRESSPOSN_2R: i32 = 2; // penultimate vowel (default)
-pub const STRESSPOSN_3R: i32 = 3; // antepenultimate
-pub const STRESSPOSN_2L: i32 = 4; // second vowel
-pub const STRESSPOSN_SYLCOUNT: i32 = 5; // Russian-style
-pub const STRESSPOSN_2LLH: i32 = 6;
-pub const STRESSPOSN_1RH: i32 = 7; // last heaviest
-pub const STRESSPOSN_1RU: i32 = 8; // Turkish
-pub const STRESSPOSN_ALL: i32 = 9;
-pub const STRESSPOSN_GREENLANDIC: i32 = 10;
-pub const STRESSPOSN_1SL: i32 = 11;
-pub const STRESSPOSN_EU: i32 = 12;
-
-// ---------------------------------------------------------------------------
 // Stress level values  (used in vowel_stress arrays)
 // ---------------------------------------------------------------------------
 
@@ -140,22 +122,6 @@ pub const STRESS_IS_NOT_STRESSED: i8 = 2;
 pub const STRESS_IS_SECONDARY: i8 = 3;
 pub const STRESS_IS_PRIMARY: i8 = 4;
 pub const STRESS_IS_PRIORITY: i8 = 5;
-
-// ---------------------------------------------------------------------------
-// S_* stress flags  (LANGUAGE_OPTIONS::stress_flags)
-// ---------------------------------------------------------------------------
-
-pub const S_NO_AUTO_2: u32 = 0x001;
-pub const S_2_TO_HEAVY: u32 = 0x002;
-pub const S_FINAL_NO_2: u32 = 0x004;
-pub const S_FINAL_VOWEL_UNSTRESSED: u32 = 0x008;
-pub const S_1_SHORT: u32 = 0x010;
-pub const S_INITIAL_2: u32 = 0x2000;
-pub const S_2_SYL_2: u32 = 0x1000;
-pub const S_PRIORITY_STRESS: u32 = 0x20000;
-pub const S_FINAL_LONG: u32 = 0x80000;
-pub const S_FINAL_SPANISH: u32 = 0x200;
-pub const S_FIRST_PRIMARY: u32 = 0x8000;
 
 // ---------------------------------------------------------------------------
 // Word / suffix flags  (appear in rules and dictionary entries)

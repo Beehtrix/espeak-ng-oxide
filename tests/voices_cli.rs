@@ -3,8 +3,8 @@
 // CLI smoke tests for `--voices` / `--voices=<lang>`.  Skips automatically when
 // the local `espeak-ng-data/lang/` tree is absent.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn have_data() -> bool {
@@ -17,8 +17,7 @@ fn voices_flag_lists_voices() {
         eprintln!("[SKIP] no local espeak-ng-data");
         return;
     }
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .arg("--voices")
         .output()
         .expect("run --voices");
@@ -38,9 +37,8 @@ fn voice_name_resolves_to_language() {
     if !have_data() {
         return;
     }
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
     let ipa = |v: &str, text: &str| -> String {
-        let out = Command::new(bin)
+        let out = cli::espeak_cli()
             .args(["-v", v, "--ipa", "-q", text])
             .output()
             .expect("run");
@@ -62,8 +60,7 @@ fn missing_variant_is_silent_and_speaks_base() {
     if !have_data() {
         return;
     }
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["-v", "en+nope", "--ipa", "hi"])
         .output()
         .expect("run");
@@ -79,7 +76,7 @@ fn missing_variant_is_silent_and_speaks_base() {
     );
 
     // A valid variant must NOT warn.
-    let ok = Command::new(bin)
+    let ok = cli::espeak_cli()
         .args(["-v", "en+f3", "--ipa", "hi"])
         .output()
         .expect("run");
@@ -94,8 +91,7 @@ fn voices_filter_restricts_output() {
     if !have_data() {
         return;
     }
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .arg("--voices=fr")
         .output()
         .expect("run --voices=fr");

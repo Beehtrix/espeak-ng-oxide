@@ -3,6 +3,12 @@ import json
 import os
 
 
+def release_binary(root, name):
+    """Path of a release binary, where cargo puts it."""
+    target = os.environ.get("CARGO_TARGET_DIR") or "target"
+    return os.path.join(root, target, "release", name)
+
+
 def raised(old, new, path=""):
     """The counts in new that are above the same key of old, as "path: old -> new"."""
     if isinstance(new, dict):

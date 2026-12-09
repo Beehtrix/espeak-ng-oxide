@@ -157,6 +157,13 @@ static void traceabort(char **argv) {
 	abort();
 }
 
+/* info - : the data path that espeak_Info reports */
+static void info(void) {
+	const char *path = NULL;
+	espeak_Info(&path);
+	printf("%s\n", path);
+}
+
 /* props <name|-> <lang|-> <gender> <age> <variant> [identifier] : status, then the voice selected */
 static void props(int argc, char **argv) {
 	espeak_VOICE spec;
@@ -192,6 +199,8 @@ int main(int argc, char **argv) {
 		synth(argv + 2);
 	else if (!strcmp(argv[1], "mark") && argc == 6)
 		mark(argv + 2);
+	else if (!strcmp(argv[1], "info"))
+		info();
 	else if (!strcmp(argv[1], "compile") && argc == 5)
 		compile(argv + 2);
 	else if (!strcmp(argv[1], "traceabort") && argc == 4)

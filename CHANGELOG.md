@@ -31,7 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
+
 - **Breaking:** `synthesize::VoiceParams`, `synthesize::MarkupSynthesis` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
+- **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
+- **Breaking:** the public `STRESSPOSN_*` and `S_*` constants in `dictionary` are removed; nothing read them and their values did not match C (#152).
 
 ### Security
 
@@ -39,15 +42,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking:** `Encoding::from_name` accepts only the names in C's table, compared exactly: `utf-8`, `UTF8`, `ASCII`, `LATIN1` and `UCS-2` are now `Encoding::Unknown` (#147).
+- **Breaking:** UTF-8 decodes as C decodes it, including the number of bytes consumed. `TextDecoder::new` and `TextDecoder::utf8` read their buffer as C reads an explicit length, so a multibyte character that ends it decodes to U+FFFD. The new `TextDecoder::terminated` reads a whole string; the C ABI and `espeak-ng-rs` use it (#147).
+- Data paths, dictionary source paths and the file given to `espeak_SetVoiceByFile` need not be UTF-8 on Unix, and `espeak_Info` returns the data path's own bytes (#147).
+- Dictionary rules evaluate their expect-verb and suffix-removed conditions (#147).
+- Library tests run `espeak_cli` against the repository's data and use private temporary directories, and `dictionary_integration` asserts on what it reads. The golden and audio parity scripts honour `CARGO_TARGET_DIR` (#139, #150).
+- Concurrent `tests/parity/parity.py` runs no longer execute a probe or load a Rust library link another run is rebuilding.
 - `espeak-ng-rs --compile` reads the rule sources from the current directory, as C does, instead of the data directory (#97).
 - `espeak-ng-rs --help` no longer claims that `--compile-debug` adds line numbers (#168).
 - `espeak-ng-rs --load -v <path>` loads a path longer than 39 characters; C cuts it there (#47).
-- `espeak-ng-rs -w` creates the file at the first write, so a failed synthesis leaves an existing file unchanged, and writes to a named pipe instead of failing on the header seek (#34).
-- **Breaking:** `getopt::parse` takes `OsString` words and returns `OsString` arguments and positionals, so `espeak-ng-rs` opens file names that are not UTF-8 (#34).
+- `espeak-ng-rs -w` creates the file at the first write, so a synthesis that fails before its first audio leaves an existing file unchanged, and writes to a named pipe instead of failing on the header seek (#34).
+- **Breaking:** `getopt::parse` takes `OsString` words and returns `OsString` arguments and positionals, so `espeak-ng-rs` opens file names that are not UTF-8. Off Unix, a name attached to its option (`-wPATH`, `--phonout=PATH`) is still converted lossily (#34).
 - A vowel frame stretched past 255 steps keeps its length instead of wrapping (#18).
 - **Breaking:** `compile_spect_seq`, `compile_wav_sample`, `SpectFrame::to_bytes_t` and `SpectFrame::to_bytes_t2` return a `Result` and reject input their fields cannot hold, and `SpectFrame::length` is a `u16` (#18).
 - A voice file with `clarity` below -1 renders as `clarity -1` instead of panicking; C reads outside its peak array there (#17).
 - `SynthGlobals::restore` from a clone of itself returns instead of deadlocking (#17).
+- A `.` after a blank, an embedded command or the clause start and before a symbol (`.$`, `.〈`, `.¶`) belongs to that symbol's word, as in C, so hi and mr no longer read it as "dot" (part of #136).
+- A lone `.` before a symbol hi or mr cannot name (`.´`, `.×`, `.′`) is silent with `-m`, as in C. `×`, `÷` and the primes join a symbol word, and a `.` between two symbols stays in it, so `.×#` and `#.×` are read whole in English (#136).
 - Each render inside `with_isolated_state` starts from fresh synthesizer state, so two calls in one closure return the same audio as one call each (#28).
 - `synth_streaming_with_events`, `synth_streaming_texts` and `synth_streaming_texts_with_events` deliver SSML clause by clause and stop rendering at the clause the callback refuses, instead of rendering the whole document first. With sound icons or post tempo or pitch they still render first, as does `synth_streaming` with markup (#27).
 - Corrupt formant data wraps in the harmonic synthesizer as C's `int` arithmetic does, instead of panicking in debug builds (#45).

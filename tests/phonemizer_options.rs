@@ -1,18 +1,15 @@
 #![cfg(feature = "bundled-data-en")]
 
+#[path = "common/scratch.rs"]
+mod scratch;
+
 use espeak_ng::{EspeakNg, TextToPhonemesOptions};
 
 fn with_english_engine<T>(lang: &str, test: impl FnOnce(&EspeakNg) -> T) -> T {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let data_dir =
-        std::env::temp_dir().join(format!("espeak-ng-phonemizer-{}_{}", std::process::id(), n));
-    std::fs::create_dir_all(&data_dir).expect("create temporary data directory");
+    let data_dir = scratch::Scratch::new();
     espeak_ng::install_bundled_language(&data_dir, "en").expect("install bundled English data");
     let engine = EspeakNg::with_data_dir(lang, &data_dir).expect("create English engine");
-    let result = test(&engine);
-    std::fs::remove_dir_all(&data_dir).expect("remove temporary data directory");
-    result
+    test(&engine)
 }
 
 #[test]

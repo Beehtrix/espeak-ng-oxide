@@ -86,6 +86,9 @@ pub mod getopt;
 pub mod mbrola;
 pub mod phoneme;
 pub mod phoneme_text;
+#[cfg(test)]
+#[path = "../tests/common/scratch.rs"]
+mod scratch;
 pub mod soundicon;
 pub mod synthesize;
 #[cfg(test)]

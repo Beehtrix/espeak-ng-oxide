@@ -6,8 +6,8 @@
 // `\x01<n>S` commands into the text and the synthesizer picks them up as it
 // reaches them.  Skips when en data is absent.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn wav_samples(bytes: &[u8]) -> usize {
@@ -19,9 +19,8 @@ fn prosody_rate_changes_wav_length() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
     let run = |markup: &str| -> usize {
-        let out = Command::new(bin)
+        let out = cli::espeak_cli()
             .args(["-m", "--stdout", markup])
             .output()
             .expect("run");

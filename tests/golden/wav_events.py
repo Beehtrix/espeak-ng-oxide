@@ -225,7 +225,7 @@ def capture_main():
 
 
 def check_main():
-    binary = arg("--binary", os.path.join(ROOT, "target", "release", "espeak-ng-rs"))
+    binary = arg("--binary", ratchet.release_binary(ROOT, "espeak-ng-rs"))
     data = arg("--data", os.path.join(ROOT, "espeak-ng-data"))
     show = int(arg("--show", "0"))
     events_bin = arg("--events-bin", None) or find_events_bin()

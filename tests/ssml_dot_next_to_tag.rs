@@ -5,12 +5,12 @@
 // after a word, part of an ordinal after a number, part of a dictionary phrase after
 // `e.g`.  Expected values are what C espeak-ng master (f0fb11a8) prints.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn run(lang: &str, flag: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", flag, "-m", "-v", lang, text])
         .output()
         .expect("run");

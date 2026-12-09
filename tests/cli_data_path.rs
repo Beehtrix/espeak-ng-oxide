@@ -1,7 +1,7 @@
 // `ESPEAK_DATA_PATH` and `--path` name the directory that contains `espeak-ng-data`, as in C; the data directory itself is accepted too.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 const HELLO_IPA: &str = "həlˈəʊ wˈɜːld\n";
@@ -11,7 +11,7 @@ fn parent() -> &'static str {
 }
 
 fn run(env_path: Option<&str>, args: &[&str]) -> (Option<i32>, String, String) {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_espeak_cli"));
+    let mut cmd = cli::espeak_cli();
     cmd.env_remove("ESPEAK_DATA_PATH")
         .env("HOME", "/nonexistent")
         .args(args);

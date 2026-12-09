@@ -66,12 +66,10 @@ fn utf8_null_termination() {
 
 #[test]
 fn utf8_invalid_bytes_become_replacement() {
-    // 0xFF is never valid UTF-8
+    // C reads 0xFF as a 4-byte lead, so the truncated sequence consumes the 'b'.
     let input = &[b'a', 0xFF, b'b'];
     let decoded = decode_utf8_to_string(input);
-    // 'a', REPLACEMENT, 'b'
-    let expected: String = ['a', '\u{FFFD}', 'b'].iter().collect();
-    assert_eq!(decoded, expected);
+    assert_eq!(decoded, "a\u{FFFD}");
 }
 
 // ---------------------------------------------------------------------------
@@ -156,11 +154,11 @@ fn koi8r_cyrillic_a() {
 fn encoding_names_golden() {
     let cases = [
         ("UTF-8", Encoding::Utf8),
-        ("utf-8", Encoding::Utf8), // case-insensitive
+        ("csUTF8", Encoding::Utf8),
         ("US-ASCII", Encoding::UsAscii),
-        ("ASCII", Encoding::UsAscii),
+        ("csASCII", Encoding::UsAscii),
         ("ISO-8859-1", Encoding::Iso8859_1),
-        ("LATIN1", Encoding::Iso8859_1),
+        ("latin1", Encoding::Iso8859_1),
         ("ISO-8859-2", Encoding::Iso8859_2),
         ("ISO-8859-3", Encoding::Iso8859_3),
         ("ISO-8859-4", Encoding::Iso8859_4),
@@ -239,7 +237,7 @@ fn text_decoder_iso8859_1_cafe_string() {
 fn text_decoder_auto_uses_utf8_for_valid_input() {
     // Valid UTF-8 "café" should decode correctly in auto mode
     let input = "café".as_bytes();
-    let s = TextDecoder::new(input, Encoding::Iso8859_1, DecodeMode::Auto)
+    let s = TextDecoder::terminated(input, Encoding::Iso8859_1, DecodeMode::Auto)
         .unwrap()
         .decode_to_string();
     assert_eq!(s, "café");
