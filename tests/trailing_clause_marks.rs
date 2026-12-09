@@ -2,12 +2,12 @@
 // line) for any mark, a spoken name for `!` and `:`, and nothing for a leading
 // `:)`. Expected stdout is from C espeak-ng master f0fb11a8.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn run(flag: &str, lang: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", flag, "-v", lang, text])
         .output()
         .expect("run");

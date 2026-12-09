@@ -2,13 +2,12 @@
 // its own, not the dictionary word "ein". Expected strings come from C
 // espeak-ng master (f0fb11a).
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn ipa(text: &str) -> String {
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["-q", "--ipa", "-v", "de", "--", text])
         .output()
         .expect("run");

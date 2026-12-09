@@ -6,10 +6,11 @@
 // `go\x01-5Qb` reads like `go  -5Qb`.  Expected values are what C espeak-ng master (f0fb11a8)
 // prints for `-x`.
 
-use std::process::Command;
+#[path = "common/cli.rs"]
+mod cli;
 
 fn phonemes(voice: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", "-x", "-v", voice, text])
         .output()
         .expect("run")

@@ -4,12 +4,12 @@
 // does not end its clause, the tag's terminator does, so no empty clause line
 // appears.  Expected values are what C espeak-ng master (f0fb11a8) prints.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn run(flag: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", flag, "-m", text])
         .output()
         .expect("run");

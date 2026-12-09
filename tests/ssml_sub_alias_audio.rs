@@ -6,8 +6,8 @@
 // word before it.  Each expected value is the FNV-1a 64 hash of the PCM samples the C binary
 // writes, plus its sample count.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 #[path = "common/pcm_cases.rs"]
@@ -58,7 +58,7 @@ fn alias_before_other_markup() {
 }
 
 fn phonemes(flag: &str, lang: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", flag, "-m", "-v", lang, text])
         .output()
         .expect("run");

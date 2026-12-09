@@ -5,13 +5,11 @@
 // letter, `z` and `Z` all leave the sign, digits and letter as text.
 // Expected values are what C espeak-ng master (f0fb11a8) prints for `--ipa` and `-x`.
 
-use std::process::Command;
+#[path = "common/cli.rs"]
+mod cli;
 
 fn cli(args: &[&str]) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(args)
-        .output()
-        .expect("run");
+    let out = cli::espeak_cli().args(args).output().expect("run");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 

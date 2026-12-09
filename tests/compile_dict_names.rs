@@ -4,8 +4,10 @@
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn copy_tree(from: &Path, to: &Path) {
@@ -58,7 +60,7 @@ fn compile(dir: &Path, voice: &str) -> Output {
 }
 
 fn compile_in(sources: &Path, data: &Path, voice: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    cli::espeak_cli()
         .current_dir(sources)
         .arg(format!("--compile={voice}"))
         .arg("--path")

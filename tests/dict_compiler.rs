@@ -14,6 +14,8 @@
 //   * uppercase letters in a rule context are *commands* (`K` = not-a-vowel),
 //     not letter groups — only `A B C F G H Y` are groups.
 
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 use std::convert::Infallible;
@@ -217,7 +219,7 @@ fn compiled_dictionary_speaks() {
     .unwrap();
     std::fs::write(dir.join("en_list"), "hello\th@l'oU\n").unwrap();
 
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .current_dir(&dir)
         .arg("--compile=en")
         .arg("--path")
@@ -231,7 +233,7 @@ fn compiled_dictionary_speaks() {
     );
     assert!(dir.join("en_dict").exists());
 
-    let spoken = std::process::Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let spoken = cli::espeak_cli()
         .args(["-v", "en", "-x", "-q", "hello"])
         .env("ESPEAK_DATA_PATH", &dir)
         .output()
@@ -243,7 +245,7 @@ fn compiled_dictionary_speaks() {
     );
 
     // A word not in the list goes through the compiled rules.
-    let spoken = std::process::Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let spoken = cli::espeak_cli()
         .args(["-v", "en", "-x", "-q", "hell"])
         .env("ESPEAK_DATA_PATH", &dir)
         .output()

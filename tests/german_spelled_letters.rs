@@ -2,13 +2,12 @@
 // gets the vowel-initial pause, so `r` before `n` stays `r` instead of `ɾ`.
 // Expected strings come from C espeak-ng master (f0fb11a).
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn mnemonics(text: &str) -> String {
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["-q", "-x", "-v", "de", "--", text])
         .output()
         .expect("run");

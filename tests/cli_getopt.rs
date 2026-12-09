@@ -1,12 +1,13 @@
 // The command line is parsed as C's `getopt_long` does: abbreviations, permutation, error messages with exit status 0, atoi numerics, first positional only.
 
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
-const BIN: &str = env!("CARGO_BIN_EXE_espeak_cli");
+#[path = "common/cli.rs"]
+mod cli;
+use cli::BIN;
 
 fn run(args: &[&str]) -> (Option<i32>, String, String) {
-    let out = Command::new(BIN)
-        .env("ESPEAK_DATA_PATH", env!("CARGO_MANIFEST_DIR"))
+    let out = cli::espeak_cli()
         .args(args)
         .stdin(Stdio::null())
         .output()

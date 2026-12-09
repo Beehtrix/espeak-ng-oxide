@@ -4,13 +4,12 @@
 // `--ipa -m` does — previously the `-x` path fed raw text to translate_to_codes,
 // so tags/entities were spoken literally.  Skips when en data is absent.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn run(args: &[&str]) -> String {
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin).args(args).output().expect("run");
+    let out = cli::espeak_cli().args(args).output().expect("run");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 

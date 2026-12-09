@@ -5,9 +5,11 @@
 // tables.  Fully self-contained (no shipped data needed).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use espeak_ng::phoneme::load::parse_phontab;
+
+#[path = "common/cli.rs"]
+mod cli;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
@@ -37,8 +39,7 @@ fn compile_phonemes_then_parse() {
     let dir = scratch("compile_phonemes_cli");
     std::fs::write(dir.join("phonemes"), SOURCE).unwrap();
 
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["--compile-phonemes", "--path"])
         .arg(&dir)
         .output()
@@ -76,7 +77,7 @@ fn compile_phonemes_keeps_an_installed_phontab() {
     std::fs::write(dir.join("phontab"), b"installed table").unwrap();
     std::fs::write(dir.join("phonindex"), b"installed index").unwrap();
 
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["--compile-phonemes", "--path"])
         .arg(&dir)
         .output()
@@ -95,8 +96,7 @@ fn compile_phonemes_keeps_an_installed_phontab() {
 #[test]
 fn compile_phonemes_missing_source_errors() {
     let dir = scratch("compile_phonemes_cli_missing");
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["--compile-phonemes", "--path"])
         .arg(&dir)
         .output()

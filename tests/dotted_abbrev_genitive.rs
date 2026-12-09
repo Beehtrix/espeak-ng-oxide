@@ -4,10 +4,11 @@
 // clause (readclause.c:872), so the initials join and the `'s` is a word of its own.  Expected
 // values are what C espeak-ng master (f0fb11a8) prints.
 
-use std::process::Command;
+#[path = "common/cli.rs"]
+mod cli;
 
 fn run(lang: &str, flag: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", flag, "-m", "-v", lang, text])
         .output()
         .expect("run");

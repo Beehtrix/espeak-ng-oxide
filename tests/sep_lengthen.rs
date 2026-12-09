@@ -4,13 +4,12 @@
 // `H_'a:_l_i_k`, never `H_'a_:_l_i_k`.  Expectations taken from upstream
 // `espeak-ng` (f0fb11a8) `-q -x --sep=_`.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn run(args: &[&str]) -> String {
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin).args(args).output().expect("run");
+    let out = cli::espeak_cli().args(args).output().expect("run");
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 

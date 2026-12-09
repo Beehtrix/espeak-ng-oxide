@@ -9,8 +9,9 @@
 // the real `en_dict`.  Skips when the local `espeak-ng-data/` tree is absent.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
 
 fn data_root() -> Option<PathBuf> {
@@ -44,10 +45,8 @@ fn compile_dict_then_lookup() {
     std::fs::write(dir.join("en_list"), "hello  h@l'oU\nworld  w3:ld\n").unwrap();
     std::fs::write(dir.join("en_rules"), ".group h\n\th  h\n.group w\n\tw  w\n").unwrap();
 
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-
     // Compile.
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .current_dir(&dir)
         .args(["--compile=en", "--path"])
         .arg(&dir)
@@ -67,7 +66,7 @@ fn compile_dict_then_lookup() {
 
     // The compiled dict must actually resolve the words we put in it.
     let ipa = |word: &str| -> String {
-        let out = Command::new(bin)
+        let out = cli::espeak_cli()
             .args(["-q", "-x", "-v", "en", "--path"])
             .arg(&dir)
             .arg(word)
@@ -97,8 +96,7 @@ fn compile_missing_source_errors_cleanly() {
         std::fs::copy(data.join(f), dir.join(f)).unwrap();
     }
     // No zz_list / zz_rules present.
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .current_dir(&dir)
         .args(["--compile=zz", "--path"])
         .arg(&dir)
