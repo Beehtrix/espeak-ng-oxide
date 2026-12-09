@@ -220,9 +220,9 @@ pub fn build_list(
     attach_trailing_embedded(&mut list, pending);
     gaps.into_iter()
         .for_each(|(i, length)| list[i].length = length);
-    set_word_stress(&mut list);
+    let last_word_stress = set_word_stress(&mut list);
     bare.iter().for_each(|&i| list[i].wordstress = 0);
-    diminish_unstressed(&mut list, stress_flags);
+    diminish_unstressed(&mut list, stress_flags, last_word_stress);
     Clause {
         list,
         clause_char: None,
@@ -542,7 +542,8 @@ fn attach_trailing_embedded(list: &mut [Ph], pending: Vec<EmbeddedCmd>) {
     list[ix].embedded = pending;
 }
 
-fn set_word_stress(list: &mut [Ph]) {
+fn set_word_stress(list: &mut [Ph]) -> u8 {
+    let mut last = 0;
     let mut start = 1;
     while start < list.len() {
         let mut end = start + 1;
@@ -555,16 +556,19 @@ fn set_word_stress(list: &mut [Ph]) {
             .max()
             .unwrap_or(0);
         list[start..end].iter_mut().for_each(|p| p.wordstress = top);
+        if start + 2 < list.len() {
+            last = top;
+        }
         start = end;
     }
+    last
 }
 
 /// The consecutive-unstressed-vowel pass of `MakePhonemeList`.  Its test for
 /// "a stressed word" reads C's `word_stress`, which still holds the clause's
 /// last word's stress from the pass that set `wordstress`.
-fn diminish_unstressed(list: &mut [Ph], stress_flags: u32) {
+fn diminish_unstressed(list: &mut [Ph], stress_flags: u32, word_stress: u8) {
     const S_NO_DIM: u32 = 0x02;
-    let word_stress = list.len().checked_sub(3).map_or(0, |i| list[i].wordstress);
     let mut unstress_count = 0;
     for i in 1..list.len() {
         if list[i].typ != PH_VOWEL {

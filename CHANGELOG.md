@@ -36,6 +36,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `-v "English (America)"` and the other catalogue voice names keep the voice's own language instead of falling back to the plain dictionary voice, and `-v "Chinese (Cantonese, latin as Jyutping)"` keeps its own `dictrules` instead of the plain Cantonese voice's (#21). `-P` and `Builder::range` reach the renderer as C's `EMBED_R` (#19).
+- A voice file's `dictrules` keeps only the numbers 1-31, as C's `ReadNumbers` does, so `0` and a larger number no longer set a condition bit (#22). The library does not print C's `Bad option number` warning.
+- `tests/cli_audio_options.rs` covers `--load` with a voice path longer than 39 characters, which the CLI already loads (#47).
+- The unstressed-vowel pass in `MakePhonemeList` now uses the clause's last word stress, as C's `word_stress` does, so `-v ru "мама и наш театр"` renders the same audio as C (#20).
+- `espeak-ng-rs -q --ipa` (and `-x`, `-X`, `--pho`) in default stdin mode prints each line's phonemes as the line arrives instead of waiting for EOF. Audio output to `-w` still reads all of stdin first (#24).
+- **Breaking:** `synthesize::VoiceParams` gains `user_range`, so a struct literal or exhaustive pattern of it needs the new field (#19).
 - **Breaking:** `Encoding::from_name` accepts only the names in C's table, compared exactly: `utf-8`, `UTF8`, `ASCII`, `LATIN1` and `UCS-2` are now `Encoding::Unknown` (#147).
 - **Breaking:** UTF-8 decodes as C decodes it, including the number of bytes consumed. `TextDecoder::new` and `TextDecoder::utf8` read their buffer as C reads an explicit length, so a multibyte character that ends it decodes to U+FFFD. The new `TextDecoder::terminated` reads a whole string; the C ABI and `espeak-ng-rs` use it (#147).
 - Data paths, dictionary source paths and the file given to `espeak_SetVoiceByFile` need not be UTF-8 on Unix, and `espeak_Info` returns the data path's own bytes (#147).
