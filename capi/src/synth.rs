@@ -157,16 +157,19 @@ impl Session {
     }
 
     /// One pass from the state before the call; the clause to restart at, or `None` when done.
+    ///
+    /// `intonation_before` is the sequence from before the first pass: every pass compares against
+    /// it, so a callback write in an earlier pass still counts after a [`Flow::Restart`].
     fn step(
         &self,
         target: Option<&Target>,
         pre_call: &SynthGlobals,
+        intonation_before: Option<u64>,
         known: &mut Vec<i32>,
         from: usize,
     ) -> espeak_ng::Result<Option<usize>> {
         let globals = process_globals();
         globals.restore(pre_call);
-        let before = with_state(|s| s.settings.intonation_seq);
         let (rendered, flow) = self.pass(target, known, from)?;
         // C keeps the flags a call's markup left, unless a callback wrote `espeakINTONATION`
         // while the call delivered audio: that later write wins, and only the group of the
@@ -176,7 +179,7 @@ impl Session {
                 with_state(|s| {
                     // A callback that wrote the setting is the later write; the final callback
                     // runs after the call's voice changes are undone, as C's does.
-                    if before == Some(s.settings.intonation_seq) {
+                    if intonation_before == Some(s.settings.intonation_seq) {
                         ops::keep_tone_flags(&mut s.settings, &rendered);
                     }
                 });
@@ -187,7 +190,7 @@ impl Session {
                 globals.restore(pre_call);
                 self.settle(&rendered, known, clause, samples);
                 with_state(|s| {
-                    if before == Some(s.settings.intonation_seq) {
+                    if intonation_before == Some(s.settings.intonation_seq) {
                         ops::keep_tone_flags_through(&mut s.settings, &rendered, clause);
                     }
                 });
@@ -198,9 +201,12 @@ impl Session {
 
     fn run(&self, target: Option<&Target>) -> c_int {
         let pre_call = process_globals().snapshot();
+        // Snapshot once: a callback write during any pass is later than the rendered flags of
+        // the whole call, including the passes after a URI restart.
+        let intonation_before = with_state(|s| s.settings.intonation_seq);
         let (mut known, mut from) = (Vec::new(), 0);
         loop {
-            match self.step(target, &pre_call, &mut known, from) {
+            match self.step(target, &pre_call, intonation_before, &mut known, from) {
                 Ok(Some(k)) => from = k,
                 Ok(None) => return ENS_OK,
                 Err(e) => return error_status(&e),

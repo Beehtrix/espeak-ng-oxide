@@ -3,7 +3,7 @@
 //! Expected sample counts are from espeak-ng `f0fb11a8` through its C API with
 //! `espeak_ng_SetRandSeed(1)`, no `espeakENDPAUSE` and a fresh process per row.
 
-use std::ffi::{c_uint, c_void, CString};
+use std::ffi::{c_char, c_uint, c_void, CString};
 
 use espeak_ng::synthesize::cgen::SynthGlobals;
 
@@ -11,8 +11,8 @@ use std::ffi::c_int;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::api::{
-    espeak_GetParameter, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName,
-    espeak_Synth, espeak_Terminate,
+    espeak_GetParameter, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetUriCallback,
+    espeak_SetVoiceByName, espeak_Synth, espeak_Terminate,
 };
 use crate::panic_tests::{collect, data_parent, initialize, SAMPLES, TURN};
 use crate::types::{EspeakEvent, CHARS_UTF8, EE_OK, SSML};
@@ -228,5 +228,80 @@ fn a_voice_after_the_stop_is_not_read_like_c() {
     let after = synth(CAPS, 0);
     espeak_Terminate();
     // The C count for these flags on this text: the capitals are still emphasized.
+    assert_eq!(after, 58502);
+}
+
+/// Whether [`set_flags_once`] wrote `espeakINTONATION` during this call.
+static WROTE_FLAGS: AtomicBool = AtomicBool::new(false);
+/// How often [`refuse_audio`] was asked.
+static URI_CALLS: AtomicUsize = AtomicUsize::new(0);
+/// Whether a URI callback ran after the synth callback wrote the parameter.
+static URI_AFTER_WRITE: AtomicBool = AtomicBool::new(false);
+
+/// Sets `espeakINTONATION` to 0x100 on the first audio callback, then collects.
+///
+/// # Safety
+/// As [`collect`]: `wav` is null or points to `count` samples.
+unsafe extern "C" fn set_flags_once(
+    wav: *mut i16,
+    count: c_int,
+    events: *mut EspeakEvent,
+) -> c_int {
+    if !wav.is_null() && !WROTE_FLAGS.swap(true, Ordering::SeqCst) {
+        assert_eq!(espeak_SetParameter(PARAM_INTONATION, 0x100, 0), EE_OK);
+    }
+    // SAFETY: the library passes its own buffer of `count` samples and its event list.
+    unsafe { collect(wav, count, events) }
+}
+
+/// Refuses every `<audio>` URI, so the call restarts at that clause.
+///
+/// # Safety
+/// The library passes its own NUL-terminated strings (or null); neither is read here.
+unsafe extern "C" fn refuse_audio(
+    _kind: c_int,
+    _uri: *const c_char,
+    _base: *const c_char,
+) -> c_int {
+    URI_CALLS.fetch_add(1, Ordering::SeqCst);
+    if WROTE_FLAGS.load(Ordering::SeqCst) {
+        URI_AFTER_WRITE.store(true, Ordering::SeqCst);
+    }
+    1
+}
+
+/// A callback write in the pass before a URI restart is still the later write: the voice's
+/// `intonation 2` must not replace 0x100 when the call finishes, so the next call emphasizes
+/// capitals (58502), not the 55480 of the `pl` voice's flags.
+#[test]
+fn a_callback_write_before_a_uri_restart_survives_the_second_pass_like_c() {
+    let Some(parent) = data_parent() else {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    };
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    assert!(initialize(&parent) > 0);
+    crate::settings::process_globals().restore(&SynthGlobals::default());
+    WROTE_FLAGS.store(false, Ordering::SeqCst);
+    URI_CALLS.store(0, Ordering::SeqCst);
+    URI_AFTER_WRITE.store(false, Ordering::SeqCst);
+    espeak_SetUriCallback(Some(refuse_audio));
+    espeak_SetSynthCallback(Some(set_flags_once));
+    synth(
+        "<voice xml:lang=\"pl\">tak</voice> Hello there. \
+         <audio src=\"refused.wav\">alt</audio> Goodbye now.",
+        SSML,
+    );
+    assert!(URI_CALLS.load(Ordering::SeqCst) > 0, "the URI callback ran");
+    assert!(
+        URI_AFTER_WRITE.load(Ordering::SeqCst),
+        "the callback write came before the restart"
+    );
+    espeak_SetUriCallback(None);
+    espeak_SetSynthCallback(Some(collect));
+    let after = synth(CAPS, 0);
+    espeak_Terminate();
     assert_eq!(after, 58502);
 }
