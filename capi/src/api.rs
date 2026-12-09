@@ -13,8 +13,8 @@ use espeak_ng::translate::start::StartAt;
 
 use crate::ops;
 use crate::ptr::{
-    c_string, read_ptr, text_arg, text_window, voice_criteria, wide_list, write_out, write_ptr,
-    Window,
+    c_path, c_string, read_ptr, text_arg, text_window, voice_criteria, wide_list, write_out,
+    write_ptr, Window,
 };
 use crate::settings::Settings;
 use crate::state::{self, with_state, State, CANCEL};
@@ -86,7 +86,7 @@ pub unsafe extern "C" fn espeak_Initialize(
     options: c_int,
 ) -> c_int {
     guard(EE_INTERNAL_ERROR, || {
-        let path = c_string(path).map(PathBuf::from);
+        let path = c_path(path);
         initialize(output, buflength, path, options)
     })
 }
@@ -95,9 +95,7 @@ pub unsafe extern "C" fn espeak_Initialize(
 /// `path` is null or a NUL-terminated string.
 #[no_mangle]
 pub unsafe extern "C" fn espeak_ng_InitializePath(path: *const c_char) {
-    guard((), || {
-        state::set_pending_path(c_string(path).map(PathBuf::from))
-    });
+    guard((), || state::set_pending_path(c_path(path)));
 }
 
 /// # Safety
@@ -502,7 +500,7 @@ unsafe fn set_voice_name(name: *const c_char) -> c_int {
 /// # Safety
 /// `name` is null or NUL-terminated.
 unsafe fn set_voice_file(name: *const c_char) -> c_int {
-    guard(ENS_NOT_INITIALIZED, || match c_string(name) {
+    guard(ENS_NOT_INITIALIZED, || match c_path(name) {
         Some(n) => voice_status(with_state(|s| ops::select_voice_file(&mut s.settings, &n))),
         None => ENS_VOICE_NOT_FOUND,
     })
@@ -675,7 +673,7 @@ pub unsafe extern "C" fn espeak_TextToPhonemesWithTerminator(
 /// `dsource` and `dict_name` are each null or NUL-terminated.
 unsafe fn compile(dsource: *const c_char, dict_name: *const c_char) -> c_int {
     guard(ENS_NOT_INITIALIZED, || {
-        let (source, name) = (c_string(dsource), c_string(dict_name));
+        let (source, name) = (c_path(dsource), c_string(dict_name));
         let done = with_state(|s| {
             s.walk.reload();
             ops::compile_dict(&s.settings, source.as_deref(), name.as_deref())

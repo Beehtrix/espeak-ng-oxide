@@ -1084,7 +1084,7 @@ fn read_input_file(path: &Path) -> Vec<u8> {
 fn gather_texts(cli: &Cli) -> std::io::Result<Vec<String>> {
     let (enc, mode) = input_encoding(cli.input_encoding);
     let decode = |bytes: &[u8]| -> String {
-        espeak_ng::TextDecoder::new(bytes, enc, mode)
+        espeak_ng::TextDecoder::terminated(bytes, enc, mode)
             .map(|mut d| d.decode_to_string())
             .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
     };
@@ -1109,7 +1109,7 @@ fn gather_texts(cli: &Cli) -> std::io::Result<Vec<String>> {
 fn resolved_data_dir(path_arg: Option<&Path>) -> PathBuf {
     path_arg
         .and_then(espeak_ng::translate::data_dir_from_path)
-        .unwrap_or_else(|| PathBuf::from(default_data_dir()))
+        .unwrap_or_else(default_data_dir)
 }
 
 /// `--split=<minutes>`: write the audio as `<name>_01<ext>`, `<name>_02<ext>`, …

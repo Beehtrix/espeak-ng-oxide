@@ -3,24 +3,20 @@
 // `espeak-ng -D -v ar -w out.wav <text>`: the sample count ((file bytes - 44) / 2) and the
 // FNV-1a 64 hash of the PCM bytes.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
+#[path = "common/fnv.rs"]
+mod fnv;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
+use fnv::fnv1a;
 
 fn render(text: &str) -> Vec<u8> {
-    let dir = std::env::temp_dir().join(format!("audio_wave_flag_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    let path = dir.join(format!(
-        "{:x}.wav",
-        text.len() * 131 + text.bytes().map(usize::from).sum::<usize>()
-    ));
-    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let dir = scratch::Scratch::new();
+    let path = dir.join("out.wav");
+    let status = cli::espeak_cli()
         .args(["-D", "-v", "ar", "-w"])
         .arg(&path)
         .arg(text)
@@ -28,7 +24,6 @@ fn render(text: &str) -> Vec<u8> {
         .expect("run");
     assert!(status.success());
     let bytes = std::fs::read(&path).expect("wav");
-    let _ = std::fs::remove_file(&path);
     bytes[44..].to_vec()
 }
 

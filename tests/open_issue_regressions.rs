@@ -3,10 +3,14 @@
 // One case per fixed GitHub issue; the expected strings are C espeak-ng's, run
 // on the bundled data.
 
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use espeak_ng::dictionary::file::Dictionary;
 use espeak_ng::Translator;
@@ -142,7 +146,7 @@ fn issue_28_truncated_rules_are_an_error() {
 
 #[test]
 fn issue_33_invalid_utf8_is_replaced() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let mut child = cli::espeak_cli()
         .args(["-q", "--ipa", "-v", "en", "--stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -264,19 +268,17 @@ fn issue_29_phoneme_table_including_itself_does_not_recurse() {
 
 #[test]
 fn klatt_variants_use_their_own_glottal_source() {
-    let dir = std::env::temp_dir();
+    let dir = scratch::Scratch::new();
     let wav = |voice: &str| {
-        let path = dir.join(format!("espeak_rs_{voice}.wav"));
-        let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+        let path = dir.join(format!("{voice}.wav"));
+        let status = cli::espeak_cli()
             .args(["-v", &format!("en+{voice}"), "-w"])
             .arg(&path)
             .arg("hello")
             .status()
             .unwrap();
         assert!(status.success());
-        let bytes = std::fs::read(&path).unwrap();
-        let _ = std::fs::remove_file(&path);
-        bytes
+        std::fs::read(&path).unwrap()
     };
     let voices = [
         "klatt", "klatt2", "klatt3", "klatt4", "klatt5", "klatt6", "m1",
@@ -292,8 +294,9 @@ fn klatt_variants_use_their_own_glottal_source() {
 #[test]
 fn a_loud_echo_is_capped() {
     // `robosoft` asks for an echo of 1000; uncapped, it grows until it clips.
-    let path = std::env::temp_dir().join("espeak_rs_robosoft.wav");
-    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let dir = scratch::Scratch::new();
+    let path = dir.join("robosoft.wav");
+    let status = cli::espeak_cli()
         .args(["-v", "en+robosoft", "-w"])
         .arg(&path)
         .arg("hello world")
@@ -301,7 +304,6 @@ fn a_loud_echo_is_capped() {
         .unwrap();
     assert!(status.success());
     let bytes = std::fs::read(&path).unwrap();
-    let _ = std::fs::remove_file(&path);
     let samples = bytes[44..]
         .as_chunks::<2>()
         .0
@@ -325,7 +327,7 @@ fn numbers_agree_with_their_scale_words() {
         ("es", "1000000000", "'uno m'il miJ^'ones"),
     ];
     for (lang, text, expected) in cases {
-        let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+        let out = cli::espeak_cli()
             .args(["-q", "-x", "-v", lang, text])
             .output()
             .unwrap();

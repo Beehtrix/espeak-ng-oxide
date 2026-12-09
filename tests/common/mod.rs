@@ -2,6 +2,8 @@
 //
 // Shared helpers for integration tests.
 
+mod scratch;
+
 use std::process::Command;
 
 fn espeak_bin_path() -> String {
@@ -51,24 +53,37 @@ pub fn espeak_available() -> bool {
 // Oracle helpers  (return Option – None means binary not found)
 // ---------------------------------------------------------------------------
 
+/// Standard output of the oracle, or `None` if there is no binary.
+///
+/// # Panics
+/// Panics if the binary cannot be run or exits with an error.
+fn run_oracle(cmd: &mut Command) -> Option<Vec<u8>> {
+    let output = match cmd.output() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        other => other.expect("run espeak-ng"),
+    };
+    assert!(
+        output.status.success(),
+        "espeak-ng failed ({}): {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Some(output.stdout)
+}
+
+fn oracle_text(lang: &str, mode: &str, text: &str) -> Option<String> {
+    let stdout = run_oracle(espeak_cmd().args(["-v", lang, "-q", mode, "--", text]))?;
+    let stdout = String::from_utf8(stdout).expect("espeak-ng output is UTF-8");
+    Some(stdout.trim().to_string())
+}
+
 /// Run `espeak-ng` and return its IPA output, or `None` if the binary is
 /// not available.
 ///
 /// This is the most conservative oracle: no FFI, just the installed binary.
 #[allow(dead_code)]
 pub fn try_espeak_ipa(lang: &str, text: &str) -> Option<String> {
-    let output = espeak_cmd()
-        .args(["-v", lang, "-q", "--ipa", "--", text])
-        .output()
-        .ok()?;
-
-    if !output.status.success() {
-        return None;
-    }
-
-    String::from_utf8(output.stdout)
-        .ok()
-        .map(|s| s.trim().to_string())
+    oracle_text(lang, "--ipa", text)
 }
 
 /// Run `espeak-ng` and return its IPA output.
@@ -92,24 +107,13 @@ pub fn espeak_ipa(lang: &str, text: &str) -> String {
 /// or `None` if the binary is not available.
 #[allow(dead_code)]
 pub fn try_espeak_phonemes(lang: &str, text: &str) -> Option<String> {
-    let output = espeak_cmd()
-        .args(["-v", lang, "-q", "-x", "--", text])
-        .output()
-        .ok()?;
-
-    if !output.status.success() {
-        return None;
-    }
-
-    String::from_utf8(output.stdout)
-        .ok()
-        .map(|s| s.trim().to_string())
+    oracle_text(lang, "-x", text)
 }
 
 /// Run `espeak-ng` and return its Kirshenbaum (ASCII) phoneme output.
 ///
 /// # Panics
-/// Panics if `espeak-ng` is not on PATH.
+/// Panics if `espeak-ng` is not on PATH or exits with an error.
 #[allow(dead_code)]
 pub fn espeak_phonemes(lang: &str, text: &str) -> String {
     try_espeak_phonemes(lang, text).unwrap_or_else(|| panic!("espeak-ng not found"))
@@ -119,27 +123,22 @@ pub fn espeak_phonemes(lang: &str, text: &str) -> String {
 /// or `None` if the binary is not available.
 #[allow(dead_code)]
 pub fn try_espeak_wav(lang: &str, text: &str) -> Option<Vec<u8>> {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmpfile =
-        std::env::temp_dir().join(format!("espeak_oracle_{}_{}.wav", std::process::id(), n,));
+    let dir = scratch::Scratch::new();
+    let tmpfile = dir.join("oracle.wav");
 
-    let status = espeak_cmd()
-        .args(["-v", lang, "-w", tmpfile.to_str().unwrap(), "--", text])
-        .status()
-        .ok()?;
-
-    if !status.success() {
-        return None;
-    }
-
-    std::fs::read(&tmpfile).ok()
+    run_oracle(
+        espeak_cmd()
+            .args(["-v", lang, "-w"])
+            .arg(&tmpfile)
+            .args(["--", text]),
+    )?;
+    Some(std::fs::read(&tmpfile).expect("read the oracle's WAV"))
 }
 
 /// Synthesize `text` to a WAV file and return the raw bytes.
 ///
 /// # Panics
-/// Panics if `espeak-ng` is not on PATH.
+/// Panics if `espeak-ng` is not on PATH or exits with an error.
 #[allow(dead_code)]
 pub fn espeak_wav(lang: &str, text: &str) -> Vec<u8> {
     try_espeak_wav(lang, text).unwrap_or_else(|| panic!("espeak-ng not found"))
@@ -173,29 +172,4 @@ pub fn rms(samples: &[i16]) -> f64 {
     }
     let sum_sq: f64 = samples.iter().map(|&s| (s as f64).powi(2)).sum();
     (sum_sq / samples.len() as f64).sqrt()
-}
-
-/// Signal-to-noise ratio in dB between two equal-length PCM buffers.
-///
-/// Returns `f64::INFINITY` if `reference` is all zeros.
-/// Returns `None` if the buffers differ in length.
-#[allow(dead_code)]
-pub fn snr_db(reference: &[i16], test: &[i16]) -> Option<f64> {
-    if reference.len() != test.len() {
-        return None;
-    }
-    let signal_power: f64 = reference.iter().map(|&s| (s as f64).powi(2)).sum();
-    let noise_power: f64 = reference
-        .iter()
-        .zip(test.iter())
-        .map(|(&r, &t)| (r as f64 - t as f64).powi(2))
-        .sum();
-
-    if signal_power == 0.0 {
-        return Some(f64::INFINITY);
-    }
-    if noise_power == 0.0 {
-        return Some(f64::INFINITY);
-    }
-    Some(10.0 * (signal_power / noise_power).log10())
 }

@@ -574,6 +574,7 @@ fn resample_linear(input: &[f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scratch::Scratch;
 
     /// Build a minimal PCM WAV from mono i16 samples at `rate`.
     fn make_wav(samples: &[i16], rate: u32, channels: u16) -> Vec<u8> {
@@ -630,8 +631,8 @@ mod tests {
 
     #[test]
     fn table_register_and_lookup() {
-        let dir = std::env::temp_dir();
-        let path = dir.join("espeak_rs_test_icon.wav");
+        let dir = Scratch::new();
+        let path = dir.join("icon.wav");
         std::fs::write(&path, make_wav(&[500i16; 50], 22_050, 1)).unwrap();
 
         let mut table = SoundIconTable::new(22_050);
@@ -639,7 +640,6 @@ mod tests {
         assert_eq!(table.lookup_punct('!', &dir), Some(idx));
         assert_eq!(table.lookup_punct('?', &dir), None);
         assert_eq!(table.samples(idx).len(), 50);
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
@@ -665,9 +665,9 @@ mod tests {
         assert_eq!(table.lookup_punct('!', &dir), None);
     }
 
-    fn scratch_dir(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("oxide-icon-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("d")).unwrap();
+    fn scratch_dir() -> Scratch {
+        let dir = Scratch::new();
+        std::fs::create_dir(dir.join("d")).unwrap();
         dir
     }
 
@@ -686,7 +686,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_fifo_swapped_in_after_the_type_check_does_not_block_the_open() {
-        let dir = scratch_dir("fifo-swap");
+        let dir = scratch_dir();
         let pipe = dir.join("pipe.wav");
         let made = std::process::Command::new("mkfifo").arg(&pipe).status();
         assert!(made.is_ok_and(|status| status.success()));
@@ -695,13 +695,12 @@ mod tests {
         std::thread::spawn(move || sent.send(open_regular(&pipe).map(|file| file.is_none())));
         let refused = opened.recv_timeout(std::time::Duration::from_secs(10));
 
-        let _ = std::fs::remove_dir_all(&dir);
         assert!(matches!(refused, Ok(Ok(true))), "{refused:?}");
     }
 
     #[test]
     fn an_oversized_file_is_rejected() {
-        let dir = scratch_dir("oversized");
+        let dir = scratch_dir();
         let path = dir.join("big.wav");
         std::fs::write(&path, make_wav(&[500i16; 50], 22_050, 1)).unwrap();
         let file = std::fs::File::options().write(true).open(&path).unwrap();
@@ -710,7 +709,6 @@ mod tests {
         let mut table = SoundIconTable::new(22_050);
         let error = load_error(&mut table, &path, &dir);
         assert!(error.contains("too large"), "{error}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -741,7 +739,7 @@ mod tests {
 
     #[test]
     fn a_file_must_fit_what_is_left_of_the_read_budget() {
-        let dir = scratch_dir("allowance");
+        let dir = scratch_dir();
         let (fits, over) = (dir.join("fits.wav"), dir.join("over.wav"));
         std::fs::write(&fits, [0u8; 1000]).unwrap();
         std::fs::write(&over, [0u8; 1001]).unwrap();
@@ -754,12 +752,11 @@ mod tests {
         assert_eq!(read_bounded(&fits, &nearly_spent()).unwrap().len(), 1000);
         let error = read_bounded(&over, &nearly_spent()).unwrap_err();
         assert!(error.to_string().contains("read limit"), "{error}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn a_table_stops_reading_clips_that_keep_failing() {
-        let dir = scratch_dir("failing");
+        let dir = scratch_dir();
         let junk = dir.join("junk.wav");
         let file = std::fs::File::create(&junk).unwrap();
         file.set_len(16 << 20).unwrap();
@@ -774,7 +771,6 @@ mod tests {
         let error = load_error(&mut table, &good, &dir);
 
         assert!(error.contains("exceeds the read limit"), "{error}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -801,7 +797,7 @@ mod tests {
 
     #[test]
     fn a_table_holds_a_bounded_amount_of_audio() {
-        let dir = scratch_dir("budget");
+        let dir = scratch_dir();
         std::fs::write(
             dir.join("a.wav"),
             make_wav(&vec![500i16; 4 << 20], 22_050, 1),
@@ -818,7 +814,6 @@ mod tests {
         let held: usize = (0..table.len()).map(|i| table.samples(i).len()).sum();
         assert_eq!(loaded, 8);
         assert!(held <= 32 << 20, "{held}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -839,8 +834,8 @@ mod tests {
 
     #[test]
     fn split_punctuation_icon() {
-        let dir = std::env::temp_dir();
-        let path = dir.join("espeak_rs_test_bell.wav");
+        let dir = Scratch::new();
+        let path = dir.join("bell.wav");
         std::fs::write(&path, make_wav(&[300i16; 20], 22_050, 1)).unwrap();
 
         let mut table = SoundIconTable::new(22_050);
@@ -855,7 +850,6 @@ mod tests {
                 Piece::Text("b".into())
             ]
         );
-        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

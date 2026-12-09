@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
+- **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
+- **Breaking:** the public `STRESSPOSN_*` and `S_*` constants in `dictionary` are removed; nothing read them and their values did not match C (#152).
 
 ### Security
 
@@ -34,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Breaking:** `Encoding::from_name` accepts only the names in C's table, compared exactly: `utf-8`, `UTF8`, `ASCII`, `LATIN1` and `UCS-2` are now `Encoding::Unknown` (#147).
+- **Breaking:** UTF-8 decodes as C decodes it, including the number of bytes consumed. `TextDecoder::new` and `TextDecoder::utf8` read their buffer as C reads an explicit length, so a multibyte character that ends it decodes to U+FFFD. The new `TextDecoder::terminated` reads a whole string; the C ABI and `espeak-ng-rs` use it (#147).
+- Data paths, dictionary source paths and the file given to `espeak_SetVoiceByFile` need not be UTF-8 on Unix, and `espeak_Info` returns the data path's own bytes (#147).
+- Dictionary rules evaluate their expect-verb and suffix-removed conditions (#147).
+- Library tests run `espeak_cli` against the repository's data and use private temporary directories, and `dictionary_integration` asserts on what it reads. The golden and audio parity scripts honour `CARGO_TARGET_DIR` (#139, #150).
 - Concurrent `tests/parity/parity.py` runs no longer execute a probe or load a Rust library link another run is rebuilding.
 - `espeak-ng-rs --compile` reads the rule sources from the current directory, as C does, instead of the data directory (#97).
 - `espeak-ng-rs --help` no longer claims that `--compile-debug` adds line numbers (#168).

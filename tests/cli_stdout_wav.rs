@@ -9,11 +9,15 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[path = "common/cli.rs"]
+mod cli;
+#[path = "common/fnv.rs"]
+mod fnv;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
-fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_espeak_cli")
-}
+use fnv::fnv1a;
 
 fn fixture_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cli_stdout_wav.tsv")
@@ -26,12 +30,6 @@ const CASES: &[(&str, &str)] = &[
     ("-s 120", "One. Two. Three."),
 ];
 
-fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
-    })
-}
-
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -40,37 +38,21 @@ fn row(args: &str, text: &str, out: &[u8]) -> String {
     format!(
         "{args}\t{text}\t{}\t{:016x}\t{}\n",
         out.len(),
-        fnv(out),
+        fnv1a(out),
         hex(&out[..44.min(out.len())])
     )
 }
 
-fn tmp(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("espeak-rs-{}-{name}", std::process::id()))
-}
-
-fn run(
-    exe: &str,
-    data: Option<&str>,
-    args: &str,
-    text: &str,
-    stdout_args: &[&str],
-    to_file: bool,
-) -> Vec<u8> {
-    let mut cmd = Command::new(exe);
-    if let Some(d) = data {
-        cmd.env("ESPEAK_DATA_PATH", d);
-    }
+fn run(mut cmd: Command, args: &str, text: &str, stdout_args: &[&str], to_file: bool) -> Vec<u8> {
     cmd.args(args.split_whitespace())
         .args(stdout_args)
         .arg(text);
     if to_file {
-        let path = tmp("redirect.wav");
+        let dir = scratch::Scratch::new();
+        let path = dir.join("redirect.wav");
         cmd.stdout(std::fs::File::create(&path).expect("create"));
         assert!(cmd.status().expect("run").success());
-        let bytes = std::fs::read(&path).expect("read");
-        let _ = std::fs::remove_file(&path);
-        bytes
+        std::fs::read(&path).expect("read")
     } else {
         cmd.stdout(Stdio::piped());
         cmd.output().expect("run").stdout
@@ -94,7 +76,7 @@ fn stdout_wav_equals_the_c_bytes() {
             ("redirected file", &["--stdout"][..], true),
             ("-w stdout", &["-w", "stdout"][..], true),
         ] {
-            let got = run(bin(), None, args, text, flags, to_file);
+            let got = run(cli::espeak_cli(), args, text, flags, to_file);
             if row(args, text, &got).trim_end() != want {
                 failures.push(format!(
                     "{mode} {args:?} {text:?}: {}",
@@ -116,11 +98,9 @@ fn record_from_c() {
     let rows: String = CASES
         .iter()
         .map(|(args, text)| {
-            row(
-                args,
-                text,
-                &run(&exe, Some(&data), args, text, &["--stdout"], false),
-            )
+            let mut cmd = Command::new(&exe);
+            cmd.env("ESPEAK_DATA_PATH", &data);
+            row(args, text, &run(cmd, args, text, &["--stdout"], false))
         })
         .collect();
     std::fs::write(fixture_path(), rows).expect("write fixture");

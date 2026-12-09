@@ -3,6 +3,9 @@
 // their ratio: a ratio holds on a slow runner and in debug and release builds alike, where an
 // absolute bound measures the machine.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -22,7 +25,8 @@ const SMALL: usize = 125_000;
 const LARGE: usize = 1_000_000;
 
 fn run_fill(name: &str, unit: &str, bytes: usize, lang: &str) -> (Duration, Vec<u8>) {
-    let path = std::env::temp_dir().join(format!("robustness_linear_{name}.txt"));
+    let dir = scratch::Scratch::new();
+    let path = dir.join("input.txt");
     let mut text = unit.repeat(bytes / unit.len() + 1);
     text.truncate(text.floor_char_boundary(bytes));
     std::fs::write(&path, text).expect("write input");
@@ -34,7 +38,6 @@ fn run_fill(name: &str, unit: &str, bytes: usize, lang: &str) -> (Duration, Vec<
         .output()
         .expect("run cli");
     let elapsed = start.elapsed();
-    let _ = std::fs::remove_file(&path);
     assert!(
         out.status.success(),
         "{name}: {}",

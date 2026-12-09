@@ -9,13 +9,10 @@
 //! set rather than a hardcoded list, so they notice either mistake.
 #![cfg(feature = "bundled-data")]
 
-use std::path::{Path, PathBuf};
+#[path = "common/scratch.rs"]
+mod scratch;
 
-fn temp_dir(prefix: &str) -> PathBuf {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("{prefix}_{}_{}", std::process::id(), n))
-}
+use std::path::Path;
 
 /// Every language for which a `espeak-ng-data-dict-<lang>` crate exists.
 fn dictionary_crate_languages() -> Vec<String> {
@@ -39,8 +36,7 @@ fn bundled_data_installs_every_dictionary_crate_language() {
         return;
     }
 
-    let data_dir = temp_dir("espeak-ng-bundled-complete");
-    std::fs::create_dir_all(&data_dir).expect("create temp data dir");
+    let data_dir = scratch::Scratch::new();
     espeak_ng::install_bundled_data(&data_dir).expect("install bundled data");
 
     let missing: Vec<&str> = langs
@@ -57,8 +53,6 @@ fn bundled_data_installs_every_dictionary_crate_language() {
         missing.len(),
         langs.len(),
     );
-
-    std::fs::remove_dir_all(&data_dir).ok();
 }
 
 /// A dictionary is useless without the `lang/` voice file that names it, and
@@ -77,8 +71,7 @@ fn bundled_data_installs_voice_files_for_every_language() {
         return;
     }
 
-    let data_dir = temp_dir("espeak-ng-bundled-voices");
-    std::fs::create_dir_all(&data_dir).expect("create temp data dir");
+    let data_dir = scratch::Scratch::new();
     espeak_ng::install_bundled_data(&data_dir).expect("install bundled data");
 
     let mut declared: Vec<String> = Vec::new();
@@ -127,16 +120,13 @@ fn bundled_data_installs_voice_files_for_every_language() {
         "no lang/ voice file declares: {missing:?}\n\
          espeak-ng-data-phonemes is out of sync with the dictionary crates.",
     );
-
-    std::fs::remove_dir_all(&data_dir).ok();
 }
 
 /// End-to-end proof for the languages most likely to be missed: the ones added
 /// most recently, and the three published outside the aggregate.
 #[test]
 fn bundled_data_phonemizes_split_out_and_new_languages() {
-    let data_dir = temp_dir("espeak-ng-bundled-phonemize");
-    std::fs::create_dir_all(&data_dir).expect("create temp data dir");
+    let data_dir = scratch::Scratch::new();
     espeak_ng::install_bundled_data(&data_dir).expect("install bundled data");
 
     for lang in [
@@ -149,6 +139,4 @@ fn bundled_data_phonemizes_split_out_and_new_languages() {
             .unwrap_or_else(|e| panic!("{lang}: phonemization failed: {e}"));
         assert!(!ipa.trim().is_empty(), "{lang}: produced no phonemes");
     }
-
-    std::fs::remove_dir_all(&data_dir).ok();
 }

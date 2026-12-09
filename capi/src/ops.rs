@@ -30,7 +30,7 @@ pub const VERSION: &str = "1.53.0";
 pub fn resolve_data_dir(path: Option<PathBuf>) -> Option<PathBuf> {
     let dir = path
         .and_then(|p| data_dir_from_path(&p))
-        .unwrap_or_else(|| PathBuf::from(default_data_dir()));
+        .unwrap_or_else(default_data_dir);
     dir.join("phontab").exists().then_some(dir)
 }
 
@@ -123,14 +123,14 @@ pub fn current_voice(settings: &Settings) -> Option<VoiceEntry> {
     settings.current.clone().or_else(default)
 }
 
-pub fn select_voice_file(settings: &mut Settings, path: &str) -> bool {
-    let Some(v) = load_voice_file(std::path::Path::new(path)) else {
+pub fn select_voice_file(settings: &mut Settings, path: &Path) -> bool {
+    let Some(v) = load_voice_file(path) else {
         return false;
     };
     let want = v.dictionary.clone().unwrap_or_else(|| v.language.clone());
     settings.voice = resolve_dict_stem(&settings.data_dir, &want).unwrap_or(want);
     let selected = VoiceEntry {
-        file: path.to_string(),
+        file: path.to_string_lossy().into_owned(),
         ..v.clone()
     };
     settings.current = Some(keep_gender(selected, settings.current.as_ref()));
@@ -365,7 +365,7 @@ fn uri_calls(log: &UriLog, clauses: &[usize]) -> Vec<UriCall> {
 /// working directory) and `name` defaults to the current voice's dictionary.
 pub fn compile_dict(
     settings: &Settings,
-    source: Option<&str>,
+    source: Option<&Path>,
     name: Option<&str>,
 ) -> Result<(), CompileError> {
     let data = &settings.data_dir;
@@ -374,7 +374,8 @@ pub fn compile_dict(
         CompileVoice::of,
     );
     let dictionary = name.unwrap_or(&voice.dictionary);
-    compile_for_voice(data, &voice, source.unwrap_or("").as_ref(), dictionary).map(drop)
+    let source = source.unwrap_or(Path::new(""));
+    compile_for_voice(data, &voice, source.as_os_str(), dictionary).map(drop)
 }
 
 /// C's `espeak_Key` for a multi-character name and `espeak_Char`.

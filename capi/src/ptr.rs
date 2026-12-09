@@ -6,6 +6,7 @@
 //! that is the same contract the C library relies on.
 
 use std::ffi::{c_char, c_void, CStr};
+use std::path::PathBuf;
 
 use espeak_ng::{DecodeMode, Encoding, TextDecoder};
 
@@ -18,6 +19,28 @@ pub unsafe fn c_string(p: *const c_char) -> Option<String> {
         return None;
     }
     Some(CStr::from_ptr(p).to_string_lossy().into_owned())
+}
+
+/// A copy of a file path.  Unix keeps its bytes; elsewhere invalid UTF-8 is replaced.
+///
+/// # Safety
+/// `p` is null or points to a NUL-terminated C string.
+pub unsafe fn c_path(p: *const c_char) -> Option<PathBuf> {
+    if p.is_null() {
+        return None;
+    }
+    Some(path_of(CStr::from_ptr(p)))
+}
+
+#[cfg(unix)]
+fn path_of(text: &CStr) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    PathBuf::from(std::ffi::OsStr::from_bytes(text.to_bytes()))
+}
+
+#[cfg(not(unix))]
+fn path_of(text: &CStr) -> PathBuf {
+    PathBuf::from(text.to_string_lossy().into_owned())
 }
 
 /// At most `max` elements of the array at `p`; the flag says its terminator follows them.
@@ -105,7 +128,7 @@ fn scalar(code: u32) -> char {
 }
 
 fn byte_chars(bytes: &[u8], encoding: Encoding, mode: DecodeMode) -> Vec<(char, usize)> {
-    let Ok(mut decoder) = TextDecoder::new(bytes, encoding, mode) else {
+    let Ok(mut decoder) = TextDecoder::terminated(bytes, encoding, mode) else {
         return Vec::new();
     };
     let mut left = bytes.len();
@@ -151,7 +174,7 @@ fn byte_window((bytes, complete): (Vec<u8>, bool), mode: u32) -> Window {
 }
 
 fn decode_bytes(bytes: &[u8], encoding: Encoding, mode: DecodeMode) -> String {
-    TextDecoder::new(bytes, encoding, mode)
+    TextDecoder::terminated(bytes, encoding, mode)
         .map(|mut d| d.decode_to_string())
         .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
 }

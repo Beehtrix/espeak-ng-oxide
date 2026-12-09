@@ -13,7 +13,7 @@ The Rust port is not bit-identical to C. The ratchet does not demand zero differ
     cargo build --release
     python3 -I tests/golden/check.py
 
-The script runs `target/release/espeak-ng-rs` with `ESPEAK_DATA_PATH` set to the repo's `espeak-ng-data`, counts differing rows per language and exits 1 if any language exceeds its ceiling. Options: `--binary`, `--data`, `--out DIR` (keep the captured TSVs), `--show N` (print N differing rows per language), `--shard I/N` (check part I of N; CI runs four parts on separate runners; not with `--write-ceilings`).
+The script runs `release/espeak-ng-rs` from `CARGO_TARGET_DIR` (default `target`) with `ESPEAK_DATA_PATH` set to the repo's `espeak-ng-data`, counts differing rows per language and exits 1 if any language exceeds its ceiling. Options: `--binary`, `--data`, `--out DIR` (keep the captured TSVs), `--show N` (print N differing rows per language), `--shard I/N` (check part I of N; CI runs four parts on separate runners; not with `--write-ceilings`).
 
 CI sets `ESPEAK_DATA_PATH` to the repo's bundled `espeak-ng-data`, so runs do not depend on the runner's apt package. The ceilings hold only for that data: the apt `espeak-ng-data` gives different counts (for example fa 370, ru 99). The workflow also runs the formerly ignored `switch_closing_tag` tests against the bundled data.
 

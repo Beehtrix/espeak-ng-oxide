@@ -1,13 +1,16 @@
 // Invalid UTF-8 from stdin, -f files and argv is decoded lossily; the valid text is still spoken and the exit status is 0.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 fn run_stdin(args: &[&str], input: &[u8]) -> (Option<i32>, String) {
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let mut child = Command::new(bin)
+    let mut child = cli::espeak_cli()
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -60,15 +63,14 @@ fn implicit_stdin_with_lone_surrogate_bytes() {
 #[test]
 fn file_input_with_invalid_bytes() {
     skip_without_en!();
-    let path = std::env::temp_dir().join("espeak_ng_rs_invalid_utf8_file.txt");
+    let dir = scratch::Scratch::new();
+    let path = dir.join("invalid_utf8.txt");
     std::fs::write(&path, b"hello \xff world").expect("write file");
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["-q", "--ipa", "-v", "en", "-f"])
         .arg(&path)
         .output()
         .expect("run");
-    let _ = std::fs::remove_file(&path);
     assert_speaks_valid_parts(out.status.code(), &String::from_utf8_lossy(&out.stdout));
 }
 
@@ -77,8 +79,7 @@ fn file_input_with_invalid_bytes() {
 fn argv_with_invalid_bytes() {
     use std::os::unix::ffi::OsStrExt;
     skip_without_en!();
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let out = Command::new(bin)
+    let out = cli::espeak_cli()
         .args(["-q", "--ipa", "-v", "en"])
         .arg(std::ffi::OsStr::from_bytes(b"hello \xff world"))
         .output()

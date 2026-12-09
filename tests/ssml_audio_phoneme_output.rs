@@ -4,9 +4,11 @@
 // (`--ipa`, `-x`), not only in the audio.  Expected values are what C espeak-ng master
 // (f0fb11a8) prints for the same file.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 fn icon_wav() -> Vec<u8> {
     let n = 5500usize;
@@ -28,7 +30,7 @@ fn icon_wav() -> Vec<u8> {
 }
 
 fn run(flag: &str, text: &str) -> String {
-    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let out = cli::espeak_cli()
         .args(["-q", flag, "-m", text])
         .output()
         .expect("run");
@@ -40,8 +42,7 @@ fn audio_alternative_text_is_not_printed() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("ssml_audio_phoneme_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
+    let dir = scratch::Scratch::new();
     let wav = dir.join("clip.wav");
     std::fs::write(&wav, icon_wav()).expect("write wav");
     let text = format!(
@@ -50,7 +51,6 @@ fn audio_alternative_text_is_not_printed() {
     );
     let ipa = run("--ipa", &text);
     let mnemonics = run("-x", &text);
-    let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(ipa, "\n\ndˈʌn\n\n", "--ipa");
     assert_eq!(mnemonics, "\n\nd'Vn\n\n", "-x");
 }

@@ -9,36 +9,25 @@
 // or streams, and the exact text it prints.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 
-fn bin() -> &'static str {
-    env!("CARGO_BIN_EXE_espeak_cli")
-}
-
+#[path = "common/cli.rs"]
+mod cli;
+#[path = "common/fnv.rs"]
+mod fnv;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use fnv::fnv1a as fnv;
 
 fn have_data() -> bool {
     repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
 }
 
-fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
-fn scratch_dir(name: &str) -> PathBuf {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static N: AtomicU32 = AtomicU32::new(0);
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("espeak-rs-res-{}-{n}-{name}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("scratch dir");
-    dir
-}
-
 fn run_with_stdin(args: &[&str], stdin: &str) -> Output {
     use std::io::Write;
-    let mut child = Command::new(bin())
+    let mut child = cli::espeak_cli()
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -125,7 +114,7 @@ fn split_runs_one_synthesis_per_stdin_line() {
     if !have_data() {
         return;
     }
-    let dir = scratch_dir("split");
+    let dir = scratch::Scratch::new();
     let (out, wav) = split_run(&[], SPLIT_LINES, &dir.join("out.wav"));
     assert!(out.status.success());
     assert_eq!((wav.len(), fnv(&wav)), (87420, 0x754c_9cd4_5b70_2492));
@@ -138,7 +127,6 @@ fn split_runs_one_synthesis_per_stdin_line() {
         &dir.join("three.wav"),
     );
     assert_eq!((wav.len(), fnv(&wav)), (125868, 0x4063_6405_f69a_6b8d));
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

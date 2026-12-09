@@ -3,9 +3,16 @@
 // the same 5500-sample mono 16-bit 22050 Hz sawtooth file: the sample count ((file bytes - 44)
 // / 2) and the FNV-1a 64 hash of the PCM bytes.
 
-use std::process::Command;
-
+#[path = "common/cli.rs"]
+mod cli;
+#[path = "common/fnv.rs"]
+mod fnv;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
+
+use fnv::fnv1a;
+use scratch::Scratch;
 
 fn icon_wav() -> Vec<u8> {
     let n = 5500usize;
@@ -26,18 +33,12 @@ fn icon_wav() -> Vec<u8> {
     w
 }
 
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
-}
-
 fn render(dir: &std::path::Path, text: &str) -> Vec<u8> {
     let out = dir.join(format!(
         "{:x}.wav",
         text.len() * 131 + text.bytes().map(usize::from).sum::<usize>()
     ));
-    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
+    let status = cli::espeak_cli()
         .args(["-D", "-m", "-v", "en", "-w"])
         .arg(&out)
         .arg(text)
@@ -52,8 +53,7 @@ fn a_refused_clip_is_spoken_like_a_missing_one() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("ssml_audio_refused_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
+    let dir = Scratch::new();
     let big = dir.join("big.wav");
     std::fs::write(&big, icon_wav()).expect("icon");
     let file = std::fs::File::options()
@@ -71,7 +71,6 @@ fn a_refused_clip_is_spoken_like_a_missing_one() {
     let missing = spoken("/nonexistent/nope.wav");
     assert!(!missing.is_empty());
     assert!(spoken(&big.to_string_lossy()) == missing);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -79,8 +78,7 @@ fn audio_tag_plays_the_clip_like_c() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("ssml_audio_icon_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
+    let dir = Scratch::new();
     let icon = dir.join("icon.wav");
     std::fs::write(&icon, icon_wav()).expect("icon");
     let src = icon.to_string_lossy().into_owned();
@@ -117,6 +115,5 @@ fn audio_tag_plays_the_clip_like_c() {
                 .then(|| format!("{text:?}: {} samples (C {n})", pcm.len() / 2))
         })
         .collect();
-    let _ = std::fs::remove_dir_all(&dir);
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
 }

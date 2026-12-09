@@ -5,14 +5,13 @@
 // letter `EmbeddedCommand` returns without advancing, so the sign, digits and letter stay text.
 // Expected values are what C espeak-ng master (f0fb11a8) prints for `-x` and writes for `-w`.
 
-use std::process::Command;
+#[path = "common/cli.rs"]
+mod cli;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 fn cli(args: &[&str]) -> Vec<u8> {
-    Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(args)
-        .output()
-        .expect("run")
-        .stdout
+    cli::espeak_cli().args(args).output().expect("run").stdout
 }
 
 fn phonemes(markup: bool, text: &str) -> String {
@@ -25,11 +24,7 @@ fn phonemes(markup: bool, text: &str) -> String {
 }
 
 fn wav_bytes(markup: bool, text: &str) -> u64 {
-    let dir = std::env::temp_dir().join(format!(
-        "embedded_unknown_letter_{}_{markup}",
-        std::process::id()
-    ));
-    std::fs::create_dir_all(&dir).expect("temp dir");
+    let dir = scratch::Scratch::new();
     let wav = dir.join("out.wav");
     let path = wav.to_str().expect("utf-8 path");
     let mut args = vec!["-w", path];
@@ -38,9 +33,7 @@ fn wav_bytes(markup: bool, text: &str) -> u64 {
     }
     args.push(text);
     cli(&args);
-    let bytes = std::fs::metadata(&wav).expect("wav written").len();
-    std::fs::remove_dir_all(&dir).ok();
-    bytes
+    std::fs::metadata(&wav).expect("wav written").len()
 }
 
 #[test]

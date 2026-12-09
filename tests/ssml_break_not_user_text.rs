@@ -5,14 +5,13 @@
 // letters of `PSARHTIVYMUBF` are commands).  Expected values are what C espeak-ng master
 // (f0fb11a8) prints for `-x`/`--ipa` and writes for `-w`.
 
-use std::process::Command;
+#[path = "common/cli.rs"]
+mod cli;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 fn cli(args: &[&str]) -> Vec<u8> {
-    Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
-        .args(args)
-        .output()
-        .expect("run")
-        .stdout
+    cli::espeak_cli().args(args).output().expect("run").stdout
 }
 
 fn spoken(flag: &str, text: &str) -> String {
@@ -38,8 +37,7 @@ fn a_signed_private_use_letter_after_digits_is_read_as_text() {
 
 #[test]
 fn a_private_use_letter_after_digits_adds_no_pause_to_the_wav() {
-    let dir = std::env::temp_dir().join(format!("ssml_break_not_user_text_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
+    let dir = scratch::Scratch::new();
     let wav = dir.join("out.wav");
     cli(&[
         "-w",
@@ -47,7 +45,6 @@ fn a_private_use_letter_after_digits_adds_no_pause_to_the_wav() {
         "go \u{01}2000\u{E001} now",
     ]);
     let bytes = std::fs::metadata(&wav).expect("wav written").len();
-    std::fs::remove_dir_all(&dir).ok();
     assert_eq!(bytes, 64040, "C writes 64040 bytes");
 }
 

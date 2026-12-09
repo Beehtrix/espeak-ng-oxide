@@ -4,8 +4,11 @@
 // Skips when `espeak-ng-data` is absent.
 
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 
 use espeak_ng::phoneme::PhonemeData;
 use espeak_ng::synthesize::{Synthesizer, VoiceParams};
@@ -45,12 +48,12 @@ fn make_wav(samples: &[i16]) -> Vec<u8> {
 }
 
 /// A distinctive 0.25 s tone as the icon audio.
-fn write_icon(name: &str) -> std::path::PathBuf {
+fn write_icon(dir: &Path, name: &str) -> PathBuf {
     let n = 22_050 / 4; // 0.25 s
     let tone: Vec<i16> = (0..n)
         .map(|i| ((i as f32 / 22_050.0 * 880.0 * std::f32::consts::TAU).sin() * 12_000.0) as i16)
         .collect();
-    let path = std::env::temp_dir().join(name);
+    let path = dir.join(name);
     std::fs::write(&path, make_wav(&tone)).unwrap();
     path
 }
@@ -61,8 +64,8 @@ fn engine() -> Option<EspeakNg> {
 
 const LONG_CLIP: usize = 4 << 20;
 
-fn write_huge_icon(name: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("{}-{name}", std::process::id()));
+fn write_huge_icon(dir: &Path, name: &str) -> PathBuf {
+    let path = dir.join(name);
     std::fs::write(&path, make_wav(&vec![1000i16; LONG_CLIP])).unwrap();
     path
 }
@@ -70,7 +73,8 @@ fn write_huge_icon(name: &str) -> std::path::PathBuf {
 #[test]
 fn replaying_an_audio_tag_is_bounded() {
     let Some(mut eng) = engine() else { return };
-    let icon = write_huge_icon("espeak_rs_it_replay_tag.wav");
+    let dir = scratch::Scratch::new();
+    let icon = write_huge_icon(&dir, "espeak_rs_it_replay_tag.wav");
     eng.set_markup(true);
 
     let text = format!("<audio src=\"{}\"/> ", icon.display()).repeat(12);
@@ -78,13 +82,13 @@ fn replaying_an_audio_tag_is_bounded() {
 
     assert!(pcm.len() > 8 * LONG_CLIP, "{}", pcm.len());
     assert!(pcm.len() < 9 * LONG_CLIP, "{}", pcm.len());
-    let _ = std::fs::remove_file(&icon);
 }
 
 #[test]
 fn streamed_markup_texts_share_the_bound() {
     let Some(mut eng) = engine() else { return };
-    let icon = write_huge_icon("espeak_rs_it_replay_stream.wav");
+    let dir = scratch::Scratch::new();
+    let icon = write_huge_icon(&dir, "espeak_rs_it_replay_stream.wav");
     eng.set_markup(true);
     let tags = format!("<audio src=\"{}\"/> ", icon.display()).repeat(6);
     let mut heard = 0;
@@ -97,26 +101,26 @@ fn streamed_markup_texts_share_the_bound() {
 
     assert!(heard > 8 * LONG_CLIP, "{heard}");
     assert!(heard < 9 * LONG_CLIP, "{heard}");
-    let _ = std::fs::remove_file(&icon);
 }
 
 #[test]
 fn replaying_a_punctuation_icon_is_bounded() {
     let Some(mut eng) = engine() else { return };
-    let icon = write_huge_icon("espeak_rs_it_replay_punct.wav");
+    let dir = scratch::Scratch::new();
+    let icon = write_huge_icon(&dir, "espeak_rs_it_replay_punct.wav");
     eng.add_soundicon('#', &icon).expect("register icon");
 
     let (pcm, _) = eng.synth(&"# ".repeat(12)).expect("synth");
 
     assert!(pcm.len() > 8 * LONG_CLIP, "{}", pcm.len());
     assert!(pcm.len() < 9 * LONG_CLIP, "{}", pcm.len());
-    let _ = std::fs::remove_file(&icon);
 }
 
 #[test]
 fn audio_tags_and_punctuation_icons_share_the_bound() {
     let Some(mut eng) = engine() else { return };
-    let icon = write_huge_icon("espeak_rs_it_replay_mixed.wav");
+    let dir = scratch::Scratch::new();
+    let icon = write_huge_icon(&dir, "espeak_rs_it_replay_mixed.wav");
     eng.add_soundicon('#', &icon).expect("register icon");
     eng.set_markup(true);
 
@@ -125,22 +129,21 @@ fn audio_tags_and_punctuation_icons_share_the_bound() {
 
     assert!(pcm.len() > 8 * LONG_CLIP, "{}", pcm.len());
     assert!(pcm.len() < 9 * LONG_CLIP, "{}", pcm.len());
-    let _ = std::fs::remove_file(&icon);
 }
 
 #[test]
 fn spliced_pieces_share_one_read_limit() {
     let Some(mut eng) = engine() else { return };
     const CLIP: usize = 2 << 20;
-    let dir = std::env::temp_dir();
-    let junk = dir.join(format!("{}-junk.wav", std::process::id()));
+    let dir = scratch::Scratch::new();
+    let junk = dir.join("junk.wav");
     std::fs::File::create(&junk)
         .unwrap()
         .set_len(16 << 20)
         .unwrap();
-    let good = dir.join(format!("{}-after-junk.wav", std::process::id()));
+    let good = dir.join("after-junk.wav");
     std::fs::write(&good, make_wav(&vec![1000i16; CLIP])).unwrap();
-    eng.add_soundicon('#', write_icon("espeak_rs_it_limit.wav"))
+    eng.add_soundicon('#', write_icon(&dir, "espeak_rs_it_limit.wav"))
         .expect("register icon");
     eng.set_markup(true);
     let spoken = |junk_pieces: usize| {
@@ -156,12 +159,10 @@ fn spliced_pieces_share_one_read_limit() {
 
     assert!(few > CLIP, "{few}");
     assert!(many < CLIP, "{many}");
-    let _ = std::fs::remove_file(&junk);
-    let _ = std::fs::remove_file(&good);
 }
 
-fn write_zeros(name: &str, len: u64) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("{}-{name}", std::process::id()));
+fn write_zeros(dir: &Path, name: &str, len: u64) -> PathBuf {
+    let path = dir.join(name);
     std::fs::File::create(&path).unwrap().set_len(len).unwrap();
     path
 }
@@ -171,16 +172,19 @@ fn a_clip_longer_than_the_read_allowance_left_renders_its_fallback() {
     let Some(mut eng) = engine() else { return };
     const FILE_LIMIT: u64 = 16 << 20;
     let clip = make_wav(&vec![1000i16; 22_050]);
-    let full = write_zeros("espeak_rs_it_allow_full.wav", FILE_LIMIT);
+    let dir = scratch::Scratch::new();
+    let full = write_zeros(&dir, "espeak_rs_it_allow_full.wav", FILE_LIMIT);
     let fits = write_zeros(
+        &dir,
         "espeak_rs_it_allow_fits.wav",
         FILE_LIMIT - clip.len() as u64,
     );
     let short = write_zeros(
+        &dir,
         "espeak_rs_it_allow_short.wav",
         FILE_LIMIT - clip.len() as u64 + 2,
     );
-    let good = std::env::temp_dir().join(format!("{}-allow-good.wav", std::process::id()));
+    let good = dir.join("allow-good.wav");
     std::fs::write(&good, &clip).unwrap();
     let missing = good.with_extension("missing");
     eng.set_markup(true);
@@ -201,9 +205,6 @@ fn a_clip_longer_than_the_read_allowance_left_renders_its_fallback() {
     assert!(!short_fallback.is_empty());
     assert!(played != fits_fallback, "the clip that fits was not played");
     assert!(refused == short_fallback, "the longer clip was not refused");
-    for path in [full, fits, short, good] {
-        let _ = std::fs::remove_file(path);
-    }
 }
 
 #[test]
@@ -247,7 +248,8 @@ fn a_reused_synthesizer_plays_its_icons_on_every_call() {
 #[test]
 fn punctuation_soundicon_is_spliced_in() {
     let Some(mut eng) = engine() else { return };
-    let icon = write_icon("espeak_rs_it_punct.wav");
+    let dir = scratch::Scratch::new();
+    let icon = write_icon(&dir, "espeak_rs_it_punct.wav");
 
     let (base, _) = eng.synth("hello world").expect("base synth");
     eng.add_soundicon('#', &icon).expect("register icon");
@@ -263,7 +265,6 @@ fn punctuation_soundicon_is_spliced_in() {
     );
     // And it must contain audible non-silence (the tone).
     assert!(with_icon.iter().any(|&s| s.unsigned_abs() > 3000));
-    let _ = std::fs::remove_file(&icon);
 }
 
 #[test]
@@ -271,7 +272,8 @@ fn an_isolated_render_carries_state_between_its_text_runs() {
     let Some(mut eng) = repo_data::load(|dir| EspeakNg::with_data_dir("hu", dir)) else {
         return;
     };
-    let icon = write_icon("espeak_rs_it_isolated.wav");
+    let dir = scratch::Scratch::new();
+    let icon = write_icon(&dir, "espeak_rs_it_isolated.wav");
     eng.add_soundicon('#', &icon).expect("register icon");
     let (isolated, _) = eng
         .with_isolated_state(|| eng.synth("ggy # ggy"))
@@ -279,7 +281,6 @@ fn an_isolated_render_carries_state_between_its_text_runs() {
     reset(&eng);
     let (first_call, _) = eng.synth("ggy # ggy").expect("synth");
     assert_eq!(isolated, first_call);
-    let _ = std::fs::remove_file(&icon);
 }
 
 #[test]
@@ -297,7 +298,8 @@ fn no_soundicon_registered_is_unchanged() {
 #[test]
 fn ssml_audio_plays_icon_when_markup_enabled() {
     let Some(mut eng) = engine() else { return };
-    let icon = write_icon("espeak_rs_it_audio.wav");
+    let dir = scratch::Scratch::new();
+    let icon = write_icon(&dir, "espeak_rs_it_audio.wav");
     let src = icon.to_string_lossy().to_string();
 
     // Without markup, the tag text is treated literally (no splice).
@@ -313,7 +315,6 @@ fn ssml_audio_plays_icon_when_markup_enabled() {
         plain.len(),
         with_audio.len()
     );
-    let _ = std::fs::remove_file(&icon);
 }
 
 #[test]
@@ -332,9 +333,9 @@ fn ssml_audio_missing_file_speaks_fallback() {
 }
 
 /// A 3.2 s icon, as long as the speech around it.
-fn write_long_icon(name: &str) -> std::path::PathBuf {
+fn write_long_icon(dir: &Path, name: &str) -> PathBuf {
     let tone: Vec<i16> = (0..70_560).map(|i| ((i % 100) as i16 - 50) * 100).collect();
-    let path = std::env::temp_dir().join(name);
+    let path = dir.join(name);
     std::fs::write(&path, make_wav(&tone)).unwrap();
     path
 }
@@ -365,11 +366,11 @@ fn mark_after_an_icon_counts_the_icon_audio() {
     let (no_icon_pcm, _, no_icon_events) = eng.synth_with_events(&text).expect("no icon");
     assert!(!no_icon_pcm.is_empty());
 
-    let icon = write_long_icon("espeak_rs_it_long_mark.wav");
+    let dir = scratch::Scratch::new();
+    let icon = write_long_icon(&dir, "espeak_rs_it_long_mark.wav");
     eng.add_soundicon('#', &icon).expect("register icon");
     reset(&eng);
     let (pcm, _, events) = eng.synth_with_events(&text).expect("icon synth");
-    let _ = std::fs::remove_file(&icon);
 
     let mark = mark_event(&events);
     assert_eq!(

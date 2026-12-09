@@ -87,89 +87,43 @@ pub enum Encoding {
 impl Encoding {
     /// Resolve an encoding from its IANA/MIME name.
     ///
-    /// Mirrors `espeak_ng_EncodingFromName()` in encoding.c, which uses the
-    /// `mnem_encoding[]` table.  Comparison is case-insensitive.
+    /// Mirrors `espeak_ng_EncodingFromName()` in encoding.c: the names of the
+    /// `mnem_encoding[]` table, compared exactly.
     pub fn from_name(name: &str) -> Self {
-        // The C table is huge; we implement the same look-up as a match on
-        // normalised names.  The canonical names come from:
-        //   http://www.iana.org/assignments/character-sets/character-sets.xhtml
-        match name.to_ascii_uppercase().as_str() {
-            // US-ASCII aliases
-            "ANSI_X3.4-1968" | "ANSI_X3.4-1986" | "ASCII" | "US-ASCII" | "ISO646-US" | "IBM367"
-            | "US" | "ISO_646.IRV:1991" | "ISO-IR-6" | "CP367" | "CSASCII" => Encoding::UsAscii,
-
-            // ISO-8859-1
-            "ISO_8859-1" | "ISO_8859-1:1987" | "ISO-8859-1" | "ISO-IR-100" | "LATIN1" | "L1"
-            | "IBM819" | "CSISOLATIN1" => Encoding::Iso8859_1,
-
-            // ISO-8859-2
-            "ISO_8859-2" | "ISO_8859-2:1987" | "ISO-8859-2" | "ISO-IR-101" | "LATIN2" | "L2"
-            | "CSISOLATIN2" => Encoding::Iso8859_2,
-
-            // ISO-8859-3
-            "ISO_8859-3" | "ISO_8859-3:1988" | "ISO-8859-3" | "ISO-IR-109" | "LATIN3" | "L3"
-            | "CSISOLATIN3" => Encoding::Iso8859_3,
-
-            // ISO-8859-4
-            "ISO_8859-4" | "ISO_8859-4:1988" | "ISO-8859-4" | "ISO-IR-110" | "LATIN4" | "L4"
-            | "CSISOLATIN4" => Encoding::Iso8859_4,
-
-            // ISO-8859-5
-            "ISO_8859-5" | "ISO_8859-5:1988" | "ISO-8859-5" | "ISO-IR-144" | "CYRILLIC"
-            | "CSISOLATINCYRILLIC" => Encoding::Iso8859_5,
-
-            // ISO-8859-6
-            "ISO_8859-6" | "ISO_8859-6:1987" | "ISO-8859-6" | "ISO-IR-127" | "ECMA-114"
-            | "ASMO-708" | "ARABIC" | "CSISOLATINARABIC" => Encoding::Iso8859_6,
-
-            // ISO-8859-7
-            "ISO_8859-7" | "ISO_8859-7:1987" | "ISO-8859-7" | "ISO-IR-126" | "ECMA-118"
-            | "ELOT_928" | "GREEK" | "GREEK8" | "CSISOLATINGREEK" => Encoding::Iso8859_7,
-
-            // ISO-8859-8
-            "ISO_8859-8" | "ISO_8859-8:1988" | "ISO-8859-8" | "ISO-IR-138" | "HEBREW"
-            | "CSISOLATINHEBREW" => Encoding::Iso8859_8,
-
-            // ISO-8859-9
-            "ISO_8859-9" | "ISO_8859-9:1989" | "ISO-8859-9" | "ISO-IR-148" | "LATIN5" | "L5"
-            | "CSISOLATIN5" => Encoding::Iso8859_9,
-
-            // ISO-8859-10
-            "ISO_8859-10" | "ISO-8859-10" | "ISO-IR-157" | "LATIN6" | "L6" | "CSISOLATIN6" => {
-                Encoding::Iso8859_10
-            }
-
-            // ISO-8859-11 / TIS-620
-            "ISO_8859-11" | "ISO-8859-11" | "TIS-620" => Encoding::Iso8859_11,
-
-            // ISO-8859-13
-            "ISO_8859-13" | "ISO-8859-13" | "LATIN7" | "L7" => Encoding::Iso8859_13,
-
-            // ISO-8859-14
-            "ISO_8859-14" | "ISO-8859-14" | "ISO-IR-199" | "LATIN8" | "L8" | "ISO-CELTIC" => {
-                Encoding::Iso8859_14
-            }
-
-            // ISO-8859-15
-            "ISO_8859-15" | "ISO-8859-15" | "LATIN9" | "LATIN-9" | "LATIN0" => Encoding::Iso8859_15,
-
-            // ISO-8859-16
-            "ISO_8859-16" | "ISO-8859-16" | "ISO-IR-226" | "LATIN10" | "L10" => {
-                Encoding::Iso8859_16
-            }
-
-            // KOI8-R
-            "KOI8-R" | "CSKOI8R" => Encoding::Koi8R,
-
-            // ISCII
+        match name {
+            "ANSI_X3.4-1968" | "ANSI_X3.4-1986" | "IBM367" | "ISO_646.irv:1991" | "ISO646-US"
+            | "US-ASCII" | "cp367" | "csASCII" | "iso-ir-6" | "us" => Encoding::UsAscii,
+            "IBM819" | "ISO_8859-1" | "ISO_8859-1:1987" | "ISO-8859-1" | "cp819"
+            | "csISOLatin1" | "iso-ir-100" | "latin1" | "l1" => Encoding::Iso8859_1,
+            "ISO_8859-2" | "ISO_8859-2:1987" | "ISO-8859-2" | "csISOLatin2" | "iso-ir-101"
+            | "latin2" | "l2" => Encoding::Iso8859_2,
+            "ISO_8859-3" | "ISO_8859-3:1988" | "ISO-8859-3" | "csISOLatin3" | "iso-ir-109"
+            | "latin3" | "l3" => Encoding::Iso8859_3,
+            "ISO_8859-4" | "ISO_8859-4:1988" | "ISO-8859-4" | "csISOLatin4" | "iso-ir-110"
+            | "latin4" | "l4" => Encoding::Iso8859_4,
+            "ISO_8859-5" | "ISO_8859-5:1988" | "ISO-8859-5" | "csISOLatinCyrillic" | "cyrillic"
+            | "iso-ir-144" => Encoding::Iso8859_5,
+            "ASMO-708" | "ECMA-114" | "ISO_8859-6" | "ISO_8859-6:1987" | "ISO-8859-6"
+            | "csISOLatinArabic" | "arabic" | "iso-ir-127" => Encoding::Iso8859_6,
+            "ECMA-118" | "ELOT_928" | "ISO_8859-7" | "ISO_8859-7:1987" | "ISO-8859-7"
+            | "csISOLatinGreek" | "greek" | "greek8" | "iso-ir-126" => Encoding::Iso8859_7,
+            "ISO_8859-8" | "ISO_8859-8:1988" | "ISO-8859-8" | "csISOLatinHebrew" | "hebrew"
+            | "iso-ir-138" => Encoding::Iso8859_8,
+            "ISO_8859-9" | "ISO_8859-9:1989" | "ISO-8859-9" | "csISOLatin5" | "iso-ir-148"
+            | "latin5" | "l5" => Encoding::Iso8859_9,
+            "ISO_8859-10" | "ISO_8859-10:1992" | "ISO-8859-10" | "csISOLatin6" | "iso-ir-157"
+            | "latin6" | "l6" => Encoding::Iso8859_10,
+            "ISO-8859-11" | "TIS-620" | "csTIS620" => Encoding::Iso8859_11,
+            "ISO-8859-13" | "csISO885913" => Encoding::Iso8859_13,
+            "ISO_8859-14" | "ISO_8859-14:1998" | "ISO-8859-14" | "csISO885914" | "iso-celtic"
+            | "iso-ir-199" | "latin8" | "l8" => Encoding::Iso8859_14,
+            "ISO_8859-15" | "ISO-8859-15" | "Latin-9" | "csISO885915" => Encoding::Iso8859_15,
+            "ISO_8859-16" | "ISO_8859-16:2001" | "ISO-8859-16" | "csISO885916" | "iso-ir-226"
+            | "latin10" | "l10" => Encoding::Iso8859_16,
+            "KOI8-R" | "csKOI8R" => Encoding::Koi8R,
             "ISCII" => Encoding::Iscii,
-
-            // UTF-8
-            "UTF-8" | "UTF8" => Encoding::Utf8,
-
-            // UCS-2 / ISO 10646
-            "ISO-10646-UCS-2" | "UCS-2" | "CSUNICODE" => Encoding::Ucs2,
-
+            "UTF-8" | "csUTF8" => Encoding::Utf8,
+            "ISO-10646-UCS-2" | "csUnicode" => Encoding::Ucs2,
             _ => Encoding::Unknown,
         }
     }
@@ -239,78 +193,58 @@ pub const REPLACEMENT_CHAR: u32 = 0xFFFD;
 
 /// Decode one UTF-8 codepoint from `buf`.
 ///
-/// Returns `(codepoint, bytes_consumed)`.  On error the replacement character
-/// U+FFFD is returned and `bytes_consumed` is 1 (the invalid lead byte is
-/// skipped so the caller can continue).
+/// Returns `(codepoint, bytes_consumed)`.  A truncated sequence yields U+FFFD
+/// and consumes all of `buf`.  A bad tail byte yields U+FFFD and consumes the
+/// bytes before it, so the caller decodes it again.
 ///
 /// Mirrors `string_decoder_getc_utf_8()` in encoding.c, including the
-/// "I umlaut a half" (U+FFFD → U+001A) workaround for 3-byte sequences.
+/// "I umlaut a half" workaround: a complete 3-byte sequence for U+FFFD yields U+001A.
 ///
 /// # Panics
 /// Panics in debug builds if `buf` is empty.
 pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
     debug_assert!(!buf.is_empty(), "utf8_decode_one called on empty buffer");
 
-    let c0 = buf[0];
-    match c0 >> 4 {
-        // 0xxxxxxx — 1-byte ASCII
-        0x0..=0x7 => (c0 as u32, 1),
+    let lead = buf[0];
+    let len = sequence_len(lead);
+    if len == 1 {
+        let cp = if lead < 0x80 {
+            u32::from(lead)
+        } else {
+            REPLACEMENT_CHAR
+        };
+        return (cp, 1);
+    }
+    if buf.len() < len {
+        return (REPLACEMENT_CHAR, buf.len());
+    }
+    let tail = &buf[1..len];
+    if let Some(good) = tail.iter().position(|&b| b & 0xC0 != 0x80) {
+        return (REPLACEMENT_CHAR, good + 1);
+    }
+    // C keeps four lead bits for a 4-byte sequence, so leads above F7 overflow.
+    let lead_mask = if len == 2 { 0x1F } else { 0x0F };
+    let cp = tail.iter().fold(u32::from(lead) & lead_mask, |cp, &b| {
+        (cp << 6) | u32::from(b & 0x3F)
+    });
+    (c_value(cp, len), len)
+}
 
-        // 10xxxxxx — unexpected continuation byte
-        0x8..=0xB => (REPLACEMENT_CHAR, 1),
+/// The number of bytes C reads for a sequence that starts with `lead`.
+fn sequence_len(lead: u8) -> usize {
+    match lead >> 4 {
+        0xC | 0xD => 2,
+        0xE => 3,
+        0xF => 4,
+        _ => 1,
+    }
+}
 
-        // 110xxxxx — 2-byte sequence
-        0xC | 0xD => {
-            if buf.len() < 2 {
-                return (REPLACEMENT_CHAR, buf.len());
-            }
-            let c1 = buf[1];
-            if c1 & 0xC0 != 0x80 {
-                return (REPLACEMENT_CHAR, 1);
-            }
-            let cp = ((c0 as u32 & 0x1F) << 6) | (c1 as u32 & 0x3F);
-            (cp, 2)
-        }
-
-        // 1110xxxx — 3-byte sequence
-        0xE => {
-            if buf.len() < 3 {
-                return (REPLACEMENT_CHAR, buf.len().min(1));
-            }
-            let c1 = buf[1];
-            let c2 = buf[2];
-            if c1 & 0xC0 != 0x80 {
-                return (REPLACEMENT_CHAR, 1);
-            }
-            if c2 & 0xC0 != 0x80 {
-                return (REPLACEMENT_CHAR, 1);
-            }
-            let cp = ((c0 as u32 & 0x0F) << 12)
-                | ((c1 as u32 & 0x3F) << 6)
-                | (c2 as u32 & 0x3F);
-            // Mirror C code: "fix the I umlaut a half bug"
-            let cp = if cp == 0xFFFD { 0x001A } else { cp };
-            (cp, 3)
-        }
-
-        // 11110xxx — 4-byte sequence
-        _ /* 0xF */ => {
-            if buf.len() < 4 {
-                return (REPLACEMENT_CHAR, buf.len().min(1));
-            }
-            let c1 = buf[1];
-            let c2 = buf[2];
-            let c3 = buf[3];
-            if c1 & 0xC0 != 0x80 || c2 & 0xC0 != 0x80 || c3 & 0xC0 != 0x80 {
-                return (REPLACEMENT_CHAR, 1);
-            }
-            let cp = ((c0 as u32 & 0x07) << 18)
-                | ((c1 as u32 & 0x3F) << 12)
-                | ((c2 as u32 & 0x3F) << 6)
-                | (c3 as u32 & 0x3F);
-            let cp = if cp <= 0x10_FFFF { cp } else { REPLACEMENT_CHAR };
-            (cp, 4)
-        }
+fn c_value(cp: u32, len: usize) -> u32 {
+    match cp {
+        REPLACEMENT_CHAR if len == 3 => 0x001A,
+        0..=0x10_FFFF => cp,
+        _ => REPLACEMENT_CHAR,
     }
 }
 
@@ -356,10 +290,25 @@ pub struct TextDecoder<'a> {
     /// When `mode == Auto` and we have fallen back to the codepage, this flag
     /// records that the switch has happened so we stop trying UTF-8.
     fell_back: bool,
+    /// A NUL follows `buf`.
+    nul_follows: bool,
 }
 
 impl<'a> TextDecoder<'a> {
+    /// Create a decoder for text that a NUL follows, as when C is given the
+    /// length -1.  The NUL is not part of `buf` and is not decoded.
+    pub fn terminated(buf: &'a [u8], encoding: Encoding, mode: DecodeMode) -> Result<Self> {
+        Ok(TextDecoder {
+            nul_follows: true,
+            ..Self::new(buf, encoding, mode)?
+        })
+    }
+
     /// Create a new decoder for `buf` with the given `encoding` and `mode`.
+    ///
+    /// Nothing follows `buf`, so a multibyte UTF-8 character that ends it
+    /// decodes to U+FFFD, as in C.  Use [`TextDecoder::terminated`] for a whole
+    /// string.
     pub fn new(buf: &'a [u8], encoding: Encoding, mode: DecodeMode) -> Result<Self> {
         if encoding == Encoding::Unknown {
             return Err(Error::UnknownTextEncoding(
@@ -372,6 +321,7 @@ impl<'a> TextDecoder<'a> {
             encoding,
             mode,
             fell_back: false,
+            nul_follows: false,
         })
     }
 
@@ -383,6 +333,7 @@ impl<'a> TextDecoder<'a> {
             encoding: Encoding::Utf8,
             mode: DecodeMode::Strict,
             fell_back: false,
+            nul_follows: false,
         }
     }
 
@@ -408,6 +359,7 @@ impl<'a> TextDecoder<'a> {
             encoding: self.encoding,
             mode: self.mode,
             fell_back: self.fell_back,
+            nul_follows: self.nul_follows,
         };
         clone.next_codepoint()
     }
@@ -474,8 +426,20 @@ impl<'a> TextDecoder<'a> {
         }
     }
 
+    /// The next UTF-8 character and its length.  C treats a multibyte sequence
+    /// that reaches the end of its buffer as truncated, even when complete,
+    /// unless a NUL follows it.
+    fn next_utf8(&self) -> (u32, usize) {
+        let rest = &self.buf[self.pos..];
+        let len = sequence_len(rest[0]);
+        if len > 1 && rest.len() + usize::from(self.nul_follows) <= len {
+            return (REPLACEMENT_CHAR, rest.len());
+        }
+        utf8_decode_one(rest)
+    }
+
     fn decode_utf8(&mut self) -> u32 {
-        let (cp, consumed) = utf8_decode_one(&self.buf[self.pos..]);
+        let (cp, consumed) = self.next_utf8();
         self.pos += consumed;
         cp
     }
@@ -495,12 +459,10 @@ impl<'a> TextDecoder<'a> {
     /// Auto mode: try UTF-8; on first failure, switch to the codepage.
     /// Mirrors `string_decoder_getc_auto()` in encoding.c.
     fn decode_auto(&mut self) -> u32 {
-        let saved_pos = self.pos;
-        let (cp, consumed) = utf8_decode_one(&self.buf[self.pos..]);
+        let (cp, consumed) = self.next_utf8();
         if cp == REPLACEMENT_CHAR {
             // UTF-8 failed; fall back permanently to the codepage
             self.fell_back = true;
-            self.pos = saved_pos;
             self.decode_codepage()
         } else {
             self.pos += consumed;
@@ -545,17 +507,21 @@ impl<'a> Iterator for TextDecoder<'a> {
 // Convenience free functions (mirrors the C public API)
 // ---------------------------------------------------------------------------
 
-/// Decode a UTF-8 byte slice to a `String`.
+/// Decode a whole UTF-8 string held in a byte slice.
 ///
-/// Invalid sequences are replaced with U+FFFD, matching C behaviour.
+/// Invalid sequences are replaced as C replaces them in a NUL-terminated
+/// string.
 pub fn decode_utf8_to_string(bytes: &[u8]) -> String {
-    let mut dec = TextDecoder::utf8(bytes);
+    let mut dec = TextDecoder {
+        nul_follows: true,
+        ..TextDecoder::utf8(bytes)
+    };
     dec.decode_to_string()
 }
 
-/// Decode a byte slice with the given encoding to a `String`.
+/// Decode a whole string held in a byte slice with the given encoding.
 pub fn decode_to_string(bytes: &[u8], encoding: Encoding) -> Result<String> {
-    let mut dec = TextDecoder::new(bytes, encoding, DecodeMode::Strict)?;
+    let mut dec = TextDecoder::terminated(bytes, encoding, DecodeMode::Strict)?;
     Ok(dec.decode_to_string())
 }
 
@@ -722,13 +688,14 @@ mod tests {
     #[test]
     fn encoding_from_name_utf8() {
         assert_eq!(Encoding::from_name("UTF-8"), Encoding::Utf8);
-        assert_eq!(Encoding::from_name("UTF8"), Encoding::Utf8);
-        assert_eq!(Encoding::from_name("utf-8"), Encoding::Utf8); // case-insensitive
+        assert_eq!(Encoding::from_name("csUTF8"), Encoding::Utf8);
+        assert_eq!(Encoding::from_name("UTF8"), Encoding::Unknown);
+        assert_eq!(Encoding::from_name("utf-8"), Encoding::Unknown);
     }
 
     #[test]
     fn encoding_from_name_ascii_aliases() {
-        for alias in &["ASCII", "US-ASCII", "ANSI_X3.4-1968", "IBM367"] {
+        for alias in &["csASCII", "US-ASCII", "ANSI_X3.4-1968", "IBM367"] {
             assert_eq!(
                 Encoding::from_name(alias),
                 Encoding::UsAscii,
@@ -739,7 +706,7 @@ mod tests {
 
     #[test]
     fn encoding_from_name_latin1_aliases() {
-        for alias in &["ISO-8859-1", "ISO_8859-1", "LATIN1", "L1", "IBM819"] {
+        for alias in &["ISO-8859-1", "ISO_8859-1", "latin1", "l1", "IBM819"] {
             assert_eq!(
                 Encoding::from_name(alias),
                 Encoding::Iso8859_1,
@@ -751,7 +718,7 @@ mod tests {
     #[test]
     fn encoding_from_name_koi8r() {
         assert_eq!(Encoding::from_name("KOI8-R"), Encoding::Koi8R);
-        assert_eq!(Encoding::from_name("CSKOI8R"), Encoding::Koi8R);
+        assert_eq!(Encoding::from_name("csKOI8R"), Encoding::Koi8R);
     }
 
     #[test]
@@ -815,7 +782,10 @@ mod tests {
     fn text_decoder_utf8_multibyte() {
         // "café" = c a f U+00E9
         let input = "café".as_bytes();
-        let codepoints: Vec<u32> = TextDecoder::utf8(input).collect();
+        let codepoints: Vec<u32> =
+            TextDecoder::terminated(input, Encoding::Utf8, DecodeMode::Strict)
+                .unwrap()
+                .collect();
         assert_eq!(
             codepoints,
             vec![b'c' as u32, b'a' as u32, b'f' as u32, 0x00E9]

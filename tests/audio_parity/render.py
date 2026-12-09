@@ -40,7 +40,8 @@ def parse_args():
     p.add_argument("--jobs", type=int, default=8)
     p.add_argument("--c-bin", default=settings.c_bin)
     p.add_argument("--c-data", default=settings.c_data)
-    p.add_argument("--rust-bin", default=os.path.join(ROOT, "target", "release", "espeak-ng-rs"))
+    rust_bin = os.path.join(ROOT, os.environ.get("CARGO_TARGET_DIR") or "target", "release", "espeak-ng-rs")
+    p.add_argument("--rust-bin", default=rust_bin)
     p.add_argument("--rust-data", default=os.path.join(ROOT, "espeak-ng-data"))
     return p.parse_args()
 

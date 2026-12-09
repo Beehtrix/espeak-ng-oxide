@@ -6,17 +6,20 @@
 // Skips when the en data is absent.
 
 use std::io::Write;
-use std::process::Command;
 
+#[path = "common/cli.rs"]
+mod cli;
 mod repo_data;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 #[test]
 fn dash_b_2_decodes_latin1_file() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let bin = env!("CARGO_BIN_EXE_espeak_cli");
-    let path = std::env::temp_dir().join("espeak_rs_latin1_input.txt");
+    let dir = scratch::Scratch::new();
+    let path = dir.join("latin1_input.txt");
     // "café" in Latin-1: é = 0xE9, which is NOT valid UTF-8 on its own.
     std::fs::File::create(&path)
         .unwrap()
@@ -24,7 +27,7 @@ fn dash_b_2_decodes_latin1_file() {
         .unwrap();
 
     // `-b 1` (strict UTF-8) drops the invalid byte: the C binary prints "kˈaf".
-    let utf8 = Command::new(bin)
+    let utf8 = cli::espeak_cli()
         .args(["--ipa", "-q", "-b", "1", "-f"])
         .arg(&path)
         .output()
@@ -32,7 +35,7 @@ fn dash_b_2_decodes_latin1_file() {
     assert_eq!(String::from_utf8_lossy(&utf8.stdout).trim(), "kˈaf");
 
     // No `-b` is auto mode: the invalid byte falls back to Latin-1, as in C.
-    let auto = Command::new(bin)
+    let auto = cli::espeak_cli()
         .args(["--ipa", "-q", "-f"])
         .arg(&path)
         .output()
@@ -42,7 +45,7 @@ fn dash_b_2_decodes_latin1_file() {
         .starts_with("kaf"));
 
     // `-b 2` (Latin-1) decodes é and pronounces "café".
-    let latin1 = Command::new(bin)
+    let latin1 = cli::espeak_cli()
         .args(["--ipa", "-q", "-b", "2", "-f"])
         .arg(&path)
         .output()
@@ -52,6 +55,4 @@ fn dash_b_2_decodes_latin1_file() {
         out.trim_start().starts_with("kaf"),
         "expected café-like IPA, got {out:?}"
     );
-
-    let _ = std::fs::remove_file(&path);
 }
