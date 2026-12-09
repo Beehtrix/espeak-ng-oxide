@@ -208,6 +208,9 @@ pub struct VoiceParams {
     pub user_rate_wpm: u32,
     pub user_pitch: u32,
     pub user_volume: u32,
+    /// The utterance's pitch range (0-99, 50 = the voice's own range), C's
+    /// `embedded_value[EMBED_R]`.
+    pub user_range: u32,
     /// `voice->formant_factor` × 256: the nominal formant shift for a voice
     /// pitched away from the default (`AdjustFormants` scales its F2 target by
     /// it).  `256` = no shift.
@@ -303,6 +306,7 @@ impl Default for VoiceParams {
             user_rate_wpm: 175,
             user_pitch: 50,
             user_volume: 100,
+            user_range: 50,
             formant_factor: 256,
             tone_adjust: wavegen::set_tone_adjust(&wavegen::DEFAULT_TONE_POINTS),
             klatt: false,

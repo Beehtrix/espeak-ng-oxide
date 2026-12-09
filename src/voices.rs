@@ -213,7 +213,8 @@ pub fn find_catalog_voice(value: &str, data_dir: &Path) -> Option<VoiceEntry> {
 
 /// Resolve a `-v` value (a `+variant` suffix passes through) to something the
 /// engine loads: a language with data is kept as given, an MBROLA voice keeps
-/// its name, any other voice becomes the language that has data for it.
+/// its name, a catalogue voice resolves to its own language, and any other
+/// value becomes the language that has data for it.
 /// `None` is C's "voice does not exist".
 pub fn resolve_voice(value: &str, data_dir: &Path) -> Option<String> {
     let (base, variant) = crate::translate::split_voice_variant(value);
@@ -235,9 +236,19 @@ pub fn resolve_voice(value: &str, data_dir: &Path) -> Option<String> {
         return Some(with_variant(&tag));
     }
     let v = find_catalog_voice(base, data_dir)?;
-    let stem = crate::translate::resolve_dict_stem(data_dir, &v.language)
-        .unwrap_or_else(|| v.language.clone());
-    Some(with_variant(&stem))
+    Some(with_variant(&catalog_voice_tag(&v, data_dir)))
+}
+
+/// The voice file's own name when it sets `dictrules`, because voices that
+/// share a language differ only by that condition; otherwise the language.
+fn catalog_voice_tag(v: &VoiceEntry, data_dir: &Path) -> String {
+    let sets_dictrules =
+        voice_file_entry(data_dir, &v.file).is_some_and(|e| !e.dict_rules.is_empty());
+    Path::new(&v.file)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|_| sets_dictrules)
+        .map_or_else(|| v.language.clone(), str::to_string)
 }
 
 /// C's `ScoreVoice` for a language-only request (`spec` is lower-cased).
@@ -577,7 +588,10 @@ fn parse_voice_file(root: &Path, path: &Path) -> Option<VoiceEntry> {
             }
             "phonemes" => phonemes = it.next().map(str::to_string),
             // Condition numbers selecting variant dict/rule groups (`dictrules 2`).
-            "dictrules" => dict_rules.extend(it.filter_map(|n| n.parse::<u8>().ok())),
+            "dictrules" => dict_rules.extend(
+                it.filter_map(|n| n.parse::<u8>().ok())
+                    .filter(|n| (1..32).contains(n)),
+            ),
             "brackets" => brackets = it.next().and_then(|n| n.parse().ok()),
             "bracketsannounced" | "bracketsAnnounced" => {
                 brackets_announced = it.next().and_then(|n| n.parse().ok())

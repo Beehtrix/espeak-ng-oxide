@@ -2193,6 +2193,7 @@ impl EspeakNg {
             user_rate_wpm: rate,
             user_pitch: pitch,
             user_volume: volume,
+            user_range: self.range,
             formant_factor,
             // `stressLength <l0…l7>` from the language's voice file, when it
             // declares one (the built-in table is English's).

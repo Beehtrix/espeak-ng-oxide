@@ -148,8 +148,6 @@ fn load_reads_a_voice_definition_from_a_file() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("de_dict"))).is_none() {
         return;
     }
-    // The CLI keeps 39 characters of the `-v` value, as C's `voicename[40]` does, and a
-    // temp directory path can be longer; so the file is named relative to the child's cwd.
     let dir = Scratch::new();
     let file = dir.join("voice");
     std::fs::write(&file, "name test\nlanguage de\npitch 60 100\n").unwrap();
@@ -189,4 +187,27 @@ fn load_reads_a_voice_definition_from_a_file() {
     // A path that is not a voice definition is reported, not spoken.
     let missing = x(&["--load", "-v", "/nonexistent/voice", "hallo"]);
     assert!(missing.is_empty(), "spoke anyway: {missing:?}");
+}
+
+/// `--load` reads a path longer than the 39 characters C keeps (#47).
+#[test]
+fn load_reads_a_voice_path_longer_than_39_characters() {
+    skip_without_en!();
+    if repo_data::load(|dir| std::fs::metadata(dir.join("de_dict"))).is_none() {
+        return;
+    }
+    let dir = Scratch::new();
+    let deep = dir.join("a_directory_name_longer_than_thirty_nine_characters");
+    std::fs::create_dir(&deep).unwrap();
+    let file = deep.join("voice");
+    std::fs::write(&file, "name test\nlanguage de\n").unwrap();
+    assert!(file.to_string_lossy().len() > 39);
+    let x = |args: &[&str]| {
+        let out = cli::espeak_cli().args(args).output().expect("run");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let path = file.to_str().unwrap();
+    let loaded = x(&["-q", "-x", "--load", "-v", path, "hallo welt"]);
+    assert!(!loaded.is_empty());
+    assert_eq!(loaded, x(&["-q", "-x", "-v", "de", "hallo welt"]));
 }

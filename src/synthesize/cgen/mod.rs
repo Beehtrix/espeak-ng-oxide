@@ -26,7 +26,9 @@ use crate::translate::PhonemeCode;
 use phlist::{ClauseCodes, Ph, SFLAG_EMBEDDED};
 use speed::Speed;
 use voice::{LangSynth, WVoice};
-use wavegen::{Wavegen, EMBEDDED_DEFAULT, EMBED_A, EMBED_P, EMBED_S, EMBED_S2, N_EMBEDDED_VALUES};
+use wavegen::{
+    Wavegen, EMBEDDED_DEFAULT, EMBED_A, EMBED_P, EMBED_R, EMBED_S, EMBED_S2, N_EMBEDDED_VALUES,
+};
 
 /// What a queued marker announces (`espeakEVENT_*` of `DoMarker`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -454,6 +456,7 @@ impl<'a> Renderer<'a> {
         ev[EMBED_S2] = rate;
         ev[EMBED_P] = params.user_pitch.min(99) as i32;
         ev[EMBED_A] = params.user_volume as i32;
+        ev[EMBED_R] = params.user_range.min(99) as i32;
         let mut speed = Speed::default();
         speed.set(3, rate, &voice);
         let wavegen = Wavegen::new(voice.clone(), ev, params.rand_seed);
