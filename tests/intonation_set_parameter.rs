@@ -4,6 +4,9 @@
 //! Expected sample counts are from espeak-ng 1.52.0 through its C API, with
 //! `espeak_ng_SetRandSeed(1)`, no `espeakENDPAUSE` and a fresh process per row.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+
 use espeak_ng::{EspeakNg, Parameter};
 
 const HELLO: &str = "Hello world. How are you today?";
@@ -14,25 +17,6 @@ enum Op {
     Intonation(i32),
     /// `espeak_ng_SetVoiceByFile` with an English voice file that has `intonation 2`.
     File,
-}
-
-/// An English voice file with `intonation 2`, removed when dropped.
-struct VoiceFile(std::path::PathBuf);
-
-impl VoiceFile {
-    fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("espeak_oxide_intonation_{}", std::process::id()));
-        std::fs::write(&path, "name test\nlanguage en\nintonation 2\n")
-            .expect("write the voice file");
-        VoiceFile(path)
-    }
-}
-
-impl Drop for VoiceFile {
-    fn drop(&mut self) {
-        std::fs::remove_file(&self.0).ok();
-    }
 }
 
 fn samples(ops: &[Op], text: &str) -> usize {
@@ -48,11 +32,14 @@ fn samples(ops: &[Op], text: &str) -> usize {
             Op::Voice(v) => e.set_voice(v),
             Op::Intonation(v) => e.set_parameter(Parameter::Intonation, *v),
             Op::File => {
-                let file = VoiceFile::new();
-                let entry = espeak_ng::voices::load_voice_file(&file.0);
+                let dir = scratch::Scratch::new();
+                let path = dir.join("voice");
+                std::fs::write(&path, "name test\nlanguage en\nintonation 2\n")
+                    .expect("write the voice file");
+                let entry = espeak_ng::voices::load_voice_file(&path);
                 assert!(entry.is_some(), "the voice file loads");
                 e.set_voice_file(entry);
-                files.push(file);
+                files.push(dir);
             }
         }
     }

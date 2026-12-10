@@ -23,15 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `set_phoneme_input` on `EspeakNg`, `AsyncSynth` and `Translator` makes translation take `[[ ]]` as phoneme input (#104).
 - The command-line page documents `--compile`, `-X` and how to edit and test pronunciation rules (#94).
 
-### Fixed
-
-- `espeak_SetParameter(espeakINTONATION)` and `Parameter::Intonation` change synthesis as in C: a non-zero low byte sets the current voice's intonation group, which a later voice selection (by name, properties or file) drops. The full value is `option_tone_flags`, one value that both the parameter and the `intonation` keyword of every voice file write, so a voice's flags reach translation, outlive the voice and apply inside SSML `<voice>` changes. Bit `0x100` emphasizes words in capitals and `0x200` moves the emphasis to the penultimate stressed syllable. An explicit `0` clears a voice's tone flags. An `intonation` keyword loaded by an SSML `<voice>` stays for later calls, and `get_parameter(Parameter::Intonation)` returns only a value passed to `set_parameter` (#50).
-
 ### Changed
 
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
-
 - **Breaking:** `synthesize::VoiceParams`, `synthesize::MarkupSynthesis` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
 - **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
 - **Breaking:** the public `STRESSPOSN_*` and `S_*` constants in `dictionary` are removed; nothing read them and their values did not match C (#152).
@@ -42,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `espeak_SetParameter(espeakINTONATION)` and `Parameter::Intonation` change synthesis as in C: a non-zero low byte sets the current voice's intonation group, which a later voice selection (by name, properties or file) drops. The full value is `option_tone_flags`, one value that both the parameter and the `intonation` keyword of every voice file write, so a voice's flags reach translation, outlive the voice and apply inside SSML `<voice>` changes. Bit `0x100` emphasizes words in capitals and `0x200` moves the emphasis to the penultimate stressed syllable. An explicit `0` clears a voice's tone flags. An `intonation` keyword loaded by an SSML `<voice>` stays for later calls, and `get_parameter(Parameter::Intonation)` returns only a value passed to `set_parameter` (#50).
 - `-v "English (America)"` and the other catalogue voice names keep the voice's own language instead of falling back to the plain dictionary voice, and `-v "Chinese (Cantonese, latin as Jyutping)"` keeps its own `dictrules` instead of the plain Cantonese voice's (#21). `-P` and `Builder::range` reach the renderer as C's `EMBED_R` (#19).
 - A voice file's `dictrules` keeps only the numbers 1-31, as C's `ReadNumbers` does, so `0` and a larger number no longer set a condition bit (#22). The library does not print C's `Bad option number` warning.
 - `tests/cli_audio_options.rs` covers `--load` with a voice path longer than 39 characters, which the CLI already loads (#47).

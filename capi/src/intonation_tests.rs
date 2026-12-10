@@ -272,7 +272,7 @@ unsafe extern "C" fn refuse_audio(
 
 /// A callback write in the pass before a URI restart is still the later write: the voice's
 /// `intonation 2` must not replace 0x100 when the call finishes, so the next call emphasizes
-/// capitals (58502), not the 55480 of the `pl` voice's flags.
+/// capitals: C gives 58494 here, not the 55480 of the `pl` voice's flags.
 #[test]
 fn a_callback_write_before_a_uri_restart_survives_the_second_pass_like_c() {
     let Some(parent) = data_parent() else {
@@ -303,5 +303,5 @@ fn a_callback_write_before_a_uri_restart_survives_the_second_pass_like_c() {
     espeak_SetSynthCallback(Some(collect));
     let after = synth(CAPS, 0);
     espeak_Terminate();
-    assert_eq!(after, 58502);
+    assert_eq!(after, 58494);
 }
