@@ -20,9 +20,8 @@
 //! This replaces the port's earlier approximation — a single falling
 //! declination across the whole utterance with a rising tail for questions —
 //! which had no notion of syllables, stress or tunes.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::envelopes::ENVELOPE_DATA;
+use crate::cast::sat;
 
 /// Stress levels, as `intonation.c` uses them.
 const SECONDARY: u8 = 3;
@@ -457,7 +456,7 @@ impl Syllable {
     /// of the span and 255 the top — `env_fall` therefore starts at 255 and ends
     /// at 0, giving a falling contour.
     pub fn pitch_at(&self, t: f64) -> f64 {
-        let ix = ((t.clamp(0.0, 1.0) * 127.0).round() as usize).min(127);
+        let ix = sat::<f64, usize>((t.clamp(0.0, 1.0) * 127.0).round()).min(127);
         let frac = ENVELOPE_DATA
             .get((self.env as usize).min(ENVELOPE_DATA.len() - 1))
             .and_then(|env| env.get(ix))
@@ -580,11 +579,12 @@ fn count_increments(syls: &[Syllable], ix: usize, end_ix: usize, min_stress: u8)
 
 /// `CountUnstressed()`.
 fn count_unstressed(syls: &[Syllable], start: usize, end: usize, limit: u8) -> i32 {
-    syls.iter()
+    sat(syls
+        .iter()
         .take(end.saturating_add(1))
         .skip(start)
         .take_while(|s| s.stress < limit)
-        .count() as i32
+        .count())
 }
 
 /// `SetPitchGradient()` — a linear pitch change over a run of syllables, used
@@ -596,7 +596,7 @@ fn set_pitch_gradient(
     start_pitch: i32,
     end_pitch: i32,
 ) {
-    let n_increments = end_ix as i32 - start_ix as i32;
+    let n_increments = sat::<usize, i32>(end_ix) - sat::<usize, i32>(start_ix);
     if n_increments <= 0 {
         return;
     }

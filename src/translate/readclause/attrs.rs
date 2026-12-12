@@ -1,6 +1,6 @@
 //! SSML attribute helpers from `ssml.c`: `GetSsmlAttribute`, `attrcmp`,
 //! `attrlookup`, `attrnumber`, `attrcopy_utf8` and `attr_prosody_value`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
+use crate::cast::sat;
 
 /// C `iswspace` in a UTF-8 locale.
 pub fn is_space(c: char) -> bool {
@@ -229,19 +229,19 @@ fn prosody_scaled(is_rate: bool, sign: i32, value: f64, tail: &[char]) -> (i32, 
         } else {
             value
         };
-        return (2, v as i32);
+        return (2, sat(v));
     }
     if tail.starts_with(&['s', 't']) {
         let x = 2f64.powf(value * f64::from(sign) / 12.0) * 100.0;
-        return (2, x as i32);
+        return (2, sat(x));
     }
     if is_rate {
         let v = if sign == 0 {
-            (value * 100.0) as i32
+            sat(value * 100.0)
         } else {
-            100i32.saturating_add((f64::from(sign) * value * 100.0) as i32)
+            100i32.saturating_add(sat(f64::from(sign) * value * 100.0))
         };
         return (2, v);
     }
-    (sign, value as i32)
+    (sign, sat(value))
 }

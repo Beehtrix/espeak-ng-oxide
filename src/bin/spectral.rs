@@ -17,6 +17,12 @@
 //!   espeak-ng -q -w /tmp/o.wav "sea shells"
 //!   cargo run --features wav-analysis --bin spectral -- /tmp/o.wav /tmp/r.wav
 
+#![deny(
+    clippy::cast_possible_truncation,
+    clippy::indexing_slicing,
+    clippy::unwrap_used
+)]
+
 use espeak_ng::analysis::{compare, Pcm, PitchOptions};
 
 const FFT: usize = 1024;
@@ -54,44 +60,44 @@ fn features(name: &str, p: &Pcm) {
     );
 }
 
+fn load(path: &str) -> Pcm {
+    Pcm::read_wav(path).unwrap_or_else(|e| {
+        eprintln!("error reading {path}: {e}");
+        std::process::exit(1);
+    })
+}
+
+fn report_comparison(path_a: &str, path_b: &str) {
+    let a = load(path_a);
+    features(path_a, &a);
+    let b = load(path_b);
+    println!();
+    features(path_b, &b);
+
+    let sim = compare(&a, &b);
+    println!("\ncomparison ({path_a} = reference, {path_b} = candidate)");
+    println!(
+        "  spectral shape corr   {:.3}  (1.0 = identical timbre)",
+        sim.spectral_corr
+    );
+    println!(
+        "  centroid              {:.0} → {:.0} Hz",
+        sim.centroid_a, sim.centroid_b
+    );
+    println!("  duration ratio        {:.3}", sim.dur_ratio);
+    println!("  rms ratio             {:.3}", sim.rms_ratio);
+    println!("  energy-envelope corr  {:.3}", sim.energy_corr);
+    println!("  pitch corr            {:.3}", sim.pitch_corr);
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() || args.len() > 2 {
-        eprintln!("usage: spectral <a.wav> [b.wav]");
-        std::process::exit(2);
-    }
-
-    let load = |path: &str| -> Pcm {
-        Pcm::read_wav(path).unwrap_or_else(|e| {
-            eprintln!("error reading {path}: {e}");
-            std::process::exit(1);
-        })
-    };
-
-    let a = load(&args[0]);
-    features(&args[0], &a);
-
-    if args.len() == 2 {
-        let b = load(&args[1]);
-        println!();
-        features(&args[1], &b);
-
-        let sim = compare(&a, &b);
-        println!(
-            "\ncomparison ({} = reference, {} = candidate)",
-            args[0], args[1]
-        );
-        println!(
-            "  spectral shape corr   {:.3}  (1.0 = identical timbre)",
-            sim.spectral_corr
-        );
-        println!(
-            "  centroid              {:.0} → {:.0} Hz",
-            sim.centroid_a, sim.centroid_b
-        );
-        println!("  duration ratio        {:.3}", sim.dur_ratio);
-        println!("  rms ratio             {:.3}", sim.rms_ratio);
-        println!("  energy-envelope corr  {:.3}", sim.energy_corr);
-        println!("  pitch corr            {:.3}", sim.pitch_corr);
+    match args.as_slice() {
+        [path] => features(path, &load(path)),
+        [path_a, path_b] => report_comparison(path_a, path_b),
+        _ => {
+            eprintln!("usage: spectral <a.wav> [b.wav]");
+            std::process::exit(2);
+        }
     }
 }

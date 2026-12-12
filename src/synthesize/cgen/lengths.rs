@@ -1,6 +1,4 @@
 //! `CalcLengths` from `setlengths.c`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::phlist::{Ph, PHLIST_END_OF_CLAUSE, SFLAG_LENGTHEN, SFLAG_SEQCONTINUE, SFLAG_SYLLABLE};
 use super::speed::Speed;
 use super::voice::LangSynth;

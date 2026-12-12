@@ -1,6 +1,7 @@
 //! Pitch-preserving tempo and duration-preserving pitch scaling through `libsonic`,
 //! the safe Rust port of Bill Cox's `sonic` that upstream espeak-ng links.
 
+use crate::cast::sat;
 use libsonic::SonicStream;
 
 use crate::error::Result;
@@ -14,7 +15,7 @@ fn to_f32(pcm: &[i16]) -> Vec<f32> {
 fn to_i16(samples: &[f32]) -> Vec<i16> {
     samples
         .iter()
-        .map(|&s| (s * PCM_SCALE).round().clamp(-PCM_SCALE, PCM_SCALE) as i16)
+        .map(|&s| sat((s * PCM_SCALE).round().clamp(-PCM_SCALE, PCM_SCALE)))
         .collect()
 }
 
@@ -43,7 +44,7 @@ pub fn change_tempo(pcm: &[i16], speed: f64, sample_rate: u32) -> Result<Vec<i16
     if pcm.is_empty() || is_identity(speed) {
         return Ok(pcm.to_vec());
     }
-    run(pcm, sample_rate, speed as f32, 1.0)
+    run(pcm, sample_rate, sat(speed), 1.0)
 }
 
 /// Shifts the pitch of `pcm` by `factor`: `factor > 1.0` raises it, `factor < 1.0` lowers
@@ -59,7 +60,7 @@ pub fn change_pitch(pcm: &[i16], factor: f64, sample_rate: u32) -> Result<Vec<i1
     if pcm.is_empty() || is_identity(factor) {
         return Ok(pcm.to_vec());
     }
-    run(pcm, sample_rate, 1.0, factor as f32)
+    run(pcm, sample_rate, 1.0, sat(factor))
 }
 
 #[cfg(test)]
@@ -72,7 +73,7 @@ mod tests {
         (0..n)
             .map(|i| {
                 let t = i as f64 / SR as f64;
-                (10_000.0 * (2.0 * std::f64::consts::PI * freq * t).sin()) as i16
+                sat::<f64, i16>(10_000.0 * (2.0 * std::f64::consts::PI * freq * t).sin())
             })
             .collect()
     }

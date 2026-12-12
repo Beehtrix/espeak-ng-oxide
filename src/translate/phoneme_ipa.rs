@@ -14,8 +14,6 @@
 //! plain `i` rather than the `iʲ` its mnemonic would suggest.  Only when the
 //! program reaches no `ipa` instruction does C fall back to mapping the
 //! mnemonic's characters through `ipa1[]`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::path::Path;
 
 use crate::phoneme::{

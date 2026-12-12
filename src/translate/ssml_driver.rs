@@ -1,7 +1,7 @@
 //! Markup mode as C `SpeakNextClause` runs it: the clause reader ends each clause, the
 //! translator of the current voice translates it, and a voice change takes effect after the
 //! clause that carried it.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
+use crate::cast::{sat, wrap_u16};
 
 use super::readclause::ssml_tag::{
     NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PITCH, P_PUNCTUATION, P_RANGE,
@@ -105,7 +105,7 @@ impl MessageCounts {
 fn closing_pause_ix(source: &SourceClause, codes: &[PhonemeCode]) -> u16 {
     let has_word = codes.iter().any(|c| !c.is_boundary && c.marker.is_none());
     if has_word || !carries_a_mark(&source.text) {
-        ((source.text.len() + 1) & 0x7ff) as u16
+        wrap_u16((source.text.len() + 1) & 0x7ff)
     } else {
         0
     }
@@ -491,7 +491,7 @@ impl Translator {
         };
         let counters = carry
             .counts
-            .clause(&clause, terminator, &codes, cut.len() as u32);
+            .clause(&clause, terminator, &codes, sat(cut.len()));
         let word_ix = cut.iter().map(|w| w.sourceix.max(0) as u32).collect();
         Ok(TranslatedClause {
             codes,

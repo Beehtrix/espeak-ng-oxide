@@ -1,5 +1,7 @@
 //! C `ParseSsmlReference` (ssml.c:1010): XML character and entity references.
 
+use crate::cast::wrap_u32;
+
 const ENTITIES: [(&str, u32); 6] = [
     ("gt", '>' as u32),
     ("lt", 0xe000 + '<' as u32),
@@ -41,5 +43,5 @@ fn parse_number(num: &str) -> Option<u32> {
     if end == 0 {
         return None;
     }
-    Some(u64::from_str_radix(&digits[..end], radix).map_or(u32::MAX, |v| v as u32))
+    Some(u64::from_str_radix(&digits[..end], radix).map_or(u32::MAX, wrap_u32))
 }

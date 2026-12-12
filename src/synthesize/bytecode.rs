@@ -14,8 +14,7 @@
 
 // Instruction opcode constants mirror synthesize.h and are used internally.
 #![allow(missing_docs)]
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::{wrap_u16, wrap_u32, wrap_u8};
 use crate::phoneme::PhonemeTab;
 
 // ---------------------------------------------------------------------------
@@ -69,7 +68,7 @@ pub fn num_instn_words(instn: u16) -> usize {
             // Group 0: most are 1 word; i_IPA_NAME has trailing data words.
             // Encoding: word = (opcode << 8) | operand; opcode is in HIGH byte.
             let opcode = (instn >> 8) as u8;
-            if opcode == I_IPA_NAME as u8 {
+            if u16::from(opcode) == I_IPA_NAME {
                 let data = (instn & 0xff) as usize; // UTF-8 byte count
                 1 + data.div_ceil(2) // header + ceil(data/2) words
             } else {
@@ -342,7 +341,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                     let called_prog = ((((instn & 0xf) as u32) << 16) | next as u32) as usize;
                     // Recursively scan the called program and merge results.
                     if called_prog > 0 && called_prog < max_words {
-                        let sub = scan_phoneme(called_prog as u16, phonindex);
+                        let sub = scan_phoneme(wrap_u16(called_prog), phonindex);
                         if result.fmt_addr.is_none() {
                             result.fmt_addr = sub.fmt_addr;
                             result.fmt_param = sub.fmt_param;
@@ -375,7 +374,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0 => {
                 // Group 0: check for i_CHANGE_PHONEME (opcode in high byte = 0x01)
                 let opcode = (instn >> 8) as u8;
-                if opcode == I_CHANGE_PHONEME as u8 {
+                if u16::from(opcode) == I_CHANGE_PHONEME {
                     // Record the target phoneme code (low byte); prefer last unconditional
                     result.change_phoneme_code = Some((instn & 0xff) as u8);
                 }
@@ -709,7 +708,7 @@ where
                     pc += 1 + data.div_ceil(2); // header + ceil(data/2) UTF-8 words
                 } else {
                     let param = (instn & 0xff) as u8;
-                    match instn2 as u16 {
+                    match wrap_u16(instn2) {
                         I_CHANGE_PHONEME => {
                             change_phoneme = Some(param);
                             if phoneme_list_mode {
@@ -741,7 +740,7 @@ where
                 // synthesis time `tr` is NULL and the instruction is skipped.
                 if phoneme_list_mode
                     && instn2 < 8
-                    && stress_condition(nb, (instn2 & 7) as u16, 1, true, &lookup)
+                    && stress_condition(nb, wrap_u16(instn2 & 7), 1, true, &lookup)
                 {
                     change_phoneme = Some((instn & 0xff) as u8);
                     end_flag = 1; // change phoneme, exit
@@ -829,11 +828,11 @@ where
                         }
                     }
                     2 => {
-                        result.pitch_env = data as u32;
+                        result.pitch_env = wrap_u32(data);
                         pc += 2;
                     }
                     3 => {
-                        result.amp_env = data as u32;
+                        result.amp_env = wrap_u32(data);
                         pc += 2;
                     }
                     _ => {
@@ -1062,15 +1061,16 @@ fn phoneme_match_condition<F>(data: u16, ph: &PhonemeTab, check_endtype: bool, l
 where
     F: Fn(u8) -> Option<PhonemeTab>,
 {
-    if let Some(target) = lookup(data as u8) {
+    let data = wrap_u8(data);
+    if let Some(target) = lookup(data) {
         if target.mnemonic != 0 && target.mnemonic == ph.mnemonic {
             return true;
         }
     }
     if check_endtype && ph.typ == PH_VOWEL {
-        return data as u8 == ph.end_type; // prevPh() match on end_type
+        return data == ph.end_type; // prevPh() match on end_type
     }
-    data as u8 == ph.start_type // thisPh()/nextPh() match on start_type
+    data == ph.start_type // thisPh()/nextPh() match on start_type
 }
 
 fn attribute_condition<F>(

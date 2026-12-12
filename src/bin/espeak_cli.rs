@@ -425,16 +425,17 @@ fn speak_mbrola(
     if let Some(r) = cli.rate {
         // Same mapping the engine uses (upstream's `speed_lookup` curve).
         let f = espeak_ng::synthesize::setlengths::speed_duration_factor(r);
-        voice.speed_percent = ((100.0 / f).round() as u32).clamp(20, 800);
+        voice.speed_percent = sat_u32((100.0 / f).round()).clamp(20, 800);
     }
     // Follow the MBROLA voice's own `pitch <base> <range>` (or the language's).
     if let Some((p1, p2)) = mb
         .pitch
         .or_else(|| espeak_ng::voices::voice_pitch(data_dir, &mb.language))
     {
-        voice.pitch_hz =
+        voice.pitch_hz = sat_u32(
             espeak_ng::synthesize::intonation::base_pitch_hz(p1 as f64, cli.pitch.unwrap_or(50))
-                .round() as u32;
+                .round(),
+        );
         voice.pitch_range_units = (p2 - p1) as f64 * 108.0;
     }
     let synth = Synthesizer::new(voice);
@@ -945,7 +946,7 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
     if let Some(r) = cli.rate {
         // Same mapping the engine uses (upstream's `speed_lookup` curve).
         let f = espeak_ng::synthesize::setlengths::speed_duration_factor(r);
-        voice.speed_percent = ((100.0 / f).round() as u32).clamp(20, 800);
+        voice.speed_percent = sat_u32((100.0 / f).round()).clamp(20, 800);
     }
     // The `.pho` pitch targets follow the voice's own `pitch <base> <range>` —
     // the MBROLA voice file's if it has one, else the language's.
@@ -954,9 +955,10 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
         .and_then(|v| v.pitch)
         .or_else(|| espeak_ng::voices::voice_pitch(&data_dir, &lang));
     if let Some((p1, p2)) = pitch_line {
-        voice.pitch_hz =
+        voice.pitch_hz = sat_u32(
             espeak_ng::synthesize::intonation::base_pitch_hz(p1 as f64, cli.pitch.unwrap_or(50))
-                .round() as u32;
+                .round(),
+        );
         voice.pitch_range_units = (p2 - p1) as f64 * 108.0;
     }
     let synth = Synthesizer::new(voice);
@@ -967,8 +969,12 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
 
 fn apply_voice_apostrophe(cli: &Cli, translator: &mut Translator) {
     if let Some(bits) = cli.voice_apostrophe {
-        translator.options.number_grammar.apostrophe = bits as u8;
+        translator.options.number_grammar.apostrophe = bits.to_le_bytes()[0];
     }
+}
+
+fn sat_u32(x: f64) -> u32 {
+    num_traits::cast(x).unwrap_or(if x > 0.0 { u32::MAX } else { 0 })
 }
 
 /// The phoneme text of one synthesis input, one entry per clause line.
@@ -978,7 +984,7 @@ fn phoneme_lines(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
         .map_err(|e| std::io::Error::other(format!("{e}")))?;
     apply_voice_apostrophe(cli, &mut translator);
     if let Some(k) = cli.capitals {
-        translator.options.capitals = k as u8;
+        translator.options.capitals = k.to_le_bytes()[0];
     }
     if let Some(g) = cli.word_gap {
         translator.options.word_gap = g as i32;
@@ -1052,7 +1058,7 @@ fn markup_phoneme_lines(
             .borrow_mut()
             .load_file(path, &base)
             .ok()
-            .map(|ix| ix as i32)
+            .and_then(|ix| i32::try_from(ix).ok())
     };
     let doc = translator
         .translate_ssml_with_sounds(text, settings, &load)
@@ -1298,7 +1304,7 @@ fn sentence_samples(events: &[espeak_ng::engine::SynthEvent]) -> Vec<usize> {
     let mut samples: Vec<usize> = events
         .iter()
         .filter(|e| matches!(e.kind, EventKind::Sentence(_)))
-        .map(|e| e.sample as usize)
+        .map(|e| usize::try_from(e.sample).unwrap_or(usize::MAX))
         .collect();
     samples.sort_unstable();
     samples

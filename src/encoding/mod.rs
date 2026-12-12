@@ -20,8 +20,6 @@
 //! let codepoints = dec.collect_codepoints();
 //! assert_eq!(codepoints[0], 'h' as u32);
 //! ```
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 pub mod codepages;
 
 use crate::error::{Error, Result};

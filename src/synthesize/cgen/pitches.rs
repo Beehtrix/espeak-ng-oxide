@@ -1,6 +1,4 @@
 //! `CalcPitches` from `intonation.c`, over the clause phoneme list.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::phlist::{Ph, SFLAG_SYLLABLE};
 use super::tone::calc_pitches_tone;
 use super::voice::LangSynth;

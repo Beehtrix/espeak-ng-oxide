@@ -2,11 +2,6 @@
 //!
 //! Rust equivalents of `PHONEME_TAB`, `PHONEME_TAB_LIST`, and
 //! `REPLACE_PHONEMES` from `phoneme.h`.
-#![deny(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation
-)]
 
 use super::N_PHONEME_TAB_NAME;
 

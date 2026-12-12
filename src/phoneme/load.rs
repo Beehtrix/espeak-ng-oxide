@@ -10,11 +10,6 @@
 //   phonindex    — u16 offsets into phondata (kept as raw bytes)
 //   phondata     — synthesis waveform/formant data (kept as raw bytes)
 //   intonations  — array of TUNE structs (kept as raw bytes)
-#![deny(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation
-)]
 
 use std::path::Path;
 

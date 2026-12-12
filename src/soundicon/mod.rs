@@ -25,8 +25,7 @@
 //! punctuation icons with [`EspeakNg::add_soundicon`](crate::EspeakNg::add_soundicon)
 //! and enable SSML `<audio>` with
 //! [`EspeakNg::set_markup`](crate::EspeakNg::set_markup).
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::sat;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
@@ -276,7 +275,7 @@ fn read_charged(source: impl Read, budget: &IconBudget) -> std::io::Result<Vec<u
     let allowed = budget.read_allowance();
     let mut bytes = Vec::new();
     let read = source.take(allowed + 1).read_to_end(&mut bytes);
-    budget.charge_read(bytes.len().min(allowed as usize));
+    budget.charge_read(bytes.len().min(sat(allowed)));
     read?;
     uncut(bytes, allowed)
 }
@@ -303,7 +302,7 @@ pub fn scale_icon_samples(samples: &[i16]) -> Vec<i16> {
         .iter()
         .map(|&s| {
             let v = (s as i32 * CONSONANT_AMP * GENERAL_AMPLITUDE) >> 10;
-            (v * AMP / 32).clamp(-32768, 32767) as i16
+            sat((v * AMP / 32).clamp(-32768, 32767))
         })
         .collect()
 }
@@ -491,7 +490,11 @@ fn decode_bounded(bytes: &[u8], target_rate: u32, max_samples: usize) -> Result<
             .as_chunks::<8>()
             .0
             .iter()
-            .map(|c| f64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) as f32)
+            .map(|c| {
+                sat(f64::from_le_bytes([
+                    c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7],
+                ]))
+            })
             .collect(),
         _ => return Err(err(&format!("unsupported format tag {af} / {bits}-bit"))),
     };
@@ -511,7 +514,7 @@ fn decode_bounded(bytes: &[u8], target_rate: u32, max_samples: usize) -> Result<
 
     Ok(resampled
         .iter()
-        .map(|&v| (v.clamp(-1.0, 1.0) * 32767.0).round() as i16)
+        .map(|&v| sat((v.clamp(-1.0, 1.0) * 32767.0).round()))
         .collect())
 }
 
@@ -569,7 +572,7 @@ fn resampled_len(frames: usize, src_rate: u32, dst_rate: u32) -> usize {
         return frames;
     }
     let scaled = frames as f64 * (dst_rate as f64 / src_rate as f64);
-    (scaled.round() as usize).max(1)
+    sat::<f64, usize>(scaled.round()).max(1)
 }
 
 /// Linear resampler from `src_rate` to `dst_rate`.
@@ -582,8 +585,8 @@ fn resample_linear(input: &[f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
     let mut out = Vec::with_capacity(out_len);
     for i in 0..out_len {
         let src_pos = i as f64 / ratio;
-        let idx = src_pos.floor() as usize;
-        let frac = (src_pos - idx as f64) as f32;
+        let idx: usize = sat(src_pos.floor());
+        let frac: f32 = sat(src_pos - idx as f64);
         let a = input.get(idx).copied().unwrap_or(0.0);
         let b = input.get(idx + 1).copied().unwrap_or(a);
         out.push(a + (b - a) * frac);
@@ -604,7 +607,7 @@ mod tests {
         let data_len = samples.len() * 2;
         let mut w = Vec::new();
         w.extend_from_slice(b"RIFF");
-        w.extend_from_slice(&((36 + data_len) as u32).to_le_bytes());
+        w.extend_from_slice(&sat::<usize, u32>(36 + data_len).to_le_bytes());
         w.extend_from_slice(b"WAVE");
         w.extend_from_slice(b"fmt ");
         w.extend_from_slice(&16u32.to_le_bytes());
@@ -615,7 +618,7 @@ mod tests {
         w.extend_from_slice(&block_align.to_le_bytes());
         w.extend_from_slice(&bits.to_le_bytes());
         w.extend_from_slice(b"data");
-        w.extend_from_slice(&(data_len as u32).to_le_bytes());
+        w.extend_from_slice(&sat::<usize, u32>(data_len).to_le_bytes());
         for &s in samples {
             w.extend_from_slice(&s.to_le_bytes());
         }
@@ -624,7 +627,7 @@ mod tests {
 
     #[test]
     fn decode_16bit_mono_same_rate() {
-        let samples: Vec<i16> = (0..100).map(|i| (i * 100) as i16).collect();
+        let samples: Vec<i16> = (0..100).map(|i| sat::<i32, i16>(i * 100)).collect();
         let wav = make_wav(&samples, 22_050, 1);
         let out = decode_wav_mono16(&wav, 22_050).unwrap();
         assert_eq!(out, samples);
@@ -646,7 +649,11 @@ mod tests {
         let wav = make_wav(&samples, 11_025, 1);
         let out = decode_wav_mono16(&wav, 22_050).unwrap();
         // 11025 → 22050 doubles the sample count (± rounding).
-        assert!((out.len() as i32 - 200).abs() <= 2, "len {}", out.len());
+        assert!(
+            (sat::<usize, i32>(out.len()) - 200).abs() <= 2,
+            "len {}",
+            out.len()
+        );
     }
 
     #[test]

@@ -1,6 +1,5 @@
 //! The synthesis-relevant parts of C's `voice_t` and `Translator`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::sat;
 use crate::synthesize::wavegen::{set_tone_adjust, DEFAULT_TONE_POINTS, N_TONE_ADJUST};
 
 /// C's `voice_t`, as far as the formant generator reads it.
@@ -81,7 +80,7 @@ impl WVoice {
         self.pitch_base = (pitch1 - 9) << 12;
         self.pitch_range = (pitch2 - pitch1) * 108;
         let factor = (pitch1 - 82) as f64 / 82.0;
-        self.formant_factor = ((1.0 + factor / 4.0) * 256.0) as i32;
+        self.formant_factor = sat((1.0 + factor / 4.0) * 256.0);
     }
 
     /// The `formant <n> <freq> <height> <width> [<add>]` keyword, percentages.
@@ -89,7 +88,7 @@ impl WVoice {
         if formant > 8 {
             return;
         }
-        let scaled = |pct: i32| (pct as f64 * 2.56001) as i32;
+        let scaled = |pct: i32| sat::<f64, i32>(f64::from(pct) * 2.56001);
         if freq >= 0 {
             set_at(&mut self.freq, formant, scaled(freq));
             set_at(&mut self.freq2, formant, scaled(freq));

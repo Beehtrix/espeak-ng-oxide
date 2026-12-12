@@ -29,7 +29,7 @@
   },
   "ba": {
     "events": 4,
-    "wav": 2
+    "wav": 1
   },
   "be": {
     "events": 1,
@@ -249,7 +249,7 @@
   },
   "hyw": {
     "events": 7,
-    "wav": 4
+    "wav": 3
   },
   "ia": {
     "events": 6,
@@ -272,8 +272,8 @@
     "wav": 0
   },
   "ja": {
-    "events": 10,
-    "wav": 7
+    "events": 9,
+    "wav": 3
   },
   "jbo": {
     "events": 4,
@@ -345,7 +345,7 @@
   },
   "mi": {
     "events": 3,
-    "wav": 2
+    "wav": 1
   },
   "mk": {
     "events": 2,
@@ -373,11 +373,11 @@
   },
   "mto": {
     "events": 5,
-    "wav": 4
+    "wav": 2
   },
   "my": {
     "events": 15,
-    "wav": 12
+    "wav": 11
   },
   "nb": {
     "events": 0,
@@ -397,7 +397,7 @@
   },
   "nog": {
     "events": 7,
-    "wav": 4
+    "wav": 3
   },
   "om": {
     "events": 0,
@@ -429,15 +429,15 @@
   },
   "ps-x-northwest": {
     "events": 7,
-    "wav": 4
+    "wav": 3
   },
   "ps-x-southeast": {
     "events": 8,
-    "wav": 5
+    "wav": 4
   },
   "ps-x-yusufzai": {
     "events": 7,
-    "wav": 4
+    "wav": 3
   },
   "pt": {
     "events": 0,
@@ -545,7 +545,7 @@
   },
   "ti": {
     "events": 5,
-    "wav": 3
+    "wav": 2
   },
   "tk": {
     "events": 3,
@@ -565,7 +565,7 @@
   },
   "ug": {
     "events": 4,
-    "wav": 4
+    "wav": 3
   },
   "uk": {
     "events": 1,

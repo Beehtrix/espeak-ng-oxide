@@ -1,6 +1,4 @@
 //! WAV noise-sample playback from the `phondata` binary.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 // src/synthesize/sample.rs
 //
 // WAV noise-sample playback from the phondata binary.
@@ -21,6 +19,8 @@
 //   general_amplitude = 55  (GetAmplitude, default EMBED_A=100)
 //   amp = consonant_amp * general_amplitude / 16 = 26*55/16 = 89
 //   output_sample = (raw_sample * amp) >> 8
+
+use crate::cast::sat;
 
 /// Consonant amplitude (from wavegen.c constant `consonant_amp`).
 pub const CONSONANT_AMP: i32 = 26;
@@ -84,7 +84,7 @@ pub fn parse_wav_sample(
     };
 
     // Target length in output samples.
-    let target_len = (((raw.len() as f64) * speed_factor) as usize).max(1);
+    let target_len = sat::<f64, usize>((raw.len() as f64) * speed_factor).max(1);
     let wav_length = raw.len();
     let len4 = wav_length / 4;
 
@@ -118,7 +118,7 @@ pub fn parse_wav_sample(
         .iter()
         .map(|&s| {
             let value = (s * CONSONANT_AMP * GENERAL_AMPLITUDE) >> 10;
-            (value * amp2 / 32).clamp(-32768, 32767) as i16
+            sat((value * amp2 / 32).clamp(-32768, 32767))
         })
         .collect();
 
@@ -222,9 +222,14 @@ mod tests {
     fn long_target_loops_the_middle_not_resamples() {
         // 16 distinct increasing 16-bit samples (a ramp).
         let n = 16usize;
-        let mut data = vec![((n * 2) & 0xff) as u8, ((n * 2) >> 8) as u8, 0, 0]; // len bytes, scale 0
+        let mut data = vec![
+            sat::<usize, u8>((n * 2) & 0xff),
+            sat::<usize, u8>((n * 2) >> 8),
+            0,
+            0,
+        ]; // len bytes, scale 0
         for i in 0..n {
-            data.extend_from_slice(&((i as i16) * 1000).to_le_bytes());
+            data.extend_from_slice(&(sat::<usize, i16>(i) * 1000).to_le_bytes());
         }
         // Stretch past the sample length → the looping path (not resampling).
         let out = parse_wav_sample(0, &data, 2.5, 100).unwrap();
@@ -242,9 +247,14 @@ mod tests {
     fn short_target_truncates() {
         // 16 samples, target shorter than the sample → truncation (first N).
         let n = 16usize;
-        let mut data = vec![((n * 2) & 0xff) as u8, ((n * 2) >> 8) as u8, 0, 0];
+        let mut data = vec![
+            sat::<usize, u8>((n * 2) & 0xff),
+            sat::<usize, u8>((n * 2) >> 8),
+            0,
+            0,
+        ];
         for i in 0..n {
-            data.extend_from_slice(&((i as i16) * 1000).to_le_bytes());
+            data.extend_from_slice(&(sat::<usize, i16>(i) * 1000).to_le_bytes());
         }
         let out = parse_wav_sample(0, &data, 0.5, 100).unwrap();
         assert_eq!(out.len(), n / 2, "0.5× → half length");

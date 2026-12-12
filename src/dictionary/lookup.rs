@@ -2,8 +2,6 @@
 //!
 //! C equivalents: `HashDictionary()`, `LookupDict2()`, `LookupDictList()`
 //! in `dictionary.c`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::file::Dictionary;
 use super::flags::{DictFlags1, DictFlags2};
 use super::transpose::transpose_alphabet;

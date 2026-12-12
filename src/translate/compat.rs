@@ -3,8 +3,6 @@
 //! Applied as a *fallback*: a token that produces no phonemes is retried with
 //! its expansion, so the characters the port already reads correctly (full-width
 //! letters, circled digits, superscripts, Roman numerals) are untouched.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 /// Compatibility (NFKC) expansions for the characters this port would otherwise
 /// speak as nothing — squared units (`㎏` → `kg`), letterlike symbols
 /// (`℃` → `°C`, `№`), enclosed forms, ligatures, and the full/half-width forms.

@@ -38,6 +38,7 @@ pub mod targets;
 pub mod tempo;
 pub mod wavegen;
 
+use crate::cast::{sat, wrap_i16, wrap_u16};
 use crate::error::{Error, Result};
 use crate::phoneme::{PH_PAUSE, PH_VOWEL};
 use crate::soundicon::IconBudget;
@@ -342,7 +343,7 @@ pub fn apply_echo(pcm: &mut [i16], delay: usize, amp: i32) {
         };
         let echo = (delayed as i32 * amp) >> 8;
         if let Some(s) = pcm.get_mut(i) {
-            *s = (*s as i32 + echo).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+            *s = sat(i32::from(*s) + echo);
         }
     }
 }
@@ -679,7 +680,7 @@ impl Synthesizer {
 
         let speed_factor = 100.0 / self.voice.speed_percent.max(1) as f64;
         let sr = self.voice.sample_rate as f64;
-        let ms = |samples: usize| -> u32 { (samples as f64 * 1000.0 / sr).round() as u32 };
+        let ms = |samples: usize| -> u32 { sat((samples as f64 * 1000.0 / sr).round()) };
 
         let annotated = annotate_codes(codes, phdata);
 
@@ -709,7 +710,7 @@ impl Synthesizer {
 
         // The voice's pitch base/range in the units `SetPitch2` works in (Hz << 12).
         let voice_pitch_base = (self.voice.pitch_hz as i32) << 12;
-        let voice_pitch_range = self.voice.pitch_range_units as i32;
+        let voice_pitch_range = sat(self.voice.pitch_range_units);
 
         let mut out: Vec<MbrPhoneme> = Vec::new();
         let mut syllable_idx = 0usize;
@@ -732,7 +733,7 @@ impl Synthesizer {
         for ann in &annotated {
             match ann {
                 AnnCode::Pause(d) | AnnCode::ClauseBoundary(d) => {
-                    push_pause(&mut out, (d * speed_factor).round() as u32);
+                    push_pause(&mut out, sat((d * speed_factor).round()));
                     newword = true;
                 }
                 AnnCode::PrepauseSamples(n) => {
@@ -799,10 +800,10 @@ impl Synthesizer {
                         // duration in the `.pho` — fall back to C's pre-switch
                         // default, `(80 * speed.wav_factor) / 256`.
                         duration_ms: match ms(samples) {
-                            0 => (80.0 * speed_factor).round() as u32,
+                            0 => sat((80.0 * speed_factor).round()),
                             d => d,
                         },
-                        prepause_ms: ms(prepause) as u16,
+                        prepause_ms: wrap_u16(ms(prepause)),
                         env: syl.env,
                         pitch1: syl.pitch1,
                         pitch2: syl.pitch2,
@@ -827,7 +828,7 @@ impl Synthesizer {
         // pause phoneme; ours adds it at render time, so put it back here or
         // MBROLA would cut the last phoneme off abruptly.
         if !out.is_empty() && !self.voice.no_final_pause {
-            push_pause(&mut out, (END_SILENCE_MS * speed_factor).round() as u32);
+            push_pause(&mut out, sat((END_SILENCE_MS * speed_factor).round()));
         }
         out
     }
@@ -998,9 +999,8 @@ impl Synthesizer {
         let mut carried_pitch = base_pitch;
 
         // Silences follow the rate too, including an inline `\x01<n>S` change.
-        let sil_samples = |ms: f64, embed: f64| -> usize {
-            ((ms / 1000.0) * 22050.0 * speed_factor * embed) as usize
-        };
+        let sil_samples =
+            |ms: f64, embed: f64| -> usize { sat((ms / 1000.0) * 22050.0 * speed_factor * embed) };
 
         const WORD_GAP_MS: f64 = 10.0;
         // Base lengths already match the lengthened final word, so shorten
@@ -1674,7 +1674,7 @@ fn compute_prepause(
         _ => 0.0,
     };
     if prepause_ms > 0.0 {
-        (prepause_ms / 1000.0 * 22050.0) as usize
+        sat(prepause_ms / 1000.0 * 22050.0)
     } else {
         0
     }
@@ -1726,7 +1726,7 @@ fn set_frame_rms(fr: &mut phondata::SpectFrame, new_rms: i32) {
     let old = fr.rms.max(1) as f64;
     let scale = ((new_rms as f64) / old).sqrt();
     for h in fr.fheight.iter_mut() {
-        *h = ((*h as f64 * scale).round() as i32).clamp(0, 255) as u8;
+        *h = sat((f64::from(*h) * scale).round());
     }
     fr.rms = new_rms.clamp(0, 255) as u8;
 }
@@ -1751,24 +1751,24 @@ fn adjust_formants(
     let target = target * formant_factor / 256;
     let mut x = (target - fr.ffreq[2] as i32) / 2;
     x = x.clamp(min, max);
-    fr.ffreq[2] = (fr.ffreq[2] as i32 + x).clamp(0, i16::MAX as i32) as i16;
-    fr.ffreq[3] = (fr.ffreq[3] as i32 + f3_adj).clamp(0, i16::MAX as i32) as i16;
+    fr.ffreq[2] = sat::<i32, i16>(fr.ffreq[2] as i32 + x).max(0);
+    fr.ffreq[3] = sat::<i32, i16>(fr.ffreq[3] as i32 + f3_adj).max(0);
     if flags & 0x20 != 0 {
         f3_adj = -f3_adj;
     }
-    fr.ffreq[4] = (fr.ffreq[4] as i32 + f3_adj).clamp(0, i16::MAX as i32) as i16;
-    fr.ffreq[5] = (fr.ffreq[5] as i32 + f3_adj).clamp(0, i16::MAX as i32) as i16;
+    fr.ffreq[4] = sat::<i32, i16>(fr.ffreq[4] as i32 + f3_adj).max(0);
+    fr.ffreq[5] = sat::<i32, i16>(fr.ffreq[5] as i32 + f3_adj).max(0);
     if f1_adj == 1 {
         let x = (235 - fr.ffreq[1] as i32).clamp(-100, -60);
-        fr.ffreq[1] = (fr.ffreq[1] as i32 + x).max(0) as i16;
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
     } else if f1_adj == 2 {
         let x = (235 - fr.ffreq[1] as i32).clamp(-300, -150);
-        fr.ffreq[1] = (fr.ffreq[1] as i32 + x).max(0) as i16;
-        fr.ffreq[0] = (fr.ffreq[0] as i32 + x).max(0) as i16;
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
+        fr.ffreq[0] = wrap_i16((fr.ffreq[0] as i32 + x).max(0));
     } else if f1_adj == 3 {
         let x = (100 - fr.ffreq[1] as i32).max(-400); // C clamps to -400
-        fr.ffreq[1] = (fr.ffreq[1] as i32 + x).max(0) as i16;
-        fr.ffreq[0] = (fr.ffreq[0] as i32 + x).max(0) as i16;
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
+        fr.ffreq[0] = wrap_i16((fr.ffreq[0] as i32 + x).max(0));
     }
     // formants_reduce_hf — only when a reduction is specified (guard against
     // f3_amp==0 zeroing the high formants).
@@ -1831,9 +1831,9 @@ fn smooth_spect(frames: &mut [phondata::SpectFrame], centre: usize) {
             let spread = i64::from(allowed) * i64::from(len) / 256;
             allowed = i32::try_from(spread).unwrap_or(i32::MAX);
             if diff > allowed {
-                *slot = (f1 + allowed).clamp(0, i16::MAX as i32) as i16;
+                *slot = sat::<i32, i16>(f1 + allowed).max(0);
             } else if diff < -allowed {
-                *slot = (f1 - allowed).clamp(0, i16::MAX as i32) as i16;
+                *slot = sat::<i32, i16>(f1 - allowed).max(0);
             }
         }
     };
@@ -2085,10 +2085,10 @@ fn synthesize_phoneme_info(
     // `PauseBefore`/`PauseAfter <ms>` from the phoneme's own program (C keeps
     // them in `phdata.pd_param[]` and `synthesize.c` adds them to the phoneme's
     // prepause): German inserts 15-30 ms of silence before /r/ after a stop.
-    let lead_silence =
-        (extract.pause_before_ms as f64 / 1000.0 * SAMPLERATE as f64 * speed_factor) as usize;
-    let trail_silence =
-        (extract.pause_after_ms as f64 / 1000.0 * SAMPLERATE as f64 * speed_factor) as usize;
+    let lead_silence: usize =
+        sat(extract.pause_before_ms as f64 / 1000.0 * SAMPLERATE as f64 * speed_factor);
+    let trail_silence: usize =
+        sat(extract.pause_after_ms as f64 / 1000.0 * SAMPLERATE as f64 * speed_factor);
 
     // phSTOP(4) and phFRICATIVE(6): use WAV noise sample
     // phVSTOP(5) and phVFRICATIVE(7): fall through to formant synthesis
@@ -2112,7 +2112,7 @@ fn synthesize_phoneme_info(
             }
         }
         // Fallback: short silence if no WAV data
-        let n = (50.0 / 1000.0 * SAMPLERATE as f64 * speed_factor) as usize;
+        let n: usize = sat(50.0 / 1000.0 * SAMPLERATE as f64 * speed_factor);
         return PhonemeRender::Pcm(vec![0i16; n]);
     }
 
@@ -2305,8 +2305,10 @@ fn synthesize_phoneme_info(
         if onset_count > 0 {
             let ms_to_stepsize = (SAMPLERATE as f64 / 1000.0) / 64.0;
             for fr in seq.frames.iter_mut().take(onset_count) {
-                fr.length = ((fr.length as f64 * ms_to_stepsize * speed_factor).round() as usize)
-                    .clamp(1, 255) as u16;
+                fr.length = sat::<usize, u16>(sat::<f64, usize>(
+                    (fr.length as f64 * ms_to_stepsize * speed_factor).round(),
+                ))
+                .clamp(1, 255);
             }
         }
 
@@ -2326,7 +2328,7 @@ fn synthesize_phoneme_info(
                     .map(|f| f.length as usize)
                     .sum::<usize>()
                     .max(1);
-                let scaled_sum = (raw_sum as f64 * 64.0 * speed_factor) as usize;
+                let scaled_sum: usize = sat(raw_sum as f64 * 64.0 * speed_factor);
                 if scaled_sum > 0 {
                     let scale256 = target_samples * 256 / scaled_sum.max(1);
                     if let Some(body) = seq.frames.get_mut(body_start..body_end - 1) {
@@ -2339,9 +2341,10 @@ fn synthesize_phoneme_info(
             if tail_count > 0 && body_end >= 1 {
                 let ms_to_stepsize = (SAMPLERATE as f64 / 1000.0) / 64.0;
                 for fr in seq.frames.iter_mut().skip(body_end - 1) {
-                    fr.length = ((fr.length as f64 * ms_to_stepsize * speed_factor).round()
-                        as usize)
-                        .clamp(1, 255) as u16;
+                    fr.length = sat::<usize, u16>(sat::<f64, usize>(
+                        (fr.length as f64 * ms_to_stepsize * speed_factor).round(),
+                    ))
+                    .clamp(1, 255);
                 }
             }
         }
@@ -2351,9 +2354,8 @@ fn synthesize_phoneme_info(
         // (samplerate/1000) / 64 ≈ 0.345. Vowels use an explicit target above.
         let ms_to_stepsize = (SAMPLERATE as f64 / 1000.0) / 64.0;
         for fr in &mut seq.frames {
-            let new_len =
-                ((fr.length as f64 * ms_to_stepsize * speed_factor).round() as usize).max(1);
-            fr.length = new_len.min(255) as u16;
+            let new_len: usize = sat((fr.length as f64 * ms_to_stepsize * speed_factor).round());
+            fr.length = sat(new_len.clamp(1, 255));
         }
     }
 
@@ -2412,9 +2414,9 @@ fn agc_clip(samples: &[i32]) -> Vec<i16> {
                 agc = ov.max(1);
             }
             let z2 = (z1 as i64 * agc) >> 8;
-            out.push(z2.clamp(-32767, 32767) as i16);
+            out.push(sat::<i64, i16>(z2).clamp(-32767, 32767));
         } else {
-            out.push(z.clamp(-32767, 32767) as i16);
+            out.push(sat::<i64, i16>(z).clamp(-32767, 32767));
         }
 
         // Gradually restore AGC (mirrors `if (agc < 256) agc++`)

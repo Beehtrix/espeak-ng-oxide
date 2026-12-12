@@ -18,7 +18,7 @@
 //! a compiled dictionary has only its word list (unknown words don't fall
 //! through to letter rules).  No `_rules`/`_list` sources ship with the port, so
 //! the compiler is verified by **round-trip** against the reader.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
+use crate::cast::{wrap_u32, wrap_u8};
 
 use super::lookup::hash_word;
 use super::transpose::{transpose_alphabet, TransposeConfig};
@@ -388,7 +388,7 @@ pub fn parse_rules_dsl_offset(
             // Non-Latin scripts key their groups on a codepoint offset.
             let group3_ix = match (letter_bits_offset > 0, name.chars().next()) {
                 (true, Some(c)) => match (c as u32).checked_sub(letter_bits_offset) {
-                    Some(ix) if ix < 128 => ix as u8 + 1,
+                    Some(ix) if ix < 128 => wrap_u8(ix) + 1,
                     _ => 0,
                 },
                 _ => 0,
@@ -399,9 +399,9 @@ pub fn parse_rules_dsl_offset(
                 .and_then(|h| u32::from_str_radix(h, 16).ok())
             {
                 Some(code) if code > 0x100 => {
-                    String::from_utf8_lossy(&[(code >> 8) as u8, code as u8]).into_owned()
+                    String::from_utf8_lossy(&[wrap_u8(code >> 8), wrap_u8(code)]).into_owned()
                 }
-                Some(code) => String::from_utf8_lossy(&[code as u8]).into_owned(),
+                Some(code) => String::from_utf8_lossy(&[wrap_u8(code)]).into_owned(),
                 None if group3_ix != 0 => name.to_string(),
                 None => {
                     // A group name is at most two *bytes*; Danish's `.group øs`
@@ -680,9 +680,9 @@ fn encode_context(s: &str, reverse: bool) -> Vec<u8> {
                 }
                 vec![
                     RULE_ENDING,
-                    (sxflags >> 16) as u8,
-                    (sxflags >> 8) as u8,
-                    (value | 0x80) as u8,
+                    wrap_u8(sxflags >> 16),
+                    wrap_u8(sxflags >> 8),
+                    wrap_u8(value | 0x80),
                 ]
             }
             other => vec![other],
@@ -949,7 +949,7 @@ pub fn compile_dict_full(
                 ));
             }
         }
-        let len = entry.len() as u8;
+        let len = wrap_u8(entry.len());
         if let Some(head) = entry.first_mut() {
             *head = len;
         }
@@ -959,7 +959,7 @@ pub fn compile_dict_full(
     }
 
     let mut out = Vec::new();
-    out.extend_from_slice(&(N_HASH_DICT as u32).to_le_bytes()); // magic
+    out.extend_from_slice(&wrap_u32(N_HASH_DICT).to_le_bytes()); // magic
     out.extend_from_slice(&[0u8; 4]); // rules_offset placeholder
     for bucket in &buckets {
         out.extend_from_slice(bucket);
@@ -973,7 +973,7 @@ pub fn compile_dict_full(
     }
     out.extend_from_slice(rules); // caller-supplied rules section
     if let Some(header) = out.get_mut(4..8) {
-        header.copy_from_slice(&(rules_offset as u32).to_le_bytes());
+        header.copy_from_slice(&wrap_u32(rules_offset).to_le_bytes());
     }
     Ok(out)
 }

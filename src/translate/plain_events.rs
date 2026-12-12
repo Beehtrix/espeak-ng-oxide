@@ -2,8 +2,6 @@
 //!
 //! The translator reads the whole text at once, so the clauses are cut from its code stream
 //! and given the message counts the clause reader would have kept.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::c_words::{apply_cut_words, CutWord};
 use super::readclause::{ClauseReader, NoTags, ReaderOptions, SourceClause};
 use super::ssml_driver::ClauseLang;
@@ -11,6 +9,7 @@ use super::{
     punctuation_argument, split_after_sentences, PhonemeCode, SourceIx, TokenizeMode, Translator,
     CTRL_EMBEDDED, PUNCTUATION_COMMAND_BLANKS, SOURCE_IX_MASK, TRANSLATE_PIECE_BYTES,
 };
+use crate::cast::{sat, wrap_u16};
 use crate::error::Result;
 use crate::phoneme::PHON_END_WORD;
 use crate::synthesize::cgen::phlist::{split_clauses, ClauseCodes, ClauseCounters};
@@ -79,7 +78,7 @@ fn plain_source(piece: &str, base: usize) -> (String, Vec<i32>) {
             read += 1 + consumed;
             push_blanks(&mut source, PUNCTUATION_COMMAND_BLANKS + listed);
         } else {
-            push_char(&mut source, c, (base + read) as i32);
+            push_char(&mut source, c, sat(base + read));
         }
     }
     source
@@ -130,7 +129,7 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
         .map(|(i, _)| i)
         .chain(std::iter::once(text.len()))
         .collect();
-    let total = bytes.len() as u32 - 1;
+    let total = sat::<_, u32>(bytes.len()) - 1;
     let mut tally = Tally {
         sentences: 0,
         words: 0,
@@ -173,14 +172,16 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
             sentences: tally.sentences,
             new_sentence: opens,
             end_char: end,
-            end_ix: ((span.len() - unwritten_mark_bytes(span, marks.get(i).copied().flatten())
-                + 1
-                + eof_pad)
-                & 0x7ff) as u16,
+            end_ix: wrap_u16(
+                (span.len() - unwritten_mark_bytes(span, marks.get(i).copied().flatten())
+                    + 1
+                    + eof_pad)
+                    & 0x7ff,
+            ),
         });
         tally.words += read.map_or_else(
-            || clause.codes.iter().filter(|c| c.source.is_some()).count() as u32,
-            |r| r.cut.len() as u32,
+            || sat::<usize, u32>(clause.codes.iter().filter(|c| c.source.is_some()).count()),
+            |r| sat::<usize, u32>(r.cut.len()),
         );
         tally.new_sentence = clause.terminator.is_sentence() || (blank && tally.new_sentence);
         relocate(

@@ -1,6 +1,4 @@
 //! The `ReadClause` main loop (readclause.c:466-969).
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::ctype::{self as ct, ch};
 use super::decoder::Decoder;
 use super::entity::parse_reference;

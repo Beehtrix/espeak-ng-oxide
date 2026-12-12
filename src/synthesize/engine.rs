@@ -1,6 +1,4 @@
 //! Cascade formant synthesizer for the generic IPA → PCM path.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 // src/synthesize/engine.rs
 //
 // Cascade formant synthesizer.
@@ -22,6 +20,7 @@
 //   5. Output is scaled and hard-clipped to i16 range.  A final peak-limiter
 //      step prevents distortion on the loudest segments.
 
+use crate::cast::sat;
 use std::f64::consts::PI;
 
 use super::targets::{match_ipa, FormantTarget, SILENCE};
@@ -163,7 +162,7 @@ pub fn parse_ipa(ipa: &str, voice: &VoiceParams) -> Vec<Segment> {
 
 #[inline]
 fn ms_to_samples(ms: f64) -> usize {
-    ((ms / 1000.0) * SAMPLE_RATE).max(1.0).round() as usize
+    sat(((ms / 1000.0) * SAMPLE_RATE).max(1.0).round())
 }
 
 // ---------------------------------------------------------------------------
@@ -320,7 +319,7 @@ pub fn synthesize_segments(segments: &[Segment], voice: &VoiceParams) -> PcmBuff
                 let source = voiced_src + noise_src;
 
                 // ── Amplitude envelope (4-ms fade-in / fade-out) ─────────────
-                let fade_len = (0.004 * fs) as usize;
+                let fade_len: usize = sat(0.004 * fs);
                 let env = if i_abs < fade_len {
                     i_abs as f64 / fade_len as f64
                 } else if i_abs >= n.saturating_sub(fade_len) {
@@ -374,7 +373,7 @@ fn f64_to_i16(samples: &[f64]) -> PcmBuffer {
 
     samples
         .iter()
-        .map(|&x| (x * scale).clamp(-32_767.0, 32_767.0) as i16)
+        .map(|&x| sat((x * scale).clamp(-32_767.0, 32_767.0)))
         .collect()
 }
 

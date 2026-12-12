@@ -1,8 +1,7 @@
 //! `LoadVoice` for the synthesis side: replays a voice file, then each
 //! variant file, over C's `voice_t` and `Translator`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::voice::{LangSynth, WVoice};
+use crate::cast::{sat, wrap_i32};
 use crate::synthesize::intonation::Tune;
 use crate::synthesize::wavegen::set_tone_adjust;
 
@@ -23,7 +22,7 @@ fn scan_int(s: &str) -> Option<(i32, &str)> {
     }
     let end = sign_len + digits;
     let value = s[..end].parse::<i64>().ok()?;
-    Some((value as i32, &s[end..]))
+    Some((wrap_i32(value), &s[end..]))
 }
 
 /// `sscanf(s, "%d %d ...")` with up to `max` conversions.
@@ -111,7 +110,7 @@ fn apply_clarity(v: &mut WVoice, value: i32) {
 fn read8_after_count(dst: &mut [i32; 9], rest: &str) {
     let n = ints(rest, 8);
     *dst = [0; 9];
-    dst[0] = n.len() as i32;
+    dst[0] = sat(n.len());
     dst[1..].iter_mut().zip(&n).for_each(|(d, &x)| *d = x);
 }
 

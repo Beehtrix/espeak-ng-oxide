@@ -16,6 +16,7 @@ pub mod voice;
 pub mod voicefile;
 pub mod wavegen;
 
+use crate::cast::sat;
 use std::path::Path;
 
 use crate::phoneme::PhonemeData;
@@ -543,7 +544,7 @@ impl<'a> Renderer<'a> {
             .map(|c| {
                 let clip = generate::IconClip {
                     offset,
-                    len: c.len() as i32,
+                    len: sat(c.len()),
                 };
                 offset += c.len() * 2;
                 clip

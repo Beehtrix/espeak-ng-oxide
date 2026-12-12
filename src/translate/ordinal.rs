@@ -5,8 +5,6 @@
 // `langopts.numbers2` bitmasks, so a language gets the composition C gives it
 // (Spanish "vigésimo primero", German "einundzwanzigste", English "hundred
 // and first") without a per-language special case here.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::{lookup_num_phonemes, trim_lookup, PHON_END_WORD};
 use crate::dictionary::file::Dictionary;
 use crate::phoneme::load::PhonemeData;

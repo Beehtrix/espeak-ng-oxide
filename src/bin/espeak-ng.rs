@@ -5,4 +5,10 @@
 //! The `espeak-ng-rs` binary is always built and is safe to use when you want the Rust port
 //! without claiming the `espeak-ng` name.
 
+#![deny(
+    clippy::cast_possible_truncation,
+    clippy::indexing_slicing,
+    clippy::unwrap_used
+)]
+
 include!("espeak_cli.rs");

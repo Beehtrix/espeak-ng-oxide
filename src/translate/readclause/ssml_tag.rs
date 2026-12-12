@@ -3,7 +3,7 @@
 //!
 //! Terminators are the raw `u32` C values (`translate.h`); 0 means "no clause
 //! end, keep reading".
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
+use crate::cast::{sat, wrap_u8};
 
 use super::attrs::{
     attr_copy, attr_eq, attr_lookup, attr_number, get_ssml_attribute, is_space, prosody_value,
@@ -380,7 +380,7 @@ impl SsmlState {
 /// `percent` percent of `base`, saturating at the `i32` limits.
 fn percent_of(base: i32, percent: i32) -> i32 {
     let scaled = i64::from(base) * i64::from(percent) / 100;
-    scaled.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+    sat(scaled)
 }
 
 type AttrFn<'a> = dyn Fn(&str) -> Option<AttrVal<'a>> + 'a;
@@ -397,7 +397,7 @@ fn tag_name_of(tag: &[char]) -> (Vec<u8>, usize) {
         if c == '\0' || is_space(c) {
             break;
         }
-        name.push((c as u32 as u8).to_ascii_lowercase());
+        name.push(wrap_u8(u32::from(c)).to_ascii_lowercase());
     }
     let ix = name.len();
     (name, ix)
@@ -519,7 +519,7 @@ fn emphasis_open(st: &mut SsmlState, env: &SsmlEnv, attr: &AttrFn<'_>, out: &mut
         st.set_param(sp, P_VOLUME, at(&EMPHASIS_VOLUME_TONE));
     } else {
         st.set_param(sp, P_VOLUME, at(&EMPHASIS_VOLUME));
-        st.set_param(sp, P_EMPHASIS, level as i32);
+        st.set_param(sp, P_EMPHASIS, sat(level));
     }
     st.process_params(out);
 }

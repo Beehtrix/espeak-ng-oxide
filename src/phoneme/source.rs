@@ -11,7 +11,6 @@
 //!
 //! No phoneme-source files ship in this checkout, so the parser is validated by
 //! round-tripping synthetic source through `compile_phontab` → `parse_phontab`.
-#![deny(clippy::cast_possible_truncation)]
 
 use super::feature::PhonemeFeature;
 use super::table::{PhonemeTab, PhonemeTabList};

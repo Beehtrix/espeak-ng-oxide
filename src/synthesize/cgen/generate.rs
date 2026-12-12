@@ -2,8 +2,7 @@
 //! `synthesize.c` / `synthdata.c`: the clause phoneme list becomes a queue of
 //! wavegen commands.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::{sat, wrap_i16, wrap_u8};
 use std::collections::HashMap;
 
 use super::phlist::ClauseCounters;
@@ -606,7 +605,7 @@ impl<'a> Generator<'a> {
             .and_then(|ix| SQRT_TAB.get(ix))
             .map_or(0, |&s| i32::from(s));
         for h in f.fheight.iter_mut() {
-            *h = ((*h as i32 * x) / 0x200) as u8;
+            *h = wrap_u8((i32::from(*h) * x) / 0x200);
         }
     }
 
@@ -627,15 +626,15 @@ impl<'a> Generator<'a> {
             return;
         };
         let x = ((target - f.ffreq[2] as i32) / 2).min(max).max(min);
-        f.ffreq[2] = (f.ffreq[2] as i32 + x) as i16;
-        f.ffreq[3] = (f.ffreq[3] as i32 + f3_adj) as i16;
+        f.ffreq[2] = wrap_i16(f.ffreq[2] as i32 + x);
+        f.ffreq[3] = wrap_i16(f.ffreq[3] as i32 + f3_adj);
         let f3_adj = if flags & 0x20 != 0 { -f3_adj } else { f3_adj };
-        f.ffreq[4] = (f.ffreq[4] as i32 + f3_adj) as i16;
-        f.ffreq[5] = (f.ffreq[5] as i32 + f3_adj) as i16;
+        f.ffreq[4] = wrap_i16(f.ffreq[4] as i32 + f3_adj);
+        f.ffreq[5] = wrap_i16(f.ffreq[5] as i32 + f3_adj);
         let lower = |f: &mut SpectFrame, x: i32, both: bool| {
-            f.ffreq[1] = (f.ffreq[1] as i32 + x) as i16;
+            f.ffreq[1] = wrap_i16(f.ffreq[1] as i32 + x);
             if both {
-                f.ffreq[0] = (f.ffreq[0] as i32 + x) as i16;
+                f.ffreq[0] = wrap_i16(f.ffreq[0] as i32 + x);
             }
         };
         match f1_adj {
@@ -651,7 +650,7 @@ impl<'a> Generator<'a> {
             return;
         }
         for h in f.fheight.iter_mut().skip(2) {
-            *h = ((*h as i32 * hf_reduce) / 100) as u8;
+            *h = wrap_u8((i32::from(*h) * hf_reduce) / 100);
         }
     }
 
@@ -813,7 +812,7 @@ impl<'a> Generator<'a> {
                 continue;
             };
             for (freq, &c) in f.ffreq.iter_mut().skip(1).zip(colouring) {
-                *freq = ((i32::from(*freq) * c) / 256) as i16;
+                *freq = wrap_i16((i32::from(*freq) * c) / 256);
             }
         }
     }
@@ -1133,7 +1132,7 @@ impl<'a> Generator<'a> {
                     f1 - allowed
                 };
                 if let Some(slot) = self.frames.get_mut(c).and_then(|f| f.ffreq.get_mut(pk)) {
-                    *slot = v as i16;
+                    *slot = wrap_i16(v);
                 }
             }
         }
@@ -1438,7 +1437,7 @@ impl<'a> Generator<'a> {
             }
             self.do_pause(10, 0);
             self.push(Wcmd::Embedded {
-                cmd: code as i32 + sign,
+                cmd: sat::<usize, i32>(code) + sign,
                 value: c.value.max(0),
             });
         }
@@ -1824,7 +1823,7 @@ fn word_vowels(list: &[Ph], ix: usize) -> Neighbours {
         }),
         prev_vowel: prev_ph.map_or(0, Ph::code),
         prev_vowel_stress: prev_ph.map_or(bytecode::STRESS_UNKNOWN, |q| q.stresslevel & 7),
-        vowel_position: position.min(255) as u8,
+        vowel_position: sat(position),
         vowels_tracked: true,
         after_stress: list
             .get(start..ix)

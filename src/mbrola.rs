@@ -23,8 +23,7 @@
 //! locally; [`synthesize`] returns [`Error::MbrolaNotFound`] when the binary is
 //! absent.  Everything up to the `.pho` text is testable, and is checked
 //! against the shipped `*_phtrans` tables byte-for-byte.  See GAPS §1.4.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::sat;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 
@@ -561,12 +560,13 @@ pub fn write_pitch(p: &MbrPhoneme, split: i32, final_only: bool) -> Vec<(i32, i3
     if p.env > 1 {
         for &yi in &y[1..4] {
             let p2 = ((env.get(yi).map_or(0, |&v| i32::from(v)) * range) >> 8) + base;
+            let yi: i32 = sat(yi);
             let y2 = if split > 0 {
-                yi as i32 * ENV100 / env_split.max(1)
+                yi * ENV100 / env_split.max(1)
             } else if split < 0 {
-                (yi as i32 - env_split) * ENV100 / env_split.max(1)
+                (yi - env_split) * ENV100 / env_split.max(1)
             } else {
-                yi as i32 * ENV100 / 128
+                yi * ENV100 / 128
             };
             if y2 > 0 && y2 <= ENV100 {
                 out.push((y2, p2 / 4096));

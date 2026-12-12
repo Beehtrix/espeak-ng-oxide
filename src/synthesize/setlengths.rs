@@ -1,6 +1,4 @@
 //! Phoneme duration calculation — simplified port of `setlengths.c`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 // src/synthesize/setlengths.rs
 //
 // Simplified port of setlengths.c — computes phoneme durations.
@@ -15,6 +13,8 @@
 // ---------------------------------------------------------------------------
 // English default stress parameters  (tr_languages.c, NewTranslator)
 // ---------------------------------------------------------------------------
+
+use crate::cast::sat;
 
 /// `speed_lookup` — words-per-minute (80–359) to eSpeak's internal speed
 /// factor, transcribed from `setlengths.c`.  A *larger* value means *longer*
@@ -238,7 +238,7 @@ pub fn length_mod_to_samples(length_mod: u32, samplerate: u32, speed_factor: f64
         * samplerate as f64
         * (length_mod as f64 / 256.0)
         * speed_factor;
-    total.round() as usize
+    sat(total.round())
 }
 
 // ---------------------------------------------------------------------------

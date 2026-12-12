@@ -12,8 +12,6 @@
 //! first audio of a long utterance is available after its first clause rather
 //! than after its last.  Cancellation is checked between chunks, so it takes
 //! effect part-way through as well.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;

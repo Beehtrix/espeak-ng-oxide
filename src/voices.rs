@@ -7,11 +7,6 @@
 //! path relative to `lang/`.  Mirrors the listing half of `voices.c` /
 //! `espeak_ListVoices` — the identification lines only, not the full acoustic
 //! voice spec.
-#![deny(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation
-)]
 
 use std::fs;
 use std::path::Path;

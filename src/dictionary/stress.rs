@@ -6,8 +6,7 @@
 //! These functions assign stress markers to phoneme sequences produced by
 //! dictionary lookup or rule translation.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::{sat, wrap_i8, wrap_u8};
 use crate::phoneme::load::PhonemeData;
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -17,7 +16,7 @@ use crate::phoneme::load::PhonemeData;
 pub const N_WORD_PHONEMES: usize = 200;
 
 /// Vowel count after which `get_vowel_stress` ignores the rest of the word (C `GetVowelStress` limit).
-const MAX_WORD_VOWELS: i32 = (N_WORD_PHONEMES / 2 - 1) as i32;
+const MAX_WORD_VOWELS: usize = N_WORD_PHONEMES / 2 - 1;
 
 /// `control` bit: skip the C `N_WORD_PHONEMES` bounds, for words composed from number words.
 pub const STRESS_UNBOUNDED: i32 = 1 << 8;
@@ -291,7 +290,7 @@ impl StressOpts {
         let mut opts = Self::for_lang(lang);
         if let Some(nums) = crate::voices::voice_stress_rule(data_dir, lang) {
             if let Some(&rule) = nums.first() {
-                opts.stress_rule = rule as u8;
+                opts.stress_rule = wrap_u8(rule);
             }
             if let Some(&wd1) = nums.get(1) {
                 opts.unstressed_wd1 = wd1;
@@ -304,7 +303,7 @@ impl StressOpts {
         // short pause after every word.
         if let Some(nums) = crate::voices::voice_words(data_dir, lang) {
             if let Some(&gap) = nums.first() {
-                opts.word_gap = gap as u8;
+                opts.word_gap = wrap_u8(gap);
             }
             if let Some(&vp) = nums.get(1) {
                 opts.vowel_pause = vp as u32;
@@ -607,7 +606,7 @@ pub fn get_vowel_stress(
     let _phon_prev_stress = PHON_STRESS_PREV;
 
     let unbounded = control & STRESS_UNBOUNDED != 0;
-    while i < original.len() && (unbounded || count < MAX_WORD_VOWELS) {
+    while i < original.len() && (unbounded || count < sat(MAX_WORD_VOWELS)) {
         let Some(&phcode) = original.get(i) else {
             break;
         };
@@ -668,7 +667,7 @@ pub fn get_vowel_stress(
 
         if is_vowel {
             if count < 99 {
-                set_at(vowel_stress, count, stress as i8);
+                set_at(vowel_stress, count, wrap_i8(stress));
 
                 if stress >= STRESS_IS_PRIMARY as i32 && stress >= max_stress {
                     primary_posn = count;
@@ -687,7 +686,7 @@ pub fn get_vowel_stress(
                 stress = -1;
             }
         } else if is_syllabic && count < 99 {
-            set_at(vowel_stress, count, stress as i8);
+            set_at(vowel_stress, count, wrap_i8(stress));
             if stress < 0 && (control & 1) != 0 {
                 set_at(vowel_stress, count, STRESS_IS_UNSTRESSED);
             }
@@ -1219,7 +1218,7 @@ pub fn set_word_stress(
 
     if tonic >= 0 {
         if (tonic > ms || ms <= STRESS_IS_PRIMARY as i32) && ms_posn > 0 && ms_posn < 100 {
-            set_at(&mut vowel_stress, ms_posn, tonic as i8);
+            set_at(&mut vowel_stress, ms_posn, wrap_i8(tonic));
         }
         ms = tonic;
     }
@@ -1410,13 +1409,13 @@ pub fn change_word_stress(phonemes: &mut Vec<u8>, phdata: &PhonemeData, new_stre
             .skip(1)
             .find(|vs| **vs as i32 >= max_stress)
         {
-            *vs = new_stress as i8;
+            *vs = wrap_i8(new_stress);
         }
     } else {
         // Demote: lower all vowels above new_stress
         for vs in vowel_stress.iter_mut().take(vowel_count as usize).skip(1) {
             if *vs as i32 > new_stress {
-                *vs = new_stress as i8;
+                *vs = wrap_i8(new_stress);
             }
         }
     }

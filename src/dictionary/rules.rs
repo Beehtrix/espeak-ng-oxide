@@ -13,7 +13,7 @@
 //! ```
 //! A rule string ends with `0x00`; `RULE_GROUP_END` marks the end of a group.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
+use crate::cast::{sat, wrap_u8};
 
 use super::file::Dictionary;
 use super::{
@@ -284,7 +284,7 @@ pub fn is_letter_group(
         };
 
         if matches {
-            return n as i32;
+            return sat(n);
         }
     }
     -1
@@ -1469,9 +1469,9 @@ pub fn translate_rules_ext(
         // Cyrillic group table.
         let lbo = dict.letter_bits_offset as u64;
         if (wc as u64) >= lbo {
-            let g3_idx = (wc as u64 - lbo) as usize;
+            let g3_idx: usize = sat(wc as u64 - lbo);
             if g3_idx < 128 {
-                let c2 = (g3_idx + 1) as u8; // c2 used for groups3[c2-1]
+                let c2 = wrap_u8(g3_idx + 1); // c2 used for groups3[c2-1]
                 if let Some(g3_rules) = dict.group3(c2) {
                     let g3_abs = dict
                         .groups
@@ -2005,7 +2005,7 @@ fn letter_group_no(r_pos: &mut usize, rules: &[u8]) -> usize {
     };
     *r_pos += 1;
     // may be negative wrap-around
-    (b as i16 - b'A' as i16).rem_euclid(N_LETTER_GROUPS as i16) as usize
+    (i32::from(b) - i32::from(b'A')).rem_euclid(sat(N_LETTER_GROUPS)) as usize
 }
 
 use super::N_LETTER_GROUPS;
@@ -2435,8 +2435,8 @@ pub fn decode_rule(group_chars: &[u8], rule: &[u8], unpron_test: bool) -> String
         } else if rb == RULE_LETTERGP2 {
             let value = rule.get(i).copied().unwrap_or(b'A').wrapping_sub(b'A') as usize;
             i += 1;
-            let (a, b) = (b'L', (value / 10) as u8 + b'0');
-            let last = (value % 10) as u8 + b'0';
+            let (a, b) = (b'L', wrap_u8(value / 10) + b'0');
+            let last = wrap_u8(value % 10) + b'0';
             // In a PRE context the rule reads backwards, so the marker trails.
             if match_type == RULE_PRE {
                 target.push(last);

@@ -19,10 +19,9 @@
 //!
 //! C reference: `wavegen.c` (`Wavegen`, `SetSynth`, `PeaksToHarmspect`, `WavegenInit`).
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::phondata::SpectFrame;
 use super::VoiceParams;
+use crate::cast::{sat, wrap_i32, wrap_u16};
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -84,7 +83,7 @@ pub(crate) static WAVEMULT: [u8; 128] = [
 const WAVEMULT_MAX: usize = (22050 * 60) / (256 * 50); // = 103
 
 /// Wavemult offset (center of window): wavemult_offset = wavemult_max / 2.
-const WAVEMULT_OFFSET: i32 = (WAVEMULT_MAX / 2) as i32; // = 51
+const WAVEMULT_OFFSET: i32 = (22050 * 60) / (256 * 50) / 2; // = 51
 
 // ---------------------------------------------------------------------------
 // Voice scale factors (default voice)
@@ -126,7 +125,7 @@ struct Peak {
 /// in `frame_to_peaks`).  A scale of 100 is exact integer identity, so the
 /// default path can skip this call entirely.
 fn scale_frame_formants(fr: &SpectFrame, voice: &VoiceParams) -> SpectFrame {
-    let scale_u8 = |v: u8, pct: i32| (v as i32 * pct / 100).clamp(0, u8::MAX as i32) as u8;
+    let scale_u8 = |v: u8, pct: i32| sat::<i32, u8>(i32::from(v) * pct / 100);
     let mut out = fr.clone();
     // Frequency (ffreq[0..7]).
     for ((slot, &f), &pct) in out
@@ -135,7 +134,7 @@ fn scale_frame_formants(fr: &SpectFrame, voice: &VoiceParams) -> SpectFrame {
         .zip(&fr.ffreq)
         .zip(&voice.formant_freq_pct)
     {
-        *slot = (f as i32 * pct / 100).clamp(0, i16::MAX as i32) as i16;
+        *slot = sat::<i32, i16>(i32::from(f) * pct / 100).max(0);
     }
     // Height / amplitude (fheight[0..8]; F7 has no variant entry → unity).
     for (i, (slot, &h)) in out.fheight.iter_mut().zip(&fr.fheight).enumerate() {
@@ -193,7 +192,7 @@ fn frame_to_peaks(fr: &SpectFrame) -> [Peak; 9] {
 /// Interpolate two peak arrays by factor t ∈ [0, 1].
 fn interpolate_peaks(p1: &[Peak; 9], p2: &[Peak; 9], t: f64) -> [Peak; 9] {
     let mut out = [Peak::default(); 9];
-    let lerp = |a: i64, b: i64| (a as f64 + (b - a) as f64 * t) as i64;
+    let lerp = |a: i64, b: i64| sat::<f64, i64>(a as f64 + (b - a) as f64 * t);
     for ((o, a), b) in out.iter_mut().zip(p1).zip(p2) {
         o.freq = lerp(a.freq, b.freq);
         o.height = lerp(a.height, b.height);
@@ -228,13 +227,13 @@ fn peaks_to_harmspect(
 
     // Compute hmax: highest harmonic within 95% of Nyquist (22050 Hz)
     let nyquist_limit = (22050_i64 * 19 / 40) << 16; // 95% of Nyquist in Hz<<16
-    let hmax_samplerate = (nyquist_limit / pitch_hz16) as usize;
+    let hmax_samplerate: usize = sat(nyquist_limit / pitch_hz16);
     let hmax = {
         // From the highest peak frequency + its width (N_HARMONIC_PEAKS = wvoice->n_harmonic_peaks)
         let top_peak = &peaks[N_HARMONIC_PEAKS];
         let top_freq = top_peak.freq + top_peak.right;
         let hmax_peak = if pitch_hz16 > 0 {
-            (top_freq / pitch_hz16) as usize
+            sat(top_freq / pitch_hz16)
         } else {
             0
         };
@@ -259,7 +258,7 @@ fn peaks_to_harmspect(
             if h <= 0 {
                 1usize
             } else {
-                h as usize
+                sat(h)
             }
         };
 
@@ -301,7 +300,7 @@ fn peaks_to_harmspect(
             if y <= 0 {
                 break;
             }
-            *slot = slot.saturating_add(y.min(i32::MAX as i64) as i32);
+            *slot = slot.saturating_add(sat::<i64, i32>(y));
             y -= bass_step;
         }
     }
@@ -312,13 +311,13 @@ fn peaks_to_harmspect(
     let mut effective_hmax = 0;
     for (h, slot) in htab.iter_mut().enumerate().take(hmax + 1).skip(1) {
         let x = i64::from(*slot >> 15);
-        *slot = ((x * x) >> 8) as i32;
+        *slot = wrap_i32((x * x) >> 8);
         let ix = ((pitch_hz16 * h as i64) >> 19) as usize;
         if let Some(&adjust) = tone_adjust.get(ix) {
             // Dividing by `TONE_REFERENCE` stands in for C's `>> 13` (a constant
             // ~34 dB here), so the default curve keeps its tuned levels and a
             // `tone` line adds only its difference.
-            *slot = ((*slot as i64 * adjust as i64) / TONE_REFERENCE) as i32;
+            *slot = wrap_i32((i64::from(*slot) * i64::from(adjust)) / TONE_REFERENCE);
         }
         if *slot > 0 {
             effective_hmax = h;
@@ -341,9 +340,9 @@ fn peaks_to_harmspect(
 /// `PK_SHAPE2` and the index clamped to its last entry.
 fn add_peak_shape(slot: &mut i32, diff: i64, bw: i64, height: i64) {
     if bw > 0 {
-        let idx = ((diff / bw) as usize).min(256);
+        let idx = sat::<i64, usize>(diff / bw).min(256);
         let shape = PK_SHAPE2.get(idx).map_or(0, |&s| i64::from(s));
-        *slot = slot.saturating_add((shape * height).min(i32::MAX as i64) as i32);
+        *slot = slot.saturating_add(sat::<i64, i32>(shape * height));
     }
 }
 
@@ -381,16 +380,17 @@ pub fn set_tone_adjust(tone_pts: &[i32; 12]) -> [u8; N_TONE_ADJUST] {
 
     for (pair_ix, &[freq, height]) in tone_pts.as_chunks::<2>().0.iter().enumerate() {
         let (freq, height2) = match (freq, pair_ix) {
-            (-1, 0) => ((N_TONE_ADJUST * 8) as i32, height),
-            (-1, _) => ((N_TONE_ADJUST * 8) as i32, height1),
+            (-1, 0) => (sat::<usize, i32>(N_TONE_ADJUST * 8), height),
+            (-1, _) => (sat::<usize, i32>(N_TONE_ADJUST * 8), height1),
             _ => (freq, height),
         };
         let freq2 = (freq / 8) as usize; // 8 Hz steps
         if freq2 > freq1 {
             let end = freq2.min(N_TONE_ADJUST);
             for (ix, slot) in out.iter_mut().enumerate().take(end).skip(freq1) {
-                let y =
-                    height1 + ((ix - freq1) as i32 * (height2 - height1)) / (freq2 - freq1) as i32;
+                let y = height1
+                    + (sat::<usize, i32>(ix - freq1) * (height2 - height1))
+                        / sat::<usize, i32>(freq2 - freq1);
                 *slot = y.clamp(0, 255) as u8;
             }
         }
@@ -489,10 +489,10 @@ pub fn wavegen_segment(
 
     let mut output = vec![0i32; n];
 
-    let pitch_i32: i32 = ((f0_hz as i64 * 4096) as i32).max(25 * 4096);
+    let pitch_i32: i32 = wrap_i32(sat::<f64, i64>(f0_hz) * 4096).max(25 * 4096);
     // phaseinc = (pitch >> 7) * PHASE_INC_FACTOR  (from C: pitch is Hz<<12)
-    let phaseinc: i32 = ((pitch_i32 >> 7) as i64 * PHASE_INC_FACTOR as i64) as i32;
-    let pitch_hz16: i64 = (f0_hz as i64) << 16;
+    let phaseinc: i32 = wrap_i32(i64::from(pitch_i32 >> 7) * i64::from(PHASE_INC_FACTOR));
+    let pitch_hz16: i64 = sat::<f64, i64>(f0_hz) << 16;
 
     let peaks1 = frame_to_peaks(&seg.fr1);
     let peaks2 = frame_to_peaks(&seg.fr2);
@@ -500,7 +500,7 @@ pub fn wavegen_segment(
     // C: amplitude2 = wdata.amplitude * (pitch>>8) * amplitude_fmt / 80000.
     // `amp_factor` is wdata_amplitude * amplitude_fmt normalised so primary
     // stress is 1.0 (7500 = 75 * 100), hence amp_scale = global_amp * 7500 * amp_factor.
-    let amp_scale: i64 = (global_amp * 7500.0 * seg.amp_factor) as i64;
+    let amp_scale: i64 = sat(global_amp * 7500.0 * seg.amp_factor);
 
     let mut tables = HarmonicTables::new();
 
@@ -512,13 +512,13 @@ pub fn wavegen_segment(
     // centred on the glottal pulse. C: cbytes = wavemult_offset - cycle_samples/2
     // per cycle; hf_factor = wdata.pitch >> 11 = f0_hz*2.
     const SAMPLERATE: f64 = 22050.0;
-    let cycle_samples = (SAMPLERATE / f0_hz) as i32;
-    let hf_factor = ((f0_hz as i64 * 4096) >> 11).max(1); // = f0_hz * 2
+    let cycle_samples: i32 = sat(SAMPLERATE / f0_hz);
+    let hf_factor = ((sat::<f64, i64>(f0_hz) * 4096) >> 11).max(1); // = f0_hz * 2
 
     // peak_harmonic[pk-6] = nearest harmonic to F(6+pk)
     // peak_height[pk-6] = amplitude^2 for HF peak
     let (peak_harmonic, peak_height) =
-        initial_hf_peaks(seg, f0_hz, ((22050 * 19 / 40) as f64 / f0_hz) as u32);
+        initial_hf_peaks(seg, f0_hz, sat(f64::from(22050 * 19 / 40) / f0_hz));
     let mut cbytes: i32 = WAVEMULT_OFFSET - cycle_samples / 2; // starts negative
     let cycle_amplitude = (amp_scale * ((pitch_i32 >> 8) as i64)) / (10000 * 8);
 
@@ -552,13 +552,13 @@ pub fn wavegen_segment(
         }
 
         if seg.noise_frac > 0.0 {
-            let noise_amp = (seg.noise_frac * amplitude2 as f64) as i64;
+            let noise_amp: i64 = sat(seg.noise_frac * amplitude2 as f64);
             total += rng.next_i32() as i64 * noise_amp / (1 << 20);
         }
 
         // Scale by amplitude
         let z = (total >> 8) * amplitude2 / (1 << 13);
-        *out_slot = z.clamp(i32::MIN as i64 + 1, i32::MAX as i64) as i32;
+        *out_slot = sat::<i64, i32>(z).max(i32::MIN + 1);
     }
 
     output
@@ -577,11 +577,11 @@ fn initial_hf_peaks(seg: &SynthSegment, f0_hz: f64, hmax_sr: u32) -> ([u32; N_HF
     let hf_peaks = interp.iter().skip(N_HARMONIC_PEAKS + 1);
     for ((harmonic, height), peak) in peak_harmonic.iter_mut().zip(&mut peak_height).zip(hf_peaks) {
         let freq_hz16 = peak.freq;
-        let pitch = (f0_hz as i64) * 4096; // wdata.pitch = Hz<<12
-                                           // C: peak_harmonic = (peaks.freq / (pitch*8) + 1) / 2
-                                           // where peaks.freq is Hz<<16 and pitch is Hz<<12
+        let pitch = sat::<f64, i64>(f0_hz) * 4096; // wdata.pitch = Hz<<12
+                                                   // C: peak_harmonic = (peaks.freq / (pitch*8) + 1) / 2
+                                                   // where peaks.freq is Hz<<16 and pitch is Hz<<12
         let h = if pitch > 0 {
-            ((freq_hz16 / (pitch * 8) + 1) / 2).max(0) as u32
+            sat::<i64, u32>((freq_hz16 / (pitch * 8) + 1) / 2)
         } else {
             0
         };
@@ -712,7 +712,7 @@ fn hf_peaks_total(
     let mut hf_total: i64 = 0;
     for (&h, &height) in peak_harmonic.iter().zip(peak_height) {
         if h > 0 && height > 0 {
-            let theta = (waveph as u32).wrapping_mul(h) as u16;
+            let theta = wrap_u16(u32::from(waveph).wrapping_mul(h));
             hf_total += sin_tab(theta) * height;
         }
     }
@@ -729,7 +729,7 @@ fn main_peaks_total(
 ) -> i64 {
     let mut theta = waveph;
     let mh = maxh.min(MAX_HARMONIC - 1);
-    let h_switch_sign = (890_u32 / (f0_hz as u32).max(1)) as usize;
+    let h_switch_sign = sat::<u32, usize>(890_u32 / sat::<f64, u32>(f0_hz).max(1));
     let h_switch_sign = h_switch_sign.min(mh);
 
     for &harm in htab.iter().take(h_switch_sign + 1).skip(1) {
@@ -906,16 +906,16 @@ pub fn i32_to_i16(samples: &[i32]) -> Vec<i16> {
     }
     let peak = samples.iter().map(|&x| x.unsigned_abs()).max().unwrap_or(0);
     // Target: 90% of i16 full scale
-    let target = (0.90 * 32767.0) as i64;
+    let target: i64 = sat(0.90 * 32767.0);
     let scale: i64 = if peak > 0 {
-        target * 4096 / peak as i64
+        target * 4096 / i64::from(peak)
     } else {
         0
     };
 
     samples
         .iter()
-        .map(|&x| ((x as i64 * scale) >> 12).clamp(-32767, 32767) as i16)
+        .map(|&x| sat::<i64, i16>((i64::from(x) * scale) >> 12).clamp(-32767, 32767))
         .collect()
 }
 
@@ -1311,7 +1311,7 @@ mod tests {
             &peaks,
             118_i64 << 16,
             &mut flat_reference,
-            &[TONE_REFERENCE as u8; N_TONE_ADJUST],
+            &[sat::<i64, u8>(TONE_REFERENCE); N_TONE_ADJUST],
         );
         // 118 Hz harmonics 1..=5 sit below the default curve's 600 Hz point (height 170).
         assert_eq!(with_default[1..=5], flat_reference[1..=5]);

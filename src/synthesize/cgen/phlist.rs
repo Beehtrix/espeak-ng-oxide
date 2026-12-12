@@ -1,7 +1,5 @@
 //! The clause phoneme list (`PHONEME_LIST`) built from translated codes, with
 //! the stress handling `MakePhonemeList` does after translation.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use crate::phoneme::{
     PhonemeData, PhonemeTab, PHON_DEFAULTTONE, PHON_END_WORD, PHON_LENGTHEN, PHON_PAUSE,
     PHON_PAUSE_NOLINK, PHON_PAUSE_SHORT, PHON_SWITCH, PHON_SYLLABIC, PH_LIQUID, PH_NASAL, PH_PAUSE,

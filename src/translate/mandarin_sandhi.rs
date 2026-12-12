@@ -1,8 +1,6 @@
 //! Mandarin tone sandhi over the finished phoneme list: a port of the Mandarin
 //! branch of `CalcPitches_Tone` (`intonation.c`).  C runs it over every syllable
 //! of the clause, so an English word inside Chinese text takes a tone too.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::collections::HashSet;
 use std::iter::Peekable;
 use std::rc::Rc;

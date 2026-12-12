@@ -259,7 +259,8 @@ bundled-data-yue = ["dep:espeak-ng-data-phonemes", "dep:espeak-ng-data-dict-yue"
 bitflags  = "2.11.0"
 thiserror = "2.0.0"
 libsonic  = "0.1.1"
-rayon     = { version = "1.11", optional = true }
+num-traits = "0.2.19"
+rayon    = { version = "1.11", optional = true }
 tokio     = { version = "1", features = ["rt", "rt-multi-thread", "sync"], default-features = false, optional = true }
 
 espeak-ng-data-phonemes = { version = "0.3.0", package = "espeak-ng-oxide-data-phonemes", path = "data-crates/espeak-ng-data-phonemes", optional = true }

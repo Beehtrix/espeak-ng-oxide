@@ -3,8 +3,6 @@
 //! A letter such as `é` has no name of its own: it is spoken as the name of its
 //! base letter plus the name of its accent (`e` + "acute"), both taken from
 //! the language's dictionary (`_e`, `_acu`).
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 const M_LIGATURE: u16 = 0x8000;
 
 pub const M_NAME: u16 = 0;

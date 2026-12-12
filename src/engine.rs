@@ -35,8 +35,7 @@
 //! engine.set_parameter(espeak_ng::Parameter::Pitch, 60);
 //! # Ok::<(), espeak_ng::Error>(())
 //! ```
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::{sat, wrap_u8};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
@@ -441,7 +440,7 @@ fn soundicon_loader<'a>(
             .borrow_mut()
             .load_file(path, base)
             .ok()
-            .map(|ix| ix as i32)
+            .map(sat::<usize, i32>)
     }
 }
 
@@ -871,7 +870,7 @@ impl EspeakNg {
             match piece {
                 crate::soundicon::Piece::Text(t) => {
                     let piece_start = chars_before;
-                    chars_before += t.chars().count() as u32;
+                    chars_before += sat::<usize, u32>(t.chars().count());
                     if t.trim().is_empty() {
                         continue;
                     }
@@ -888,7 +887,7 @@ impl EspeakNg {
                                     let mut ev = marker_event(e, name.as_deref(), 1.0, rate);
                                     ev.sample += start;
                                     ev.audio_position_ms =
-                                        (ev.sample * 1000 / u64::from(rate.max(1))) as u32;
+                                        sat::<u64, u32>(ev.sample * 1000 / u64::from(rate.max(1)));
                                     ev.text_position += piece_start;
                                     ev
                                 }),
@@ -1400,8 +1399,8 @@ impl EspeakNg {
                 samples.len() as f64 / raw_len as f64
             };
             events.extend(marks.into_iter().map(|mut e| {
-                e.sample = (e.sample as f64 * scale) as u64;
-                e.audio_position_ms = (e.sample * 1000 / u64::from(rate.max(1))) as u32;
+                e.sample = sat(e.sample as f64 * scale);
+                e.audio_position_ms = sat(e.sample * 1000 / u64::from(rate.max(1)));
                 e
             }));
             events.push(terminated_event());
@@ -1951,7 +1950,7 @@ impl EspeakNg {
         t.options.capitals = self.capitals;
         t.options.punct = self.punct.clone();
         if let Some(bits) = self.base_voice_entry(installed).and_then(|v| v.apostrophe) {
-            t.options.number_grammar.apostrophe = bits as u8;
+            t.options.number_grammar.apostrophe = wrap_u8(bits);
         }
         Ok(t)
     }
@@ -2082,7 +2081,7 @@ impl EspeakNg {
             .or(entry.as_ref().and_then(|e| e.speed));
         let scaled_rate = speed
             .filter(|&s| s > 0)
-            .map_or(rate, |s| (rate as i64 * s as i64 / 100) as u32);
+            .map_or(rate, |s| sat(rate as i64 * s as i64 / 100));
         let stress_lengths = stress_lengths_with_adds(
             crate::synthesize::cgen::voice::LangSynth::for_lang(spec.effective_lang())
                 .stress_lengths,
@@ -2100,7 +2099,7 @@ impl EspeakNg {
         // duration factor means a *smaller* `speed_percent`.
         let speed_percent = {
             let f = crate::synthesize::setlengths::speed_duration_factor(scaled_rate);
-            ((100.0 / f).round() as u32).clamp(20, 800)
+            sat::<f64, u32>((100.0 / f).round()).clamp(20, 800)
         };
         // `speed_duration_factor` already carries the calibration, so the
         // synthesizer's `100 / speed_percent` is the whole factor.
@@ -2125,13 +2124,13 @@ impl EspeakNg {
             None => (DEFAULT_PITCH1, DEFAULT_PITCH2),
         };
         let mut pitch_hz =
-            crate::synthesize::intonation::base_pitch_hz(voice_pitch1, pitch).round() as u32;
+            sat(crate::synthesize::intonation::base_pitch_hz(voice_pitch1, pitch).round());
         let pitch_range_units = (voice_pitch2 - voice_pitch1) * 108.0;
         // `formant_factor`: a voice pitched away from the default has a
         // correspondingly different vocal-tract length, so its formants shift.
         let mut formant_factor = {
             let factor = (voice_pitch1 - DEFAULT_PITCH1) / DEFAULT_PITCH1;
-            ((1.0 + factor / 4.0) * 256.0).round() as i32
+            sat::<f64, i32>(((1.0 + factor / 4.0) * 256.0).round())
         };
 
         // Apply a `+variant` voice's acoustic modifiers (pitch + per-formant
@@ -2150,7 +2149,7 @@ impl EspeakNg {
             pitch_hz = variant_scaled_pitch(pitch_hz, vp);
             if let Some((p1, _)) = vp.pitch {
                 let factor = (p1 as f64 - DEFAULT_PITCH1) / DEFAULT_PITCH1;
-                formant_factor = ((1.0 + factor / 4.0) * 256.0).round() as i32;
+                formant_factor = sat(((1.0 + factor / 4.0) * 256.0).round());
             }
             variant_formant_pct(
                 &mut formant_freq_pct,
@@ -2160,8 +2159,7 @@ impl EspeakNg {
             );
             if let Some((delay_ms, amp)) = vp.echo {
                 if delay_ms > 0 && amp > 0 {
-                    echo_delay_samples =
-                        (self.sample_rate() as i64 * delay_ms as i64 / 1000).max(0) as usize;
+                    echo_delay_samples = sat(self.sample_rate() as i64 * delay_ms as i64 / 1000);
                     echo_amp = amp;
                 }
             }
@@ -2265,7 +2263,7 @@ fn variant_scaled_pitch(base_hz: u32, variant: &crate::voices::VariantParams) ->
     match variant.pitch {
         Some((p1, _)) if p1 > 0 => {
             let scaled = base_hz as f64 * (p1 as f64 / DEFAULT_PITCH_BASE);
-            scaled.round().clamp(25.0, 600.0) as u32
+            sat(scaled.round().clamp(25.0, 600.0))
         }
         _ => base_hz,
     }
@@ -2277,7 +2275,7 @@ fn event_at(kind: EventKind, text_position: u32, sample: usize, rate: u32) -> Sy
         kind,
         text_position,
         length: 0,
-        audio_position_ms: (sample as u64 * 1000 / u64::from(rate.max(1))) as u32,
+        audio_position_ms: sat(sample as u64 * 1000 / u64::from(rate.max(1))),
         sample: sample as u64,
     }
 }
@@ -2287,7 +2285,7 @@ fn shift_event(event: &SynthEvent, samples: u64, rate: u32) -> SynthEvent {
     let sample = event.sample + samples;
     SynthEvent {
         sample,
-        audio_position_ms: (sample * 1000 / u64::from(rate.max(1))) as u32,
+        audio_position_ms: sat(sample * 1000 / u64::from(rate.max(1))),
         ..event.clone()
     }
 }
@@ -2351,7 +2349,7 @@ fn marker_event(
         MarkerKind::SampleRate => EventKind::SampleRate(e.marker.value as u32),
         MarkerKind::Phoneme => EventKind::Phoneme(e.marker.phoneme_name()),
     };
-    let sample = (e.sample as f64 * scale) as usize;
+    let sample: usize = sat(e.sample as f64 * scale);
     let mut ev = event_at(kind, e.marker.pos, sample, rate);
     ev.length = u32::from(e.marker.len);
     ev
@@ -2440,7 +2438,7 @@ fn renumber_marks(
         })
         .for_each(|cmd| {
             names.push(name_of(cmd.value));
-            cmd.value = (names.len() - 1) as i32;
+            cmd.value = sat(names.len() - 1);
         });
 }
 

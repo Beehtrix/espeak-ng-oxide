@@ -1,8 +1,7 @@
 //! C's `TranslateLetter`: naming a single letter, with the alphabet's name in
 //! front of a letter from another script and the letter itself taken from the
 //! language `alphabets[]` nominates.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::wrap_u8;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -121,7 +120,7 @@ pub(super) fn encode(items: &[Item]) -> Vec<u8> {
             Item::Ph(b) => out.push(*b),
             Item::Switch(name) => {
                 out.push(PHON_SWITCH);
-                out.push(name.len() as u8);
+                out.push(wrap_u8(name.len()));
                 out.extend_from_slice(name.as_bytes());
             }
         }
@@ -560,7 +559,7 @@ fn foreign_name(env: &LetterEnv, alphabet: Option<&Alphabet>, letter: char) -> V
 fn braille_dots(letter: char) -> String {
     (0..8)
         .filter(|ix| letter as u32 & (1 << ix) != 0)
-        .map(|ix| char::from(b'1' + ix as u8))
+        .map(|ix| char::from(b'1' + wrap_u8(ix)))
         .collect()
 }
 

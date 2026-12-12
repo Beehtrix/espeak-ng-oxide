@@ -5,11 +5,10 @@
 //! after a digit, punctuation after a letter, a capital after a lower-case letter, ...).  The
 //! tokenizer cuts differently, so this walks the same characters the way C does and only keeps
 //! what the events need: how many words C made, and where each one starts and how long it is.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::letters;
 use super::plain_events::next_position;
 use super::ucd_alpha::{is_alpha, is_emoji};
+use crate::cast::{sat, wrap_u8};
 use crate::phoneme::{PHON_PAUSE, PHON_PAUSE_NOLINK};
 
 const N_CLAUSE_WORDS: usize = 300;
@@ -27,6 +26,7 @@ pub(crate) struct CutOptions {
     pub lang: String,
     pub letter_bits_offset: u32,
     pub tone_numbers: bool,
+    pub ideographs: bool,
     pub caps_in_word: bool,
     pub caps_word_split: bool,
     pub apostrophe: u8,
@@ -127,6 +127,7 @@ impl super::Translator {
             lang: super::primary_bcp47_subtag(&self.options.lang).to_string(),
             letter_bits_offset: self.options.letter_bits_offset,
             tone_numbers: g.tone_numbers,
+            ideographs: g.ideographs,
             caps_in_word: g.caps_mark_stress,
             caps_word_split: g.caps_word_split,
             apostrophe: g.apostrophe,
@@ -151,7 +152,7 @@ impl CutWord {
     pub(crate) fn source(&self) -> super::SourceIx {
         super::SourceIx {
             ix: self.sourceix.max(0) as u32,
-            len: self.length.min(31) as u8,
+            len: wrap_u8(self.length.min(31)),
         }
     }
 }
@@ -207,7 +208,7 @@ fn opens_switch(codes: &[super::PhonemeCode]) -> bool {
 /// pieces (one per character) that all report the whole word.
 fn covers(word: &CutWord, ix: u32) -> bool {
     let first = word.first.max(0) as u32;
-    first > 0 && (first..first + word.length as u32).contains(&ix)
+    first > 0 && (first..first + sat::<_, u32>(word.length)).contains(&ix)
 }
 
 fn is_digit09(c: u32) -> bool {
@@ -664,7 +665,7 @@ impl Cut<'_> {
         let foreign = |x: u32| {
             letters::alphabet_from_char(x).is_some_and(|a| a.offset != o.letter_bits_offset)
         };
-        let split_ideograph = o.tone_numbers && (st.c > 0x3040 || s.prev_out > 0x3040);
+        let split_ideograph = o.ideographs && (st.c > 0x3040 || s.prev_out > 0x3040);
         let starts_word = emoji_break
             || !alpha(s.prev_out)
             || split_ideograph
@@ -1086,6 +1087,7 @@ mod tests {
                 lang: "haw".to_string(),
                 letter_bits_offset: 0,
                 tone_numbers: false,
+                ideographs: false,
                 caps_in_word: false,
                 caps_word_split: false,
                 apostrophe: 0,

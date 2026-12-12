@@ -2,8 +2,6 @@
 //! one-letter words is a run of dotted initials, which C copies without the dots into the first
 //! word and spells (`a . b` is `ab`).  C tries it only when no multi-word list entry matched the
 //! first letter.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::Token;
 
 /// C copies the letters into `word_buf[80]` and gives up on a run that does not fit.

@@ -22,8 +22,7 @@
 //!
 //! Divergences from C are listed on [`synthesize_frames_klatt`] and in GAPS §1.2.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::{sat, wrap_i32};
 use std::f64::consts::PI;
 
 use super::cgen::klatt::{AMPTABLE, B0};
@@ -117,7 +116,7 @@ struct Glottis {
 impl Glottis {
     fn new(source: GlottalSource, f0: f64, sr: f64) -> Self {
         let sr4 = sr * 4.0;
-        let t0 = if f0 > 0.0 { (sr4 / f0) as usize } else { 0 };
+        let t0 = if f0 > 0.0 { sat(sr4 / f0) } else { 0 };
         // Open quotient: C derives `nopen` from the frame's `Kopen`; 0.5 of the
         // period is espeak's default shape.
         let nopen = (t0 / 2).max(1);
@@ -417,7 +416,7 @@ pub fn synthesize(frame: &KlattFrame, n_samples: usize, sample_rate: u32) -> Vec
     let peak = raw.iter().fold(0.0f64, |m, &v| m.max(v.abs())).max(1e-9);
     let scale = 0.6 * 32767.0 / peak;
     raw.iter()
-        .map(|&v| (v * scale).clamp(-32767.0, 32767.0) as i16)
+        .map(|&v| sat((v * scale).clamp(-32767.0, 32767.0)))
         .collect()
 }
 
@@ -714,7 +713,7 @@ impl Klatt {
         }
 
         // Output low-pass.
-        self.set_abc(ROUT, 0, (self.samrate / 2.0) as i32);
+        self.set_abc(ROUT, 0, sat(self.samrate / 2.0));
     }
 
     /// `pitch_synch_par_reset` — recompute the period-dependent parameters at
@@ -722,7 +721,7 @@ impl Klatt {
     fn pitch_synch_par_reset(&mut self, frame: &mut KtFrame) {
         if frame.f0hz10 > 0 {
             // `T0` is 4× the number of samples in one pitch period.
-            self.t0 = (40.0 * self.samrate) as i64 / frame.f0hz10 as i64;
+            self.t0 = sat::<f64, i64>(40.0 * self.samrate) / i64::from(frame.f0hz10);
             self.amp_voice = db_to_lin(frame.avdb_tmp);
 
             // Duration of the period before amplitude modulation.
@@ -752,7 +751,7 @@ impl Klatt {
             self.pulse_shape_a = self.pulse_shape_b * self.nopen as f64 * 0.333;
 
             // Width of the "impulsive" glottal pulse.
-            let temp = (self.samrate as i64 / self.nopen) as i32;
+            let temp = wrap_i32(sat::<f64, i64>(self.samrate) / self.nopen);
             self.set_abc(RGL, 0, temp);
             // Keep the gain at F1 roughly constant.
             let temp1 = self.nopen as f64 * 0.00833;
@@ -761,7 +760,7 @@ impl Klatt {
             // Skewness may not exceed the closed phase of the period.
             let closed = self.t0 - self.nopen;
             if frame.kskew as i64 > closed {
-                frame.kskew = closed as i32;
+                frame.kskew = wrap_i32(closed);
             }
             self.skew = if self.skew >= 0 {
                 frame.kskew as i64
@@ -831,7 +830,7 @@ impl Klatt {
             * flb
             * ((PI * 12.7 * t).sin() + (PI * 7.1 * t).sin() + (PI * 4.7 * t).sin())
             * 10.0;
-        frame.f0hz10 += delta as i32;
+        frame.f0hz10 += sat::<f64, i32>(delta);
         self.time_count += 1;
     }
 
@@ -1010,13 +1009,13 @@ pub fn synthesize_frames_klatt(
         let formants = fr.ffreq.iter().zip(&next.ffreq);
         for (ix, (pk, (&f, &nf))) in peaks.iter_mut().zip(formants).enumerate().take(6).skip(1) {
             pk.freq1 = f64::from(f);
-            pk.freq = pk.freq1 as i32;
+            pk.freq = sat(pk.freq1);
             pk.freq_inc = (f64::from(nf) - pk.freq1) * step_over_len;
 
             // Klatt bandwidth for F1..F3; the rest are fixed.
             if let (Some(&bw), Some(&nbw)) = (fr.bw.get(ix), next.bw.get(ix)) {
                 pk.bw1 = f64::from(bw) * 2.0;
-                pk.bw = pk.bw1 as i32;
+                pk.bw = sat(pk.bw1);
                 pk.bw_inc = (f64::from(nbw) * 2.0 - pk.bw1) * step_over_len;
             }
         }
@@ -1026,7 +1025,7 @@ pub fn synthesize_frames_klatt(
         if peaks[0].freq1 == 0.0 {
             peaks[0].freq1 = kt_frame.fhz[F_NP] as f64;
         }
-        peaks[0].freq = peaks[0].freq1 as i32;
+        peaks[0].freq = sat(peaks[0].freq1);
         let mut nz_next = next.klattp[1] as f64 * 2.0;
         if nz_next == 0.0 {
             nz_next = kt_frame.fhz[F_NP] as f64;
@@ -1042,11 +1041,11 @@ pub fn synthesize_frames_klatt(
             let aps = fr.klatt_ap.iter().zip(&next.klatt_ap);
             for (pk, ((&bp, &nbp), (&ap, &nap))) in peaks.iter_mut().zip(bps.zip(aps)).skip(1) {
                 pk.bp1 = f64::from(bp) * 4.0;
-                pk.bp = pk.bp1 as i32;
+                pk.bp = sat(pk.bp1);
                 pk.bp_inc = (f64::from(nbp) * 4.0 - pk.bp1) * step_over_len;
 
                 pk.ap1 = f64::from(ap);
-                pk.ap = pk.ap1 as i32;
+                pk.ap = sat(pk.ap1);
                 pk.ap_inc = (f64::from(nap) - pk.ap1) * step_over_len;
             }
         } else {
@@ -1076,7 +1075,7 @@ pub fn synthesize_frames_klatt(
 
         while sample_count < length {
             let t = sample_count as f64 / length as f64;
-            kt_frame.f0hz10 = ((f0_start + (f0_end - f0_start) * t) * 10.0) as i32;
+            kt_frame.f0hz10 = sat((f0_start + (f0_end - f0_start) * t) * 10.0);
 
             // F6..F8 are fixed cascade values set at init; F0's slot holds the
             // nasal zero.
@@ -1103,17 +1102,17 @@ pub fn synthesize_frames_klatt(
             // Advance the formants and the other parameters.
             for pk in peaks.iter_mut() {
                 pk.freq1 += pk.freq_inc;
-                pk.freq = pk.freq1 as i32;
+                pk.freq = sat(pk.freq1);
                 pk.bw1 += pk.bw_inc;
-                pk.bw = pk.bw1 as i32;
+                pk.bw = sat(pk.bw1);
                 pk.bp1 += pk.bp_inc;
-                pk.bp = pk.bp1 as i32;
+                pk.bp = sat(pk.bp1);
                 pk.ap1 += pk.ap_inc;
-                pk.ap = pk.ap1 as i32;
+                pk.ap = sat(pk.ap1);
             }
             for ((k, k1), inc) in klattp.iter_mut().zip(klattp1.iter_mut()).zip(&klattp_inc) {
                 *k1 += inc;
-                *k = *k1 as i32;
+                *k = sat(*k1);
             }
 
             let nspfr = (length - sample_count).min(STEPSIZE);
@@ -1131,7 +1130,7 @@ pub fn synthesize_frames_klatt(
     }
     let peak = raw.iter().fold(0.0f64, |m, &v| m.max(v.abs())).max(1e-9);
     let scale = 0.5 * 32767.0 / peak;
-    raw.iter().map(|&v| (v * scale) as i32).collect()
+    raw.iter().map(|&v| sat(v * scale)).collect()
 }
 
 #[cfg(test)]
@@ -1259,7 +1258,10 @@ mod tests {
     fn band_energy(x: &[i32], lo: f64, hi: f64, sr: f64) -> f64 {
         let n = x.len();
         let bin_hz = sr / n as f64;
-        let (k0, k1) = ((lo / bin_hz) as usize, (hi / bin_hz) as usize);
+        let (k0, k1) = (
+            sat::<f64, usize>(lo / bin_hz),
+            sat::<f64, usize>(hi / bin_hz),
+        );
         let mut total = 0.0;
         for k in k0..=k1 {
             let w = 2.0 * PI * k as f64 / n as f64;

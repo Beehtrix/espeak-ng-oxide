@@ -1,7 +1,6 @@
 //! Port of the NV Speech Player generator (`speechPlayer/src`) that `klatt 6`
 //! voices use, with the glibc `rand()` stream it draws its noise from.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::{sat, wrap_u32};
 use std::collections::VecDeque;
 use std::f64::consts::PI;
 
@@ -58,7 +57,7 @@ impl LibcRand {
         for _ in 1..31 {
             let p = i64::from(prev as i32);
             let word = 16807 * (p % 127_773) - 2836 * (p / 127_773);
-            prev = (if word < 0 { word + 2_147_483_647 } else { word }) as u32;
+            prev = wrap_u32(if word < 0 { word + 2_147_483_647 } else { word });
             r.push(prev);
         }
         for i in 31..344 {
@@ -388,7 +387,7 @@ impl SpeechPlayer {
             let fric = self.fric.next(rand) * 0.3 * f.0[FRICATION_AMPLITUDE];
             let parallel = self.parallel.next(&f, fric * gain);
             let level = (cascade + parallel) * f.0[OUTPUT_GAIN] * 4000.0;
-            out.push((level as i32).clamp(-32000, 32000) as i16);
+            out.push(sat::<i32, i16>(sat::<f64, i32>(level).clamp(-32000, 32000)));
         }
         out
     }

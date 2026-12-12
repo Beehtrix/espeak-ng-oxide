@@ -9,8 +9,6 @@
 //
 // They require access to the active phoneme table (PhonemeData) because
 // the encoding is language-specific.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::N_WORD_PHONEMES;
 use crate::phoneme::PhonemeData;
 use crate::phoneme::{PH_INVALID, PH_STRESS};

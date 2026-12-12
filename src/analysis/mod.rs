@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+use crate::cast::{sat, wrap_i16, wrap_u32};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -31,15 +32,26 @@ const PCM_SUB_FORMAT: [u8; 16] = [
     1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71,
 ];
 
+fn le_u16(bytes: &[u8], at: usize) -> Option<u16> {
+    let raw = bytes.get(at..at.checked_add(2)?)?;
+    Some(u16::from_le_bytes(raw.try_into().ok()?))
+}
+
+fn le_u32(bytes: &[u8], at: usize) -> Option<u32> {
+    let raw = bytes.get(at..at.checked_add(4)?)?;
+    Some(u32::from_le_bytes(raw.try_into().ok()?))
+}
+
+fn chunk_header(bytes: &[u8], pos: usize) -> Option<(&[u8], usize)> {
+    let id = bytes.get(pos..pos.checked_add(4)?)?;
+    let size = usize::try_from(le_u32(bytes, pos + 4)?).ok()?;
+    Some((id, size))
+}
+
 /// The sample format of a `fmt ` chunk. An extensible chunk yields a format
 /// only when its `SubFormat` GUID is the PCM one.
 fn format_tag(fmt: &[u8]) -> Option<u16> {
-    let word = |at: usize| {
-        fmt.get(at..at + 2)
-            .and_then(|b| b.try_into().ok())
-            .map(u16::from_le_bytes)
-    };
-    match word(0)? {
+    match le_u16(fmt, 0)? {
         WAVE_EXTENSIBLE => (fmt.get(24..40)? == PCM_SUB_FORMAT).then_some(WAVE_PCM),
         tag => Some(tag),
     }
@@ -96,9 +108,12 @@ impl Pcm {
     /// Parse a 16-bit PCM WAV from bytes.
     pub fn parse_wav(bytes: &[u8]) -> io::Result<Pcm> {
         let err = |m: &str| io::Error::new(io::ErrorKind::InvalidData, m.to_string());
-        if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        if bytes.get(0..4) != Some(b"RIFF".as_slice())
+            || bytes.get(8..12) != Some(b"WAVE".as_slice())
+        {
             return Err(err("not a RIFF/WAVE file"));
         }
+        let truncated_fmt = || err("truncated fmt chunk");
         let mut channels = 1u16;
         let mut sample_rate = 22_050u32;
         let mut bits = 16u16;
@@ -106,29 +121,33 @@ impl Pcm {
 
         // Walk the chunks after the 12-byte RIFF header.
         let mut pos = 12;
-        while pos + 8 <= bytes.len() {
-            let id = &bytes[pos..pos + 4];
-            let size = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap()) as usize;
+        while let Some((id, size)) = chunk_header(bytes, pos) {
             let body_start = pos + 8;
-            let body_end = (body_start + size).min(bytes.len());
+            let body_end = body_start.saturating_add(size).min(bytes.len());
             match id {
                 b"fmt " => {
                     let fmt = bytes
                         .get(body_start..body_end)
                         .filter(|fmt| fmt.len() >= 16)
-                        .ok_or_else(|| err("truncated fmt chunk"))?;
+                        .ok_or_else(truncated_fmt)?;
                     if format_tag(fmt) != Some(WAVE_PCM) {
                         return Err(err("only 16-bit PCM WAV is supported"));
                     }
-                    channels = u16::from_le_bytes([fmt[2], fmt[3]]);
-                    sample_rate = u32::from_le_bytes([fmt[4], fmt[5], fmt[6], fmt[7]]);
-                    bits = u16::from_le_bytes([fmt[14], fmt[15]]);
+                    channels = le_u16(fmt, 2).ok_or_else(truncated_fmt)?;
+                    sample_rate = le_u32(fmt, 4).ok_or_else(truncated_fmt)?;
+                    bits = le_u16(fmt, 14).ok_or_else(truncated_fmt)?;
                 }
-                b"data" => data = Some(&bytes[body_start..body_end]),
+                b"data" => {
+                    data = Some(
+                        bytes
+                            .get(body_start..body_end)
+                            .ok_or_else(|| err("truncated data chunk"))?,
+                    );
+                }
                 _ => {}
             }
             // Chunks are word-aligned (padded to even length).
-            pos = body_start + size + (size & 1);
+            pos = body_start.saturating_add(size).saturating_add(size & 1);
         }
 
         if bits != 16 {
@@ -136,17 +155,18 @@ impl Pcm {
         }
         let data = data.ok_or_else(|| err("no data chunk"))?;
         let ch = channels.max(1) as usize;
-        let frames = data.len() / (2 * ch);
-        let mut samples = Vec::with_capacity(frames);
-        for f in 0..frames {
-            // Average channels down to mono.
-            let mut acc = 0i32;
-            for c in 0..ch {
-                let o = (f * ch + c) * 2;
-                acc += i16::from_le_bytes([data[o], data[o + 1]]) as i32;
-            }
-            samples.push((acc / ch as i32) as i16);
-        }
+        let samples = data
+            .chunks_exact(2 * ch)
+            .map(|frame| {
+                let acc: i32 = frame
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&b| i16::from_le_bytes(b) as i32)
+                    .sum();
+                wrap_i16(acc / sat::<usize, i32>(ch))
+            })
+            .collect();
         Ok(Pcm {
             samples,
             sample_rate,
@@ -159,7 +179,7 @@ impl Pcm {
         let mut out = Vec::with_capacity(44 + data_len);
         let byte_rate = self.sample_rate * 2;
         out.extend_from_slice(b"RIFF");
-        out.extend_from_slice(&((36 + data_len) as u32).to_le_bytes());
+        out.extend_from_slice(&wrap_u32(36 + data_len).to_le_bytes());
         out.extend_from_slice(b"WAVE");
         out.extend_from_slice(b"fmt ");
         out.extend_from_slice(&16u32.to_le_bytes());
@@ -170,7 +190,7 @@ impl Pcm {
         out.extend_from_slice(&2u16.to_le_bytes()); // block align
         out.extend_from_slice(&16u16.to_le_bytes()); // bits
         out.extend_from_slice(b"data");
-        out.extend_from_slice(&(data_len as u32).to_le_bytes());
+        out.extend_from_slice(&wrap_u32(data_len).to_le_bytes());
         for &s in &self.samples {
             out.extend_from_slice(&s.to_le_bytes());
         }
@@ -198,7 +218,7 @@ impl Pcm {
                 v * v
             })
             .sum();
-        (sum / self.samples.len() as f64).sqrt() as f32
+        sat((sum / self.samples.len() as f64).sqrt())
     }
 
     /// Per-frame RMS energy envelope.
@@ -208,16 +228,14 @@ impl Pcm {
         let mut out = Vec::new();
         let mut start = 0;
         while start < self.samples.len() {
-            let end = start.saturating_add(frame).min(self.samples.len());
-            let win = &self.samples[start..end];
-            let sum: f64 = win
-                .iter()
-                .map(|&s| {
+            let (sum, count) = self.samples.iter().skip(start).take(frame).fold(
+                (0.0f64, 0usize),
+                |(sum, count), &s| {
                     let v = s as f64 / i16::MAX as f64;
-                    v * v
-                })
-                .sum();
-            out.push((sum / win.len().max(1) as f64).sqrt() as f32);
+                    (sum + v * v, count + 1)
+                },
+            );
+            out.push(sat((sum / count.max(1) as f64).sqrt()));
             start = start.saturating_add(hop);
         }
         out
@@ -228,17 +246,17 @@ impl Pcm {
     /// Uses normalised autocorrelation with parabolic peak interpolation.
     pub fn pitch_track(&self, opts: PitchOptions) -> Vec<f32> {
         let sr = self.sample_rate as f32;
-        let min_lag = (sr / opts.fmax).floor() as usize;
-        let max_lag = (sr / opts.fmin).ceil() as usize;
+        let min_lag: usize = sat((sr / opts.fmax).floor());
+        let max_lag: usize = sat((sr / opts.fmin).ceil());
         let frame = opts.frame.max(max_lag.saturating_add(1));
         let hop = opts.hop.max(1);
         let mut out = Vec::new();
-        let mut start = 0;
-        while frame <= self.samples.len().saturating_sub(start) {
-            let win: Vec<f64> = self.samples[start..start + frame]
-                .iter()
-                .map(|&s| s as f64)
-                .collect();
+        let mut start = 0usize;
+        while let Some(slice) = start
+            .checked_add(frame)
+            .and_then(|end| self.samples.get(start..end))
+        {
+            let win: Vec<f64> = slice.iter().map(|&s| s as f64).collect();
             out.push(estimate_f0(
                 &win,
                 sr,
@@ -294,21 +312,21 @@ impl Pcm {
             self.accumulate_frame(0, n, &hann, &mut acc);
             frames = 1;
         }
-        acc.iter().map(|&v| (v / frames as f64) as f32).collect()
+        acc.iter().map(|&v| sat(v / frames as f64)).collect()
     }
 
     /// FFT one Hann-windowed frame at `start` and add its magnitude to `acc`.
     fn accumulate_frame(&self, start: usize, n: usize, hann: &[f64], acc: &mut [f64]) {
-        let mut re = vec![0f64; n];
+        let mut re: Vec<f64> = (0..n)
+            .map(|i| match (self.samples.get(start + i), hann.get(i)) {
+                (Some(&s), Some(&w)) => s as f64 / i16::MAX as f64 * w,
+                _ => 0.0,
+            })
+            .collect();
         let mut im = vec![0f64; n];
-        for i in 0..n {
-            if let Some(&s) = self.samples.get(start + i) {
-                re[i] = s as f64 / i16::MAX as f64 * hann[i];
-            }
-        }
         fft(&mut re, &mut im);
-        for (k, a) in acc.iter_mut().enumerate() {
-            *a += (re[k] * re[k] + im[k] * im[k]).sqrt();
+        for (a, (&r, &i)) in acc.iter_mut().zip(re.iter().zip(&im)) {
+            *a += (r * r + i * i).sqrt();
         }
     }
 
@@ -328,7 +346,7 @@ impl Pcm {
             den += m as f64;
         }
         if den > 0.0 {
-            (num / den) as f32
+            sat(num / den)
         } else {
             0.0
         }
@@ -338,11 +356,10 @@ impl Pcm {
     /// spectrum.  Near 1 ⇒ noise-like (fricatives/stops); near 0 ⇒ tonal (vowels).
     pub fn spectral_flatness(&self, fft_size: usize, hop: usize) -> f32 {
         let spec = self.avg_spectrum(fft_size, hop);
-        let bins = if spec.len() > 1 {
-            &spec[1..]
-        } else {
-            &spec[..]
-        }; // skip DC
+        let bins = spec
+            .get(1..)
+            .filter(|without_dc| !without_dc.is_empty())
+            .unwrap_or(spec.as_slice());
         if bins.is_empty() {
             return 0.0;
         }
@@ -356,7 +373,7 @@ impl Pcm {
         let gmean = (log_sum / count).exp();
         let amean = sum / count;
         if amean > 0.0 {
-            (gmean / amean) as f32
+            sat(gmean / amean)
         } else {
             0.0
         }
@@ -396,7 +413,7 @@ impl Pcm {
             }
         }
         if total > 0.0 {
-            (band / total) as f32
+            sat(band / total)
         } else {
             0.0
         }
@@ -446,10 +463,10 @@ pub fn compare(a: &Pcm, b: &Pcm) -> Similarity {
     let (rpa, rpb) = (resample(&pa, m), resample(&pb, m));
     // Correlate only where both frames are voiced.
     let (mut va, mut vb) = (Vec::new(), Vec::new());
-    for i in 0..m {
-        if rpa[i] > 0.0 && rpb[i] > 0.0 {
-            va.push(rpa[i]);
-            vb.push(rpb[i]);
+    for (&x, &y) in rpa.iter().zip(&rpb) {
+        if x > 0.0 && y > 0.0 {
+            va.push(x);
+            vb.push(y);
         }
     }
     let pitch_corr = if va.len() >= 3 {
@@ -484,8 +501,8 @@ pub fn spectral_similarity(a: &Pcm, b: &Pcm, fft_size: usize, hop: usize) -> f32
     }
     // Log-magnitude de-emphasises the dominant low-frequency peaks so the
     // comparison reflects overall spectral shape, not just the loudest band.
-    let la: Vec<f32> = sa[..n].iter().map(|&m| (m + 1e-6).ln()).collect();
-    let lb: Vec<f32> = sb[..n].iter().map(|&m| (m + 1e-6).ln()).collect();
+    let la: Vec<f32> = sa.iter().take(n).map(|&m| (m + 1e-6).ln()).collect();
+    let lb: Vec<f32> = sb.iter().take(n).map(|&m| (m + 1e-6).ln()).collect();
     pearson(&la, &lb)
 }
 
@@ -523,23 +540,22 @@ fn fft(re: &mut [f64], im: &mut [f64]) {
     while len <= n {
         let ang = -2.0 * std::f64::consts::PI / len as f64;
         let (wr, wi) = (ang.cos(), ang.sin());
-        let mut base = 0;
-        while base < n {
+        for (re_block, im_block) in re.chunks_exact_mut(len).zip(im.chunks_exact_mut(len)) {
+            let (re_lo, re_hi) = re_block.split_at_mut(len / 2);
+            let (im_lo, im_hi) = im_block.split_at_mut(len / 2);
             let (mut cr, mut ci) = (1.0f64, 0.0f64);
-            for k in 0..len / 2 {
-                let a = base + k;
-                let b = base + k + len / 2;
-                let tr = cr * re[b] - ci * im[b];
-                let ti = cr * im[b] + ci * re[b];
-                re[b] = re[a] - tr;
-                im[b] = im[a] - ti;
-                re[a] += tr;
-                im[a] += ti;
+            let pairs = re_lo.iter_mut().zip(re_hi).zip(im_lo.iter_mut().zip(im_hi));
+            for ((ra, rb), (ia, ib)) in pairs {
+                let tr = cr * *rb - ci * *ib;
+                let ti = cr * *ib + ci * *rb;
+                *rb = *ra - tr;
+                *ib = *ia - ti;
+                *ra += tr;
+                *ia += ti;
                 let ncr = cr * wr - ci * wi;
                 ci = cr * wi + ci * wr;
                 cr = ncr;
             }
-            base += len;
         }
         len <<= 1;
     }
@@ -565,22 +581,23 @@ fn estimate_f0(win: &[f64], sr: f32, min_lag: usize, max_lag: usize, thresh: f32
 
     // Difference function d(tau).
     let mut d = vec![0.0f64; max_lag + 1];
-    for tau in min_lag..=max_lag {
-        let mut sum = 0.0;
-        for j in 0..(n - tau) {
-            let diff = win[j] - win[j + tau];
-            sum += diff * diff;
-        }
-        d[tau] = sum;
+    for (tau, slot) in d.iter_mut().enumerate().skip(min_lag) {
+        *slot = win
+            .iter()
+            .zip(win.iter().skip(tau))
+            .fold(0.0, |sum, (a, b)| {
+                let diff = a - b;
+                sum + diff * diff
+            });
     }
 
     // Cumulative mean normalised difference d'(tau).
     let mut cmnd = vec![1.0f64; max_lag + 1];
     let mut running = 0.0;
-    for tau in 1..=max_lag {
-        running += d[tau];
-        cmnd[tau] = if running > 0.0 {
-            d[tau] * tau as f64 / running
+    for (tau, (&dv, slot)) in d.iter().zip(cmnd.iter_mut()).enumerate().skip(1) {
+        running += dv;
+        *slot = if running > 0.0 {
+            dv * tau as f64 / running
         } else {
             1.0
         };
@@ -588,11 +605,12 @@ fn estimate_f0(win: &[f64], sr: f32, min_lag: usize, max_lag: usize, thresh: f32
 
     // Absolute threshold: first local minimum below `thresh`.
     let yin_thresh = thresh as f64;
+    let at = |t: usize| cmnd.get(t).copied().unwrap_or(f64::INFINITY);
     let mut best_tau = 0usize;
     let mut tau = min_lag.max(1);
     while tau <= max_lag {
-        if cmnd[tau] < yin_thresh {
-            while tau < max_lag && cmnd[tau + 1] < cmnd[tau] {
+        if at(tau) < yin_thresh {
+            while tau < max_lag && at(tau + 1) < at(tau) {
                 tau += 1;
             }
             best_tau = tau;
@@ -616,20 +634,21 @@ fn estimate_f0(win: &[f64], sr: f32, min_lag: usize, max_lag: usize, thresh: f32
     }
 
     // Parabolic interpolation on d() around the chosen lag.
-    let lag = if best_tau > min_lag && best_tau < max_lag {
-        let (a, b, c) = (d[best_tau - 1], d[best_tau], d[best_tau + 1]);
-        let denom = a - 2.0 * b + c;
-        let delta = if denom.abs() > 1e-9 {
-            0.5 * (a - c) / denom
-        } else {
-            0.0
-        };
-        best_tau as f64 + delta.clamp(-1.0, 1.0)
-    } else {
-        best_tau as f64
+    let neighbours = d.get(best_tau.saturating_sub(1)..=best_tau + 1);
+    let lag = match neighbours {
+        Some(&[a, b, c]) if best_tau > min_lag && best_tau < max_lag => {
+            let denom = a - 2.0 * b + c;
+            let delta = if denom.abs() > 1e-9 {
+                0.5 * (a - c) / denom
+            } else {
+                0.0
+            };
+            best_tau as f64 + delta.clamp(-1.0, 1.0)
+        }
+        _ => best_tau as f64,
     };
     if lag > 0.0 {
-        (sr as f64 / lag) as f32
+        sat(sr as f64 / lag)
     } else {
         0.0
     }
@@ -641,13 +660,14 @@ fn pearson(a: &[f32], b: &[f32]) -> f32 {
     if n == 0 {
         return f32::NAN;
     }
-    let (ma, mb) = (mean(&a[..n]), mean(&b[..n]));
+    let mean_n = |v: &[f32]| v.iter().take(n).sum::<f32>() / n as f32;
+    let (ma, mb) = (mean_n(a), mean_n(b));
     let mut num = 0.0f64;
     let mut da = 0.0f64;
     let mut db = 0.0f64;
-    for i in 0..n {
-        let xa = a[i] as f64 - ma as f64;
-        let xb = b[i] as f64 - mb as f64;
+    for (&ya, &yb) in a.iter().zip(b) {
+        let xa = ya as f64 - ma as f64;
+        let xb = yb as f64 - mb as f64;
         num += xa * xb;
         da += xa * xa;
         db += xb * xb;
@@ -655,15 +675,7 @@ fn pearson(a: &[f32], b: &[f32]) -> f32 {
     if da <= 0.0 || db <= 0.0 {
         return f32::NAN;
     }
-    (num / (da.sqrt() * db.sqrt())) as f32
-}
-
-fn mean(v: &[f32]) -> f32 {
-    if v.is_empty() {
-        0.0
-    } else {
-        v.iter().sum::<f32>() / v.len() as f32
-    }
+    sat(num / (da.sqrt() * db.sqrt()))
 }
 
 /// Linear-interpolation resample of `v` to exactly `n` points.
@@ -671,18 +683,24 @@ fn resample(v: &[f32], n: usize) -> Vec<f32> {
     if v.is_empty() || n == 0 {
         return vec![0.0; n];
     }
-    if v.len() == 1 {
-        return vec![v[0]; n];
+    if let [only] = v {
+        return vec![*only; n];
     }
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
-        let t = i as f32 * (v.len() - 1) as f32 / (n.max(2) - 1) as f32;
-        let lo = t.floor() as usize;
-        let hi = (lo + 1).min(v.len() - 1);
-        let frac = t - lo as f32;
-        out.push(v[lo] * (1.0 - frac) + v[hi] * frac);
-    }
-    out
+    let last = v.len() - 1;
+    (0..n)
+        .map(|i| {
+            let t = i as f32 * last as f32 / (n.max(2) - 1) as f32;
+            let lo: usize = sat(t.floor());
+            let frac = t - lo as f32;
+            let (x, y) = match v.get(lo..)? {
+                [x, y, ..] => (*x, *y),
+                [x] => (*x, *x),
+                [] => return None,
+            };
+            Some(x * (1.0 - frac) + y * frac)
+        })
+        .collect::<Option<Vec<f32>>>()
+        .unwrap_or_default()
 }
 
 // ===========================================================================
@@ -695,11 +713,11 @@ mod tests {
     use std::f32::consts::TAU;
 
     fn sine(freq: f32, secs: f32, rate: u32, amp: f32) -> Pcm {
-        let n = (secs * rate as f32) as usize;
+        let n: usize = sat(secs * rate as f32);
         let samples = (0..n)
             .map(|i| {
                 let t = i as f32 / rate as f32;
-                (amp * (TAU * freq * t).sin() * i16::MAX as f32) as i16
+                sat::<f32, i16>(amp * (TAU * freq * t).sin() * f32::from(i16::MAX))
             })
             .collect();
         Pcm::from_samples(samples, rate)
@@ -840,13 +858,13 @@ mod tests {
 
     fn white_noise(secs: f32, rate: u32, amp: f32) -> Pcm {
         // Deterministic LCG so the test is reproducible.
-        let n = (secs * rate as f32) as usize;
+        let n: usize = sat(secs * rate as f32);
         let mut state: u32 = 0x1234_5678;
         let samples = (0..n)
             .map(|_| {
                 state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let v = (state >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
-                (v * amp * i16::MAX as f32) as i16
+                sat::<f32, i16>(v * amp * f32::from(i16::MAX))
             })
             .collect();
         Pcm::from_samples(samples, rate)

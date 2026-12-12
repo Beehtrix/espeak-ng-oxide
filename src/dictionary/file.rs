@@ -9,11 +9,6 @@
 //! bytes  8..rules_offset  : hash buckets (word list)
 //! bytes  rules_offset..   : translation rule groups
 //! ```
-#![deny(
-    clippy::cast_possible_truncation,
-    clippy::unwrap_used,
-    clippy::indexing_slicing
-)]
 
 use std::path::Path;
 

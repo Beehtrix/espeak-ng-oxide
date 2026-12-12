@@ -10,8 +10,6 @@
 // Their names are self-explanatory given the standard IPA feature nomenclature,
 // so missing_docs is suppressed for the impl block.
 #![allow(missing_docs)]
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::table::PhonemeTab;
 use super::{
     PHFLAG_ARTICULATION, PH_FRICATIVE, PH_LONG, PH_NASAL, PH_NONSYLLABIC, PH_PALATAL, PH_SIBILANT,

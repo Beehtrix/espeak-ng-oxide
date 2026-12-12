@@ -10,11 +10,6 @@
 //! The returned `wlen` mirrors the C return value:
 //!   bit 6 SET   → compressed;  lower 6 bits = byte count
 //!   bit 6 CLEAR → uncompressed; value = byte count (= UTF-8 byte length)
-#![deny(
-    clippy::unwrap_used,
-    clippy::indexing_slicing,
-    clippy::cast_possible_truncation
-)]
 
 // ---------------------------------------------------------------------------
 // Latin transpose map (from `tr_languages.c: transpose_map_latin[]`)

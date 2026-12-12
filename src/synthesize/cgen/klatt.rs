@@ -2,10 +2,9 @@
 //! `SetSynth_Klatt`, `Wavegen_Klatt`, `parwave` and the sources and filters it
 //! drives, with the file-level statics held in [`Klatt`].
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::breath::Rand;
 use super::voice::WVoice;
+use crate::cast::{sat, wrap_i32};
 use crate::synthesize::phondata::{SpectFrame, FRFLAG_KLATT};
 use std::f64::consts::PI;
 
@@ -373,7 +372,8 @@ impl Klatt {
         let fld = (PI * 7.1 * t).sin();
         let fle = (PI * 4.7 * t).sin();
         let delta_f0 = fla * flb * (flc + fld + fle) * 10.0;
-        self.kt_frame.f0hz10 = (i64::from(self.kt_frame.f0hz10) + delta_f0 as i64) as i32;
+        self.kt_frame.f0hz10 =
+            wrap_i32(i64::from(self.kt_frame.f0hz10) + sat::<f64, i64>(delta_f0));
         self.time_count += 1;
     }
 
@@ -387,7 +387,7 @@ impl Klatt {
             return 0.0;
         }
         let ftemp = self.nper as f64 / self.t0 as f64 * n as f64;
-        let itemp = ftemp as i64;
+        let itemp: i64 = sat(ftemp);
         let temp_diff = ftemp - itemp as f64;
         let current = sample_at(samples, itemp % n);
         let next = sample_at(samples, (itemp + 1) % n);
@@ -447,8 +447,11 @@ impl Klatt {
             if self.nopen < 40 {
                 self.nopen = 40;
             }
-            self.pulse_shape_b =
-                f64::from(B0.get((self.nopen - 40) as usize).copied().unwrap_or(27));
+            self.pulse_shape_b = f64::from(
+                B0.get(sat::<i64, usize>(self.nopen - 40))
+                    .copied()
+                    .unwrap_or(27),
+            );
             self.pulse_shape_a = (self.pulse_shape_b * self.nopen as f64) * 0.333;
             let temp = SAMRATE / self.nopen;
             let mut gl = self.rsn[RGL];
@@ -458,7 +461,7 @@ impl Klatt {
             self.rsn[RGL] = gl;
             let temp = self.t0 - self.nopen;
             if i64::from(self.kt_frame.kskew) > temp {
-                self.kt_frame.kskew = temp as i32;
+                self.kt_frame.kskew = wrap_i32(temp);
             }
             let kskew = i64::from(self.kt_frame.kskew);
             self.skew = if self.skew >= 0 { kskew } else { -kskew };
@@ -557,7 +560,7 @@ impl Klatt {
         room: usize,
     ) -> (Vec<i32>, bool) {
         self.flutter();
-        let mut out_samples = Vec::with_capacity(self.nspfr.max(0) as usize);
+        let mut out_samples = Vec::with_capacity(sat::<i64, usize>(self.nspfr));
         self.ns = 0;
         while self.ns < self.nspfr {
             out_samples.push(self.parwave_sample(rand, amplitude, mix));
@@ -592,11 +595,11 @@ impl Klatt {
         glotout += aspiration;
         par_glotout += aspiration;
         let out = self.cascade_parallel(glotout, par_glotout, frics);
-        let mut temp = f64::from((out * f64::from(amplitude) * self.amp_gain0) as i32);
+        let mut temp = f64::from(sat::<f64, i32>(out * f64::from(amplitude) * self.amp_gain0));
         if let Some(z2) = mix() {
             temp += f64::from(z2);
         }
-        self.apply_fades(temp) as i32
+        sat(self.apply_fades(temp))
     }
 
     fn cascade_parallel(&mut self, glotout: f64, par_glotout: f64, frics: f64) -> f64 {
@@ -678,13 +681,13 @@ impl Klatt {
         let peaks = self.peaks.iter_mut().zip(formants).enumerate();
         for (ix, (p, ((&f1, &f2), (&scale, &add)))) in peaks.take(6).skip(1) {
             p.freq1 = f64::from(i32::from(f1) * scale) / 256.0 + f64::from(add);
-            p.freq = p.freq1 as i32;
+            p.freq = sat(p.freq1);
             let next = f64::from(i32::from(f2) * scale) / 256.0 + f64::from(add);
             p.freq_inc = ((next - p.freq1) * f64::from(STEPSIZE)) / len;
             let bws = (fr1.bw.get(ix), fr2.bw.get(ix), v.width.get(ix));
             if let (Some(&bw1), Some(&bw2), Some(&width)) = bws {
                 p.bw1 = f64::from(i32::from(bw1) * 2) * (f64::from(width) / 256.0);
-                p.bw = p.bw1 as i32;
+                p.bw = sat(p.bw1);
                 let next = f64::from(i32::from(bw2) * 2);
                 p.bw_inc = ((next - p.bw1) * f64::from(STEPSIZE)) / len;
             }
@@ -701,7 +704,7 @@ impl Klatt {
         let (first, next) = (nz(fr1), nz(fr2));
         let p0 = &mut self.peaks[0];
         p0.freq1 = first;
-        p0.freq = first as i32;
+        p0.freq = sat(first);
         p0.freq_inc = ((next - first) * f64::from(STEPSIZE)) / len;
         p0.bw1 = 89.0;
         p0.bw = 89;
@@ -714,11 +717,11 @@ impl Klatt {
                 .zip(fr1.klatt_ap.iter().zip(&fr2.klatt_ap));
             for (p, ((&bp1, &bp2), (&ap1, &ap2))) in self.peaks.iter_mut().zip(bands).skip(1) {
                 p.bp1 = f64::from(i32::from(bp1) * 4);
-                p.bp = p.bp1 as i32;
+                p.bp = sat(p.bp1);
                 let next = f64::from(i32::from(bp2) * 4);
                 p.bp_inc = ((next - p.bp1) * f64::from(STEPSIZE)) / len;
                 p.ap1 = f64::from(ap1);
-                p.ap = p.ap1 as i32;
+                p.ap = sat(p.ap1);
                 let next = f64::from(ap2);
                 p.ap_inc = ((next - p.ap1) * f64::from(STEPSIZE)) / len;
             }
@@ -770,18 +773,18 @@ impl Klatt {
     fn advance(&mut self) {
         for p in &mut self.peaks {
             p.freq1 += p.freq_inc;
-            p.freq = p.freq1 as i32;
+            p.freq = sat(p.freq1);
             p.bw1 += p.bw_inc;
-            p.bw = p.bw1 as i32;
+            p.bw = sat(p.bw1);
             p.bp1 += p.bp_inc;
-            p.bp = p.bp1 as i32;
+            p.bp = sat(p.bp1);
             p.ap1 += p.ap_inc;
-            p.ap = p.ap1 as i32;
+            p.ap = sat(p.ap1);
         }
         let params = self.klattp1.iter_mut().zip(&mut self.klattp);
         for ((p1, p), inc) in params.zip(&self.klattp_inc) {
             *p1 += inc;
-            *p = *p1 as i32;
+            *p = sat(*p1);
         }
     }
 

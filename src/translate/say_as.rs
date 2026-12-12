@@ -1,8 +1,6 @@
 //! `<say-as>` as C `TranslateClause` reads it: the `Y` embedded command switches how the
 //! characters after it are cut into words (`option_sayas2`), and how each word is spoken
 //! (`option_sayas`).
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::{tokenize_marked, NumberGrammar, NumberToken, Token};
 
 const CHARS_GROUP: i32 = 0x10;

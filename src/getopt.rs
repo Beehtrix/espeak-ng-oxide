@@ -1,8 +1,7 @@
 //! A GNU `getopt_long` emulation for the command-line front end: option
 //! permutation, `--` termination, unique-prefix abbreviations of long options,
 //! clustered short options, and glibc's diagnostics.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
+use crate::cast::sat;
 use std::ffi::{OsStr, OsString};
 
 /// Whether a long option takes an argument.
@@ -238,7 +237,7 @@ pub fn atoi(s: &str) -> i32 {
         .fold(0i64, |acc, d| {
             (acc * 10 + i64::from(d - b'0')).min(i64::from(i32::MAX))
         });
-    (if neg { -n } else { n }) as i32
+    sat(if neg { -n } else { n })
 }
 
 #[cfg(test)]

@@ -1,6 +1,4 @@
 //! `SetSpeed` from `setlengths.c` (without libsonic).
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::voice::WVoice;
 
 const RATE_MIN: i32 = 80;

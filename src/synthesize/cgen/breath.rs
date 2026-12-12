@@ -1,8 +1,7 @@
 //! Breath noise from `wavegen.c` (`InitBreath`, `SetBreath`, `ApplyBreath`)
 //! and the `espeak_rand` generator it draws from.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::voice::WVoice;
+use crate::cast::sat;
 
 const N_PEAKS: usize = 9;
 const SAMPLERATE: f64 = 22050.0;
@@ -111,7 +110,7 @@ impl Breath {
         let mut value: i32 = 0;
         for (ix, breath, _, res) in self.breath_peaks(voice) {
             let amp = breath.wrapping_mul(peak_height(ix) >> 14);
-            value = value.wrapping_add((res.step(noise) as i32).wrapping_mul(amp));
+            value = value.wrapping_add(sat::<f64, i32>(res.step(noise)).wrapping_mul(amp));
         }
         value
     }

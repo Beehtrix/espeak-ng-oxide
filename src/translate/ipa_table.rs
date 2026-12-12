@@ -3,7 +3,6 @@
 //! Maps internal phoneme codes to their Unicode IPA representations.
 //! Language-specific overrides (e.g. French ʁ, English schwa) are handled
 //! here alongside the general mnemonic-based lookup.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 //
 // Derived from querying:
 //   espeak-ng -v en -q --ipa "[[<mnemonic>]]"
@@ -34,6 +33,8 @@
 //   16..26         = various
 //   27 PAUSE_CLAUSE
 //   28..33         = vowel type marks
+
+use crate::cast::wrap_u8;
 
 /// The Kirshenbaum-to-IPA array from dictionary.c, indexed by `char - 0x20`.
 /// Entries are Unicode codepoints (u32).
@@ -67,16 +68,16 @@ pub fn encode_utf8(cp: u32, buf: &mut Vec<u8>) {
         return;
     }
     if cp < 0x80 {
-        buf.push(cp as u8);
+        buf.push(wrap_u8(cp));
     } else if cp < 0x800 {
-        buf.push(0xc0 | (cp >> 6) as u8);
+        buf.push(0xc0 | wrap_u8(cp >> 6));
         buf.push(0x80 | (cp & 0x3f) as u8);
     } else if cp < 0x10000 {
-        buf.push(0xe0 | (cp >> 12) as u8);
+        buf.push(0xe0 | wrap_u8(cp >> 12));
         buf.push(0x80 | ((cp >> 6) & 0x3f) as u8);
         buf.push(0x80 | (cp & 0x3f) as u8);
     } else {
-        buf.push(0xf0 | (cp >> 18) as u8);
+        buf.push(0xf0 | wrap_u8(cp >> 18));
         buf.push(0x80 | ((cp >> 12) & 0x3f) as u8);
         buf.push(0x80 | ((cp >> 6) & 0x3f) as u8);
         buf.push(0x80 | (cp & 0x3f) as u8);

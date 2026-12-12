@@ -4,8 +4,6 @@
 //! pushes a frame and the `n--` that pops one change a copy. The frame is
 //! written at `frames[n]`, but the real depth stays at its initial 1. This port
 //! keeps that behaviour (see [`VoiceStack::depth`]).
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::attrs::{attr_copy, attr_lookup, attr_number, get_ssml_attribute};
 use crate::voices::select::{select_voice, sorted_voices, voice_by_name, VoiceRequest};
 use crate::voices::VoiceEntry;

@@ -329,6 +329,7 @@ dependencies = [
  "espeak-ng-oxide-data-phonemes",
  "libc",
  "libsonic",
+ "num-traits",
  "rayon",
  "thiserror",
  "tokio",

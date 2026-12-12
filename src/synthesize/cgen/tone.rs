@@ -1,7 +1,5 @@
 //! `CalcPitches_Tone` from `intonation.c`: pitch from the tone phoneme of each
 //! syllable, with the sandhi rules of Vietnamese, Mandarin and Hakka.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::langtab::ToneLang;
 use super::phlist::{Ph, ToneEnv, SFLAG_SYLLABLE};
 use crate::phoneme::{PhonemeData, PhonemeTab, PHON_DEFAULTTONE, PH_PAUSE, PH_VOWEL};
