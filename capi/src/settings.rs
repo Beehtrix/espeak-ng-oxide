@@ -229,6 +229,13 @@ mod tests {
         repo_data::load_from(&dir, |d| Ok::<_, String>(d.to_path_buf()))
     }
 
+    /// Serializes with the C API tests: `build_engine` writes the process-wide synthesis state.
+    fn turn() -> std::sync::MutexGuard<'static, ()> {
+        crate::panic_tests::TURN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn markup(switched: Vec<bool>) -> Rendered {
         Rendered {
             clauses: Vec::new(),
@@ -296,6 +303,7 @@ mod tests {
         let Some(data) = data_dir() else {
             return;
         };
+        let _turn = turn();
         let mut s = Settings::new(data);
         assert!(s.set_param(PARAM_INTONATION, 2, false));
         let engine = s.build_engine().expect("engine");
@@ -310,6 +318,7 @@ mod tests {
         let Some(data) = data_dir() else {
             return;
         };
+        let _turn = turn();
         let mut s = Settings::new(data);
         assert!(s.set_param(PARAM_INTONATION, 256, false));
         s.set_tone_flags(2);
@@ -354,6 +363,7 @@ mod tests {
         let Some(data) = data_dir() else {
             return;
         };
+        let _turn = turn();
         let voice_file = TempVoiceFile(std::env::temp_dir().join(format!(
             "espeak_oxide_capi_intonation_{}",
             std::process::id()
