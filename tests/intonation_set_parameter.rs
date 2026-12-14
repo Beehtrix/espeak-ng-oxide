@@ -7,7 +7,15 @@
 #[path = "common/scratch.rs"]
 mod scratch;
 
+mod repo_data;
+
 use espeak_ng::{EspeakNg, Parameter};
+
+/// An `en` engine on the repository's data, or `None` when the checkout has none: an
+/// `ESPEAK_DATA_PATH` pointing at another installation cannot change what is asserted.
+fn engine() -> Option<EspeakNg> {
+    repo_data::load(|dir| EspeakNg::with_data_dir("en", dir))
+}
 
 const HELLO: &str = "Hello world. How are you today?";
 const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
@@ -19,8 +27,8 @@ enum Op {
     File,
 }
 
-fn samples(ops: &[Op], text: &str) -> usize {
-    let mut e = EspeakNg::new("en").expect("create the en engine");
+fn samples(ops: &[Op], text: &str) -> Option<usize> {
+    let mut e = engine()?;
     let (warm, _) = e.synth("x").expect("warm-up synthesis");
     assert!(!warm.is_empty(), "warm-up synthesis produced no samples");
     e.set_rand_seed(1);
@@ -47,16 +55,12 @@ fn samples(ops: &[Op], text: &str) -> usize {
         .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
     let n = e.synth(text).expect("synthesis").0.len();
     assert!(n > 0, "{text:?} produced no samples");
-    n
+    Some(n)
 }
 
 #[test]
 fn intonation_parameter_matches_c() {
     use Op::{File as F, Intonation as I, Voice as V};
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
-        return;
-    }
     let rows: &[(&[Op], &str, usize)] = &[
         (&[], HELLO, 41509),
         (&[I(1)], HELLO, 41748),
@@ -98,12 +102,10 @@ fn intonation_parameter_matches_c() {
         (&[V("en+robosoft2")], "<voice name=\"pl\">tak</voice> This is VERY IMPORTANT news for everyone here.", 55553),
     ];
     for (ops, text, want) in rows {
-        assert_eq!(
-            samples(ops, text),
-            *want,
-            "{text:?} after {} ops",
-            ops.len()
-        );
+        let Some(got) = samples(ops, text) else {
+            return;
+        };
+        assert_eq!(got, *want, "{text:?} after {} ops", ops.len());
     }
 }
 
@@ -111,22 +113,19 @@ fn intonation_parameter_matches_c() {
 /// `espeak_SetParameter(espeakINTONATION, 256)` and a `<voice xml:lang="pl">` (`intonation 2`).
 #[test]
 fn restored_tone_flags_leave_the_parameter_value() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
+    let (Some(mut e), Some(mut fresh)) = (engine(), engine()) else {
         return;
-    }
-    let mut e = EspeakNg::new("en").expect("create the en engine");
+    };
     e.set_parameter(Parameter::Intonation, 256);
     e.set_intonation_state(None, 2);
     assert_eq!(e.get_parameter(Parameter::Intonation), 256);
-    let mut fresh = EspeakNg::new("en").expect("create the en engine");
     fresh.set_intonation_state(None, 2);
     assert_eq!(fresh.get_parameter(Parameter::Intonation), 0);
 }
 
 /// The samples of the last of `texts`, spoken one call after another on one engine.
-fn last_of_calls(ops: &[Op], texts: &[&str]) -> usize {
-    let mut e = EspeakNg::new("en").expect("create the en engine");
+fn last_of_calls(ops: &[Op], texts: &[&str]) -> Option<usize> {
+    let mut e = engine()?;
     e.set_rand_seed(1);
     e.set_no_final_pause(true);
     for op in ops {
@@ -143,7 +142,7 @@ fn last_of_calls(ops: &[Op], texts: &[&str]) -> usize {
         e.set_markup(text.starts_with('<'));
         last = e.synth(text).expect("synthesis").0.len();
     }
-    last
+    Some(last)
 }
 
 /// The `intonation` keyword of a voice selected inside the text of a call stays in
@@ -152,10 +151,6 @@ fn last_of_calls(ops: &[Op], texts: &[&str]) -> usize {
 #[test]
 fn voice_in_the_text_leaves_its_intonation_flags_for_the_next_call() {
     use Op::{Intonation as I, Voice as V};
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
-        return;
-    }
     let pl = "<voice xml:lang=\"pl\">tak</voice>";
     let m5 = "<voice name=\"en+m5\">tak</voice>";
     let robosoft = "<voice name=\"en+robosoft2\">tak</voice>";
@@ -168,7 +163,10 @@ fn voice_in_the_text_leaves_its_intonation_flags_for_the_next_call() {
         (&[V("en+robosoft2")], en, 48988),
     ];
     for (ops, tag, want) in rows {
-        assert_eq!(last_of_calls(ops, &[tag, CAPS]), *want, "{tag:?}");
+        let Some(got) = last_of_calls(ops, &[tag, CAPS]) else {
+            return;
+        };
+        assert_eq!(got, *want, "{tag:?}");
     }
 }
 
@@ -176,23 +174,21 @@ fn voice_in_the_text_leaves_its_intonation_flags_for_the_next_call() {
 /// selected next (`en`), and reach the next input of one stream.  Counts from espeak-ng `f0fb11a8`.
 #[test]
 fn markup_voice_flags_survive_a_keyword_free_voice_and_the_next_streamed_input() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
-        return;
-    }
     let pl = "<voice xml:lang=\"pl\">tak</voice>";
-    let engine = || {
-        let mut e = EspeakNg::new("en").expect("create the en engine");
+    let configured = || {
+        let mut e = engine()?;
         e.set_rand_seed(1);
         e.set_no_final_pause(true);
         e.set_parameter(Parameter::Intonation, 0x100);
         e.globals()
             .restore(&espeak_ng::synthesize::cgen::SynthGlobals::default());
-        e
+        Some(e)
     };
 
     // `Intonation(256)`, the `pl` markup, `set_voice("en")`, then capitals.
-    let mut e = engine();
+    let Some(mut e) = configured() else {
+        return;
+    };
     e.set_markup(true);
     e.synth(pl).expect("synthesis");
     e.set_voice("en");
@@ -200,7 +196,9 @@ fn markup_voice_flags_survive_a_keyword_free_voice_and_the_next_streamed_input()
     assert_eq!(e.synth(CAPS).expect("synthesis").0.len(), 55480);
 
     // The same two inputs as one stream: 6931 + 55480, as two separate calls give.
-    let mut e = engine();
+    let Some(mut e) = configured() else {
+        return;
+    };
     e.set_markup(true);
     let mut n = 0;
     e.synth_streaming_texts(&[pl, CAPS], |chunk, _| {
@@ -218,12 +216,10 @@ fn markup_voice_flags_survive_a_keyword_free_voice_and_the_next_streamed_input()
 /// clauses, so the test pins the state, not a C sample count.
 #[test]
 fn a_stopped_markup_stream_keeps_the_later_inputs_voice() {
-    if !std::path::Path::new("espeak-ng-data/en_dict").exists() {
-        eprintln!("[SKIP] espeak-ng-data/en_dict not found");
-        return;
-    }
     let pl = "<voice xml:lang=\"pl\">tak</voice>";
-    let mut e = EspeakNg::new("en").expect("create the en engine");
+    let Some(mut e) = engine() else {
+        return;
+    };
     e.set_rand_seed(1);
     e.set_no_final_pause(true);
     e.set_parameter(Parameter::Intonation, 0x100);

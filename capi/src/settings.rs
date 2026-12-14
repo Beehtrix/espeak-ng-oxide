@@ -166,6 +166,9 @@ impl Settings {
         self.intonation = Some(Intonation { group, tone_flags });
     }
 
+    /// Builds an engine from these settings.
+    ///
+    /// Side effect: it clears the tone flags in the process-wide synthesis state.
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
         engine.set_voice_file(self.voice_file.clone());
@@ -281,7 +284,7 @@ mod tests {
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("espeak-ng-data");
-        if !data.join("en_dict").exists() {
+        if !data.is_dir() {
             return;
         }
         let mut s = Settings::new(data);
@@ -297,7 +300,7 @@ mod tests {
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("espeak-ng-data");
-        if !data.join("en_dict").exists() {
+        if !data.is_dir() {
             return;
         }
         let mut s = Settings::new(data);
@@ -343,7 +346,7 @@ mod tests {
         let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("espeak-ng-data");
-        if !data.join("en_dict").exists() {
+        if !data.is_dir() {
             return;
         }
         let voice_file = TempVoiceFile(std::env::temp_dir().join(format!(
