@@ -3,7 +3,6 @@
 //! A letter such as `é` has no name of its own: it is spoken as the name of its
 //! base letter plus the name of its accent (`e` + "acute"), both taken from
 //! the language's dictionary (`_e`, `_acu`).
-
 const M_LIGATURE: u16 = 0x8000;
 
 pub const M_NAME: u16 = 0;
@@ -355,45 +354,58 @@ pub struct AccentSpec {
     pub accent2: Option<&'static str>,
 }
 
-fn base_letter(code: u16) -> u32 {
+fn base_letter(code: u16) -> Option<u32> {
     let n = code + 59;
     if n < u16::from(b'a') {
-        NON_ASCII[usize::from(n - 59)]
+        NON_ASCII.get(usize::from(code)).copied()
     } else {
-        u32::from(n)
+        Some(u32::from(n))
     }
+}
+
+fn accent_name(ix: u16) -> Option<(&'static str, bool)> {
+    ACCENT_NAMES.get(usize::from(ix)).copied()
+}
+
+fn second_accent(ix: u16) -> Option<Option<&'static str>> {
+    match ix {
+        0 => Some(None),
+        _ => accent_name(ix).map(|(key, _)| Some(key)),
+    }
+}
+
+fn letter_data(letter: u32) -> Option<u16> {
+    let (table, first): (&[u16], u32) = match letter {
+        0xe0..=0x17e => (&LETTER_ACCENTS_0E0, 0xe0),
+        0x250..=0x2a8 => (&LETTER_ACCENTS_250, 0x250),
+        _ => return None,
+    };
+    let ix = usize::try_from(letter - first).ok()?;
+    table.get(ix).copied().filter(|&data| data != 0)
 }
 
 /// The table entry for `letter`, or `None` when it is a capital, has no entry
 /// or is only a letter name (`M_NAME`).
 pub fn accent_spec(letter: u32) -> Option<AccentSpec> {
-    let data = match letter {
-        0xe0..=0x17e => LETTER_ACCENTS_0E0[(letter - 0xe0) as usize],
-        0x250..=0x2a8 => LETTER_ACCENTS_250[(letter - 0x250) as usize],
-        _ => 0,
-    };
-    if data == 0 {
-        return None;
-    }
-    let basic = base_letter(data & 0x3f);
-    let name = |ix: u16| ACCENT_NAMES[usize::from(ix)];
+    let data = letter_data(letter)?;
+    let basic = base_letter(data & 0x3f)?;
     if data & M_LIGATURE != 0 {
-        let second = base_letter((data >> 6) & 0x3f);
-        let accent2 = (data >> 12) & 7;
         return Some(AccentSpec {
             basic,
-            second: Some(second),
-            accent1: name(0),
-            accent2: (accent2 != 0).then(|| name(accent2).0),
+            second: Some(base_letter((data >> 6) & 0x3f)?),
+            accent1: accent_name(0)?,
+            accent2: second_accent((data >> 12) & 7)?,
         });
     }
     let accent1 = (data >> 6) & 0x1f;
-    let accent2 = (data >> 11) & 0xf;
-    (accent1 != 0).then(|| AccentSpec {
+    if accent1 == 0 {
+        return None;
+    }
+    Some(AccentSpec {
         basic,
         second: None,
-        accent1: name(accent1),
-        accent2: (accent2 != 0).then(|| name(accent2).0),
+        accent1: accent_name(accent1)?,
+        accent2: second_accent((data >> 11) & 0xf)?,
     })
 }
 

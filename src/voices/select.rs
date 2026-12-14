@@ -50,19 +50,17 @@ fn entry_name(v: &VoiceEntry) -> &str {
 /// `espeak_ListVoices`' order: primary language, priority, name.
 pub fn sorted_voices(list: &[VoiceEntry]) -> Vec<&VoiceEntry> {
     let mut out: Vec<&VoiceEntry> = list.iter().filter(|v| !v.languages.is_empty()).collect();
-    out.sort_by(|a, b| {
-        (
-            a.languages[0].0.as_bytes(),
-            a.languages[0].1,
-            entry_name(a).as_bytes(),
-        )
-            .cmp(&(
-                b.languages[0].0.as_bytes(),
-                b.languages[0].1,
-                entry_name(b).as_bytes(),
-            ))
-    });
+    out.sort_by(|a, b| list_order_key(a).cmp(&list_order_key(b)));
     out
+}
+
+fn list_order_key(v: &VoiceEntry) -> (Option<(&[u8], u8)>, &[u8]) {
+    (
+        v.languages
+            .first()
+            .map(|(code, priority)| (code.as_bytes(), *priority)),
+        entry_name(v).as_bytes(),
+    )
 }
 
 /// C `SelectVoiceByName`: the voice name, else its file path, else the last component of its path.
@@ -164,7 +162,7 @@ fn language_parts(language: &str) -> (Vec<u8>, i32) {
     let parts = if bytes.is_empty() {
         0
     } else {
-        1 + bytes.iter().filter(|&&b| b == b'-').count() as i32
+        super::part_count(language)
     };
     (bytes, parts)
 }

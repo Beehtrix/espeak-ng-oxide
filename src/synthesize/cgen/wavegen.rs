@@ -3,6 +3,7 @@
 use super::breath::Breath;
 use super::klatt::{Klatt, KlattCmd, KlattWdata};
 use super::splayer::{self, Frame, LibcRand, SpeechPlayer};
+use crate::cast::{sat, wrap_i16, wrap_i32, wrap_u16};
 
 /// The samples in C's output buffer, which `parwave` stops at: 60 ms at 22.05 kHz.
 const KLATT_BUFFER_SAMPLES: usize = 1324;
@@ -219,7 +220,10 @@ pub struct Wavegen {
 
 fn env_table(env: Env, phondata: &[u8]) -> &[u8] {
     match env {
-        Env::Builtin(ix) => &ENVELOPE_DATA[ix.min(ENVELOPE_DATA.len() - 1)][..],
+        Env::Builtin(ix) => ENVELOPE_DATA
+            .get(ix)
+            .or(ENVELOPE_DATA.last())
+            .map_or(&[], |e| e.as_slice()),
         Env::Data(off) => phondata
             .get(off..off + 128)
             .unwrap_or(&ENVELOPE_DATA[0][..]),
@@ -304,10 +308,13 @@ impl Wavegen {
     }
 
     fn get_amplitude(&mut self) -> i32 {
-        const AMP_EMPHASIS: [i32; 5] = [16, 16, 10, 16, 22];
         let amp = self.embedded_value[EMBED_A] * 55 / 100;
-        let f = self.embedded_value[EMBED_F].clamp(0, 4) as usize;
-        self.general_amplitude = amp * AMP_EMPHASIS[f] / 16;
+        let emphasis = match self.embedded_value[EMBED_F].clamp(0, 4) {
+            2 => 10,
+            4 => 22,
+            _ => 16,
+        };
+        self.general_amplitude = amp * emphasis / 16;
         self.general_amplitude
     }
 
@@ -323,9 +330,12 @@ impl Wavegen {
         volume_set: bool,
     ) {
         let volume_set = volume_set || embedded_value[EMBED_A] != self.embedded_value[EMBED_A];
-        for ix in [EMBED_S, EMBED_S2, EMBED_P, EMBED_A, EMBED_R] {
-            self.embedded_value[ix] = embedded_value[ix];
-        }
+        let ev = &mut self.embedded_value;
+        ev[EMBED_S] = embedded_value[EMBED_S];
+        ev[EMBED_S2] = embedded_value[EMBED_S2];
+        ev[EMBED_P] = embedded_value[EMBED_P];
+        ev[EMBED_A] = embedded_value[EMBED_A];
+        ev[EMBED_R] = embedded_value[EMBED_R];
         if volume_set {
             self.get_amplitude();
         }
@@ -375,7 +385,10 @@ impl Wavegen {
 
     fn set_echo(&mut self) {
         self.voicing = self.voice.voicing;
-        let mut delay = self.voice.echo_delay.clamp(0, N_ECHO_BUF as i32 - 1);
+        let mut delay = self
+            .voice
+            .echo_delay
+            .clamp(0, sat::<usize, i32>(N_ECHO_BUF) - 1);
         let mut amp = self.voice.echo_amp.min(100);
         self.echo_buf.iter_mut().for_each(|s| *s = 0);
         self.echo_tail = 0;
@@ -387,12 +400,12 @@ impl Wavegen {
             amp = 0;
         }
         self.echo_head = (delay * SAMPLERATE / 1000) as usize;
-        self.echo_length = self.echo_head as i32;
+        self.echo_length = sat(self.echo_head);
         if amp == 0 {
             self.echo_length = 0;
         }
         if amp > 20 {
-            self.echo_length = self.echo_head as i32 * 2;
+            self.echo_length = sat::<usize, i32>(self.echo_head) * 2;
         }
         self.echo_amp = amp;
         self.general_amplitude = self.get_amplitude();
@@ -406,8 +419,9 @@ impl Wavegen {
         } else {
             256
         };
-        for ix in 0..=5 {
-            self.voice.freq[ix] = self.voice.freq2[ix] * factor / 256;
+        let v = &mut self.voice;
+        for (f, &f2) in v.freq.iter_mut().zip(&v.freq2).take(6) {
+            *f = f2 * factor / 256;
         }
         let factor = self.embedded_value[EMBED_T] * 3;
         self.voice.height[0] = self.voice.height2[0] * (256 - factor * 2) / 256;
@@ -422,13 +436,14 @@ impl Wavegen {
             0x40 => 1,
             _ => 0,
         };
-        if command < N_EMBEDDED_VALUES {
+        let mut slots = self.embedded_value.iter_mut().zip(&EMBEDDED_MAX);
+        if let Some((slot, &max)) = slots.nth(command) {
             let v = if sign == 0 {
                 value
             } else {
-                self.embedded_value[command].saturating_add(value.saturating_mul(sign))
+                slot.saturating_add(value.saturating_mul(sign))
             };
-            self.embedded_value[command] = v.clamp(0, EMBEDDED_MAX[command].max(0));
+            *slot = v.clamp(0, max.max(0));
         }
         match command {
             EMBED_T => {
@@ -454,9 +469,13 @@ impl Wavegen {
 
     fn peaks_to_harmspect(&mut self, pitch: i32, which: usize, control: i32) -> i32 {
         let nhp = self.voice.n_harmonic_peaks as usize;
-        let mut hmax = (self.peaks[nhp].freq.wrapping_add(self.peaks[nhp].right)) / pitch;
-        if hmax >= MAX_HARMONIC as i32 {
-            hmax = MAX_HARMONIC as i32 - 1;
+        let top = self
+            .peaks
+            .get(nhp)
+            .map_or(0, |p| p.freq.wrapping_add(p.right));
+        let mut hmax = top / pitch;
+        if hmax >= sat::<usize, i32>(MAX_HARMONIC) {
+            hmax = sat::<usize, i32>(MAX_HARMONIC) - 1;
         }
         let hmax_samplerate = (((SAMPLERATE * 19) / 40) << 16) / pitch;
         hmax = hmax.min(hmax_samplerate);
@@ -464,34 +483,48 @@ impl Wavegen {
         let mut htab = [0i32; MAX_HARMONIC];
         self.add_peak_shapes(&mut htab, pitch, nhp, shape);
         add_bass(&mut htab, self.peaks[1].height, pitch);
-        for pk in nhp + 1..N_PEAKS {
-            let x = self.peaks[pk].height >> 14;
-            self.peak_height[pk] = x.wrapping_mul(x).wrapping_mul(5) / 2;
+        let upper = self
+            .peaks
+            .iter()
+            .zip(&mut self.peak_height)
+            .zip(&mut self.peak_harmonic);
+        for ((p, height), harmonic) in upper.skip(nhp + 1) {
+            let x = p.height >> 14;
+            *height = x.wrapping_mul(x).wrapping_mul(5) / 2;
             if control == 0 {
-                self.peak_harmonic[pk] = self.peaks[pk].freq / pitch;
+                *harmonic = p.freq / pitch;
             }
-            if self.peak_harmonic[pk] >= hmax_samplerate {
-                self.peak_height[pk] = 0;
+            if *harmonic >= hmax_samplerate {
+                *height = 0;
             }
         }
         let mut f: i32 = 0;
         for slot in htab.iter_mut().take(hmax.max(0) as usize + 1) {
             let x = *slot >> 15;
             *slot = x.wrapping_mul(x) >> 8;
-            let ix = f >> 19;
-            if ix < N_TONE_ADJUST {
-                *slot = slot.wrapping_mul(self.voice.tone_adjust[ix as usize] as i32) >> 13;
+            let adjust = usize::try_from(f >> 19)
+                .ok()
+                .filter(|&ix| ix < N_TONE_ADJUST as usize)
+                .and_then(|ix| self.voice.tone_adjust.get(ix));
+            if let Some(&adjust) = adjust {
+                *slot = slot.wrapping_mul(i32::from(adjust)) >> 13;
             }
             f = f.wrapping_add(pitch);
         }
         htab[1] = htab[1].wrapping_mul(self.option_harmonic1) / 8;
-        if control & 1 != 0 {
-            for (h, inc) in self.harm_inc.iter_mut().enumerate().take(N_LOWHARM).skip(1) {
-                *inc = htab[h].wrapping_sub(self.hspect[self.harmspect][h]) >> 3;
+        let prev = self.hspect.get(self.harmspect).filter(|_| control & 1 != 0);
+        if let Some(prev) = prev {
+            let incs = self.harm_inc.iter_mut().zip(&htab).zip(prev);
+            for ((inc, &new), &old) in incs.skip(1) {
+                *inc = new.wrapping_sub(old) >> 3;
             }
         }
-        let n = (hmax.max(0) as usize + 1).min(MAX_HARMONIC);
-        self.hspect[which][..n].copy_from_slice(&htab[..n]);
+        if let Some(spect) = self.hspect.get_mut(which) {
+            let n = hmax.max(0) as usize + 1;
+            for (dst, &src) in spect.iter_mut().zip(&htab).take(n) {
+                *dst = src;
+            }
+        }
         hmax
     }
 
@@ -511,16 +544,14 @@ impl Wavegen {
             let mut h = (p.freq.wrapping_sub(p.left) / pitch + 1).max(1);
             let mut f = pitch.wrapping_mul(h);
             while f < fp && (h as usize) < MAX_HARMONIC {
-                let ix = (fp.wrapping_sub(f) / (p.left >> 8).max(1)).clamp(0, 256) as usize;
-                htab[h as usize] =
-                    htab[h as usize].wrapping_add((shape[ix] as i32).wrapping_mul(p.height));
+                let ix = fp.wrapping_sub(f) / (p.left >> 8).max(1);
+                add_shape(htab, h, shape, ix, p.height);
                 h += 1;
                 f = f.wrapping_add(pitch);
             }
             while f < fhi && (h as usize) < MAX_HARMONIC {
-                let ix = (f.wrapping_sub(fp) / (p.right >> 8).max(1)).clamp(0, 256) as usize;
-                htab[h as usize] =
-                    htab[h as usize].wrapping_add((shape[ix] as i32).wrapping_mul(p.height));
+                let ix = f.wrapping_sub(fp) / (p.right >> 8).max(1);
+                add_shape(htab, h, shape, ix, p.height);
                 h += 1;
                 f = f.wrapping_add(pitch);
             }
@@ -531,13 +562,16 @@ impl Wavegen {
         self.wdata.pitch_ix += self.wdata.pitch_inc;
         let ix = (self.wdata.pitch_ix >> 8).min(127) as usize;
         let env = env_table(self.wdata.pitch_env, phondata);
-        let x = env[ix] as i32 * self.wdata.pitch_range;
+        let x = env.get(ix).map_or(0, |&e| i32::from(e)) * self.wdata.pitch_range;
         self.wdata.pitch = (x >> 8) + self.wdata.pitch_base;
         self.amp_ix += self.amp_inc;
         if self.flutter_ix >= N_FLUTTER * 64 {
             self.flutter_ix = 0;
         }
-        let x = (FLUTTER_TAB[(self.flutter_ix >> 6) as usize] as i32 - 0x80) * self.flutter_amp;
+        let x = usize::try_from(self.flutter_ix >> 6)
+            .ok()
+            .and_then(|ix| FLUTTER_TAB.get(ix))
+            .map_or(0, |&f| (i32::from(f) - 0x80) * self.flutter_amp);
         self.flutter_ix += 64;
         self.wdata.pitch += x;
         if self.wdata.pitch < 102400 {
@@ -554,16 +588,16 @@ impl Wavegen {
         for (ix, p) in self.peaks.iter_mut().enumerate().take(8) {
             if ix < 7 {
                 p.freq1 += p.freq_inc;
-                p.freq = p.freq1 as i32;
+                p.freq = sat(p.freq1);
             }
             p.height1 += p.height_inc;
-            p.height = (p.height1 as i32).max(0);
+            p.height = sat::<f64, i32>(p.height1).max(0);
             if ix <= nhp {
                 p.left1 += p.left_inc;
-                p.left = p.left1 as i32;
+                p.left = sat(p.left1);
                 if ix < 3 {
                     p.right1 += p.right_inc;
-                    p.right = p.right1 as i32;
+                    p.right = sat(p.right1);
                 } else {
                     p.right = p.left;
                 }
@@ -584,13 +618,18 @@ impl Wavegen {
         self.end_wave = if next_is_spect { 0 } else { 1 };
         self.modulation_type = modn & 0xff;
         self.glottal_flag = 0;
+        let row = ((modn >> 8) & 3) as usize;
         if modn & 0x400 != 0 {
             self.glottal_flag = 3;
-            self.glottal_reduce = GLOTTAL_REDUCE_TAB1[((modn >> 8) & 3) as usize];
+            if let Some(&reduce) = GLOTTAL_REDUCE_TAB1.get(row) {
+                self.glottal_reduce = reduce;
+            }
         }
         if modn & 0x800 != 0 {
             self.glottal_flag = 4;
-            self.glottal_reduce = GLOTTAL_REDUCE_TAB2[((modn >> 8) & 3) as usize];
+            if let Some(&reduce) = GLOTTAL_REDUCE_TAB2.get(row) {
+                self.glottal_reduce = reduce;
+            }
         }
         let mut length2 = (length + STEPSIZE / 2) & !0x3f;
         if length2 == 0 {
@@ -608,32 +647,41 @@ impl Wavegen {
         let step = STEPSIZE as f64;
         self.peaks[7].freq = (7800 * v.freq[7] + v.freqadd[7] * 256) << 8;
         self.peaks[8].freq = (9000 * v.freq[8] + v.freqadd[8] * 256) << 8;
-        for ix in 0..8 {
-            let p = &mut self.peaks[ix];
-            if ix < 7 {
-                p.freq1 = (((fr1.ffreq[ix] as i32) * v.freq[ix] + v.freqadd[ix] * 256) << 8) as f64;
-                p.freq = p.freq1 as i32;
-                let next =
-                    (((fr2.ffreq[ix] as i32) * v.freq[ix] + v.freqadd[ix] * 256) << 8) as f64;
+        let nhp = v.n_harmonic_peaks as usize;
+        for (ix, p) in self.peaks.iter_mut().enumerate().take(8) {
+            let freqs = (fr1.ffreq.get(ix), fr2.ffreq.get(ix));
+            let scale = v.freq.get(ix).zip(v.freqadd.get(ix));
+            if let ((Some(&f1), Some(&f2)), Some((&vf, &add))) = (freqs, scale) {
+                p.freq1 = (((f1 as i32) * vf + add * 256) << 8) as f64;
+                p.freq = sat(p.freq1);
+                let next = (((f2 as i32) * vf + add * 256) << 8) as f64;
                 p.freq_inc = ((next - p.freq1) * (step / 4.0)) / length4;
             }
-            p.height1 = (((fr1.fheight[ix] as i32) * v.height[ix]) << 6) as f64;
-            p.height = p.height1 as i32;
-            let next = (((fr2.fheight[ix] as i32) * v.height[ix]) << 6) as f64;
-            p.height_inc = ((next - p.height1) * step) / length2f;
-            if ix <= 5 && ix <= v.n_harmonic_peaks as usize {
-                p.left1 = (((fr1.fwidth[ix] as i32) * v.width[ix]) << 10) as f64;
-                p.left = p.left1 as i32;
-                let next = (((fr2.fwidth[ix] as i32) * v.width[ix]) << 10) as f64;
-                p.left_inc = ((next - p.left1) * step) / length2f;
-                if ix < 3 {
-                    p.right1 = (((fr1.fright[ix] as i32) * v.width[ix]) << 10) as f64;
-                    p.right = p.right1 as i32;
-                    let next = (((fr2.fright[ix] as i32) * v.width[ix]) << 10) as f64;
-                    p.right_inc = ((next - p.right1) * step) / length2f;
-                } else {
-                    p.right = p.left;
-                }
+            let heights = (fr1.fheight.get(ix), fr2.fheight.get(ix), v.height.get(ix));
+            if let (Some(&h1), Some(&h2), Some(&vh)) = heights {
+                p.height1 = (((h1 as i32) * vh) << 6) as f64;
+                p.height = sat(p.height1);
+                let next = (((h2 as i32) * vh) << 6) as f64;
+                p.height_inc = ((next - p.height1) * step) / length2f;
+            }
+            let widths = (fr1.fwidth.get(ix), fr2.fwidth.get(ix), v.width.get(ix));
+            let (Some(&w1), Some(&w2), Some(&vw)) = widths else {
+                continue;
+            };
+            if ix > nhp {
+                continue;
+            }
+            p.left1 = (((w1 as i32) * vw) << 10) as f64;
+            p.left = sat(p.left1);
+            let next = (((w2 as i32) * vw) << 10) as f64;
+            p.left_inc = ((next - p.left1) * step) / length2f;
+            if let (Some(&r1), Some(&r2)) = (fr1.fright.get(ix), fr2.fright.get(ix)) {
+                p.right1 = (((r1 as i32) * vw) << 10) as f64;
+                p.right = sat(p.right1);
+                let next = (((r2 as i32) * vw) << 10) as f64;
+                p.right_inc = ((next - p.right1) * step) / length2f;
+            } else {
+                p.right = p.left;
             }
         }
     }
@@ -658,14 +706,17 @@ impl Wavegen {
         self.hswitch ^= 1;
         self.maxh2 = self.peaks_to_harmspect(self.wdata.pitch << 4, self.hswitch, 1);
         let peaks = &self.peaks;
-        self.breath.set(&self.voice, |pk| peaks[pk].freq);
+        self.breath
+            .set(&self.voice, |pk| peaks.get(pk).map_or(0, |p| p.freq));
     }
 
     fn quiet_point(&mut self, phondata: &[u8]) {
         let nhp = self.voice.n_harmonic_peaks as usize;
         self.cycle_count += 1;
-        for pk in nhp + 1..N_PEAKS {
-            self.peak_harmonic[pk] = ((self.peaks[pk].freq / (self.wdata.pitch * 8)) + 1) / 2;
+        let pitch8 = self.wdata.pitch * 8;
+        let upper = self.peak_harmonic.iter_mut().zip(&self.peaks);
+        for (harmonic, p) in upper.skip(nhp + 1) {
+            *harmonic = ((p.freq / pitch8) + 1) / 2;
         }
         self.amplitude2 =
             (self.wdata.amplitude * (self.wdata.pitch >> 8) * self.wdata.amplitude_fmt)
@@ -673,7 +724,10 @@ impl Wavegen {
         self.apply_glottal();
         if let Some(env) = self.amplitude_env {
             let ix = (self.amp_ix >> 8).min(127) as usize;
-            self.amplitude2 = self.amplitude2 * env_table(env, phondata)[ix] as i32 / 128;
+            let level = env_table(env, phondata)
+                .get(ix)
+                .map_or(0, |&e| i32::from(e));
+            self.amplitude2 = self.amplitude2 * level / 128;
         }
         self.apply_roughness();
     }
@@ -696,11 +750,14 @@ impl Wavegen {
     }
 
     fn apply_roughness(&mut self) {
-        let r = self.global_roughness;
-        if !(0..8).contains(&r) {
+        let entry = usize::try_from(self.global_roughness)
+            .ok()
+            .and_then(|r| MODULATION_TAB.get(r))
+            .and_then(|row| row.get((self.modulation_type & 7) as usize));
+        let Some(&m) = entry else {
             return;
-        }
-        let m = MODULATION_TAB[r as usize][(self.modulation_type & 7) as usize] as i32;
+        };
+        let m = i32::from(m);
         let (modn_amp, modn_period) = (m & 0xf, m >> 4);
         if modn_period == 0 {
             return;
@@ -716,27 +773,38 @@ impl Wavegen {
     fn harmonic_sum(&self, waveph: u16) -> i32 {
         let nhp = self.voice.n_harmonic_peaks as usize;
         let mut total: i32 = 0;
-        if self.cbytes >= 0 && self.cbytes < WAVEMULT_MAX {
+        let mult = usize::try_from(self.cbytes)
+            .ok()
+            .filter(|_| self.cbytes < WAVEMULT_MAX)
+            .and_then(|ix| WAVEMULT.get(ix));
+        if let Some(&mult) = mult {
             let mut hf: i64 = 0;
-            for pk in nhp + 1..N_PEAKS {
-                let theta = (self.peak_harmonic[pk] as u16).wrapping_mul(waveph);
-                hf += SIN_TAB[(theta >> 5) as usize] as i64 * self.peak_height[pk] as i64;
+            let upper = self.peak_harmonic.iter().zip(&self.peak_height);
+            for (&harmonic, &height) in upper.skip(nhp + 1) {
+                let theta = wrap_u16(harmonic).wrapping_mul(waveph);
+                hf += i64::from(sin_at(theta)) * i64::from(height);
             }
-            let t = hf as i32;
-            total = ((t / self.hf_factor) as i64 * WAVEMULT[self.cbytes as usize] as i64) as i32;
+            let t = wrap_i32(hf);
+            total = wrap_i32(i64::from(t / self.hf_factor) * i64::from(mult));
         }
-        let hs = &self.hspect[self.harmspect];
+        let Some(hs) = self.hspect.get(self.harmspect) else {
+            return total;
+        };
+        let at = |h: i32| {
+            usize::try_from(h)
+                .ok()
+                .and_then(|h| hs.get(h))
+                .map_or(0, |&v| v)
+        };
         let mut theta = waveph;
         let mut h = 1;
         while h <= self.h_switch_sign {
-            total = total
-                .wrapping_add((SIN_TAB[(theta >> 5) as usize] as i32).wrapping_mul(hs[h as usize]));
+            total = total.wrapping_add(i32::from(sin_at(theta)).wrapping_mul(at(h)));
             theta = theta.wrapping_add(waveph);
             h += 1;
         }
         while h <= self.maxh {
-            total = total
-                .wrapping_sub((SIN_TAB[(theta >> 5) as usize] as i32).wrapping_mul(hs[h as usize]));
+            total = total.wrapping_sub(i32::from(sin_at(theta)).wrapping_mul(at(h)));
             theta = theta.wrapping_add(waveph);
             h += 1;
         }
@@ -776,7 +844,7 @@ impl Wavegen {
     }
 
     fn emit(&mut self, z: i32) {
-        let z = z as i16;
+        let z = wrap_i16(z);
         self.out.push(z);
         self.reached_limit();
         self.since_reset += 1;
@@ -796,7 +864,10 @@ impl Wavegen {
     }
 
     fn echo(&mut self) -> i32 {
-        let e = self.echo_buf[self.echo_tail] as i32 * self.echo_amp;
+        let e = self
+            .echo_buf
+            .get(self.echo_tail)
+            .map_or(0, |&s| i32::from(s) * self.echo_amp);
         self.echo_tail = (self.echo_tail + 1) % N_ECHO_BUF;
         e
     }
@@ -830,11 +901,12 @@ impl Wavegen {
     }
 
     fn interpolate_lowharm(&mut self) {
-        let hs = self.harmspect;
-        let mut h = 1;
-        while h < N_LOWHARM as i32 && h <= self.maxh2 && h <= self.maxh {
-            self.hspect[hs][h as usize] += self.harm_inc[h as usize];
-            h += 1;
+        let last = usize::try_from(self.maxh2.min(self.maxh)).unwrap_or(0);
+        if let Some(spect) = self.hspect.get_mut(self.harmspect) {
+            let steps = spect.iter_mut().zip(&self.harm_inc).take(last + 1);
+            for (s, &inc) in steps.skip(1) {
+                *s += inc;
+            }
         }
         if self.agc < 256 {
             self.agc += 1;
@@ -849,7 +921,8 @@ impl Wavegen {
         }
         if self.voice.breath[0] != 0 {
             let peaks = &self.peaks;
-            total = total.wrapping_add(self.breath.apply(&self.voice, |pk| peaks[pk].height));
+            let height = |pk: usize| peaks.get(pk).map_or(0, |p| p.height);
+            total = total.wrapping_add(self.breath.apply(&self.voice, height));
         }
         let z2 = self.mix_sample(phondata);
         let mut z1 = z2.wrapping_add((total >> 8).wrapping_mul(self.amplitude2) >> 13);
@@ -900,10 +973,10 @@ impl Wavegen {
             value = value * amp / 32;
             value += self.echo() >> 8;
             let value = value.clamp(-32768, 32767);
-            self.out.push(value as i16);
+            self.out.push(wrap_i16(value));
             self.reached_limit();
             self.since_reset += 1;
-            self.push_echo(((value * 3) / 4) as i16);
+            self.push_echo(wrap_i16((value * 3) / 4));
             if self.stopped {
                 return;
             }
@@ -932,8 +1005,11 @@ impl Wavegen {
         let pitch_value = (self.embedded_value[EMBED_P].min(MAX_PITCH_VALUE)
             - self.embedded_value[EMBED_T])
             .max(0);
-        let mut base =
-            (self.voice.pitch_base * PITCH_ADJUST_TAB[pitch_value as usize] as i32) / 128;
+        let adjust = usize::try_from(pitch_value)
+            .ok()
+            .and_then(|ix| PITCH_ADJUST_TAB.get(ix))
+            .map_or(0, |&a| i32::from(a));
+        let mut base = (self.voice.pitch_base * adjust) / 128;
         let range = (self.voice.pitch_range * self.embedded_value[EMBED_R]) / 50;
         base -= (range - self.voice.pitch_range) * 18;
         let pitch_base = base + (pitch1 * range) / 2;
@@ -951,7 +1027,9 @@ impl Wavegen {
         let (b, r) = self.set_pitch2(pitch1, pitch2);
         self.wdata.pitch_base = b;
         self.wdata.pitch_range = r;
-        let e0 = env_table(env, phondata)[0] as i32;
+        let e0 = env_table(env, phondata)
+            .first()
+            .map_or(0, |&e| i32::from(e));
         self.wdata.pitch = ((e0 * self.wdata.pitch_range) >> 8) + self.wdata.pitch_base;
         self.flutter_amp = self.voice.flutter;
     }
@@ -1039,22 +1117,26 @@ impl Wavegen {
                 fr1,
                 fr2,
             } => {
+                let (Some(f1), Some(f2)) = (frames.get(fr1), frames.get(fr2)) else {
+                    return;
+                };
+                let rest = queue.get(qi + 1..).unwrap_or_default();
                 if spect2 {
                     self.wdata.mix.n = 0;
                 }
                 self.echo_complete = self.echo_length;
                 if self.voice.klatt == SPEECH_PLAYER_SOURCE {
-                    let follows = next_klatt(&queue[qi + 1..], frames).is_some();
-                    self.run_speech_player(len, &frames[fr1], &frames[fr2], follows, phondata);
+                    let follows = next_klatt(rest, frames).is_some();
+                    self.run_speech_player(len, f1, f2, follows, phondata);
                     return;
                 }
                 if self.voice.klatt != 0 {
-                    let next = next_klatt(&queue[qi + 1..], frames);
-                    self.run_klatt(len, &frames[fr1], &frames[fr2], next, phondata);
+                    let next = next_klatt(rest, frames);
+                    self.run_klatt(len, f1, f2, next, phondata);
                     return;
                 }
-                let next_is_spect = next_is_spect(&queue[qi + 1..]);
-                self.set_synth(len, modn, &frames[fr1], &frames[fr2], next_is_spect);
+                let next_is_spect = next_is_spect(rest);
+                self.set_synth(len, modn, f1, f2, next_is_spect);
                 self.wavegen(phondata);
             }
             Wcmd::Amplitude { len, env, amp } => self.set_amplitude(len, env, amp),
@@ -1071,9 +1153,9 @@ impl Wavegen {
         p[splayer::VOICE_PITCH] = f64::from(self.wdata.pitch) / 4096.0;
         p[splayer::VOICE_AMPLITUDE] = f64::from(v.voicing) / 64.0;
         p[splayer::ASPIRATION_AMPLITUDE] = f64::from(v.breath[1]) / 64.0;
-        for k in 1..=6 {
-            p[splayer::CF1 + k - 1] =
-                f64::from(i32::from(f.ffreq[k]) * v.freq[k]) / 256.0 + f64::from(v.freqadd[k]);
+        let formants = f.ffreq.iter().zip(&v.freq).zip(&v.freqadd).skip(1);
+        for (slot, ((&ff, &scale), &add)) in p.iter_mut().skip(splayer::CF1).zip(formants) {
+            *slot = f64::from(i32::from(ff) * scale) / 256.0 + f64::from(add);
         }
         p[splayer::CF_NP] = 200.0;
         p[splayer::CF_N0] = 250.0;
@@ -1082,9 +1164,9 @@ impl Wavegen {
             p[splayer::CA_NP] = 1.0;
             p[splayer::CF_N0] = f64::from(fnz * 2);
         }
-        for k in 0..4 {
-            p[splayer::CB1 + k] =
-                f64::from(i32::from(f.bw[k]) * 2) * (f64::from(v.width[k + 1]) / 256.0);
+        let bands = f.bw.iter().zip(v.width.iter().skip(1));
+        for (slot, (&bw, &width)) in p.iter_mut().skip(splayer::CB1).zip(bands) {
+            *slot = f64::from(i32::from(bw) * 2) * (f64::from(width) / 256.0);
         }
         p[splayer::CB1 + 4] = 1000.0;
         p[splayer::CB1 + 5] = 1000.0;
@@ -1234,7 +1316,7 @@ impl Wavegen {
         let filled = self.since_reset % KLATT_BUFFER_SAMPLES;
         if self.echo_complete > 0 && !self.ended_full {
             let tail = self.echo_complete;
-            let room = (KLATT_BUFFER_SAMPLES - filled) as i32;
+            let room: i32 = sat(KLATT_BUFFER_SAMPLES - filled);
             self.play_silence(tail.min(room));
             self.silence_left = (tail >= room).then_some(tail - room);
         }
@@ -1279,8 +1361,10 @@ fn klatt_mix(m: &mut Mix, phondata: &[u8], amplitude_v: i32) -> Option<i32> {
 /// `mixWaveFile`: add the concurrent consonant wave to the generator's output.
 fn mix_player_wave(m: &mut Mix, phondata: &[u8], amplitude_v: i32, out: &mut [i16]) {
     let at = |i: i32| phondata.get(m_index(m.addr, i)).copied().unwrap_or(0);
-    let mut i = 0;
-    while m.ix < m.n && i < out.len() {
+    for slot in out.iter_mut() {
+        if m.ix >= m.n {
+            break;
+        }
         let mut val = if m.scale == 0 {
             let low = i32::from(at(m.ix + m.offset));
             m.ix += 1;
@@ -1288,14 +1372,13 @@ fn mix_player_wave(m: &mut Mix, phondata: &[u8], amplitude_v: i32, out: &mut [i1
         } else {
             i32::from(at(m.ix + m.offset) as i8) * m.scale
         };
-        val = (f64::from(val) * (f64::from(amplitude_v) / 1024.0)) as i32;
+        val = sat(f64::from(val) * (f64::from(amplitude_v) / 1024.0));
         val = (val * m.amp) / 40;
-        out[i] = out[i].wrapping_add(val as i16);
+        *slot = slot.wrapping_add(wrap_i16(val));
         if m.ix + m.offset >= m.max {
             m.offset -= (m.max * 3) / 4;
         }
         m.ix += 1;
-        i += 1;
     }
 }
 
@@ -1310,7 +1393,7 @@ fn next_klatt<'a>(rest: &[Wcmd], frames: &'a [SpectFrame]) -> Option<&'a SpectFr
         match c {
             Wcmd::Spect {
                 spect2: false, fr1, ..
-            } => return Some(&frames[*fr1]),
+            } => return frames.get(*fr1),
             Wcmd::Wave { .. } | Wcmd::Pause(_) => return None,
             _ => {}
         }
@@ -1336,15 +1419,30 @@ fn add_bass(htab: &mut [i32; MAX_HARMONIC], height1: i32, pitch: i32) {
         return;
     }
     let x = y / h2;
-    let mut h = 1usize;
-    while y > 0 && h < MAX_HARMONIC {
-        htab[h] = htab[h].wrapping_add(y);
-        h += 1;
+    for slot in htab.iter_mut().skip(1) {
+        if y <= 0 {
+            break;
+        }
+        *slot = slot.wrapping_add(y);
         y -= x;
         if x == 0 {
             break;
         }
     }
+}
+
+fn add_shape(htab: &mut [i32; MAX_HARMONIC], h: i32, shape: &[u8; 257], ix: i32, height: i32) {
+    let level = usize::try_from(ix.clamp(0, 256))
+        .ok()
+        .and_then(|ix| shape.get(ix))
+        .map_or(0, |&s| i32::from(s));
+    if let Some(slot) = usize::try_from(h).ok().and_then(|h| htab.get_mut(h)) {
+        *slot = slot.wrapping_add(level.wrapping_mul(height));
+    }
+}
+
+fn sin_at(theta: u16) -> i16 {
+    SIN_TAB.get(usize::from(theta >> 5)).copied().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -1392,7 +1490,7 @@ mod resume_tests {
         let mut state = 1u32;
         let mut byte = move || {
             state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            (state >> 16) as u8
+            sat::<u32, u8>((state >> 16) & 0xff)
         };
         let pitches = [102_400, 409_600, 819_200, 1_638_400];
         for case in 0..4000 {

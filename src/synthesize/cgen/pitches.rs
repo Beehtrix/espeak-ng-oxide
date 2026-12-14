@@ -1,5 +1,4 @@
 //! `CalcPitches` from `intonation.c`, over the clause phoneme list.
-
 use super::phlist::{Ph, SFLAG_SYLLABLE};
 use super::tone::calc_pitches_tone;
 use super::voice::LangSynth;
@@ -58,7 +57,8 @@ impl Ctx<'_> {
     fn group_tone(&self, clause_type: usize) -> (usize, usize) {
         let g = self.tr.intonation_group;
         if g == 0 {
-            (self.tr.tunes[clause_type.min(5)], self.tr.tunes[1])
+            let tune = self.tr.tunes.get(clause_type.min(5)).copied();
+            (tune.unwrap_or_default(), self.tr.tunes[1])
         } else {
             (tone_for_clause(g, clause_type), tone_for_clause(g, 1))
         }
@@ -68,7 +68,8 @@ impl Ctx<'_> {
 fn collect(list: &[Ph]) -> (Vec<Syllable>, usize) {
     let mut syls: Vec<Syllable> = Vec::new();
     let mut n_primary = 0;
-    for p in &list[..list.len() - 1] {
+    let body = list.split_last().map_or(&[][..], |(_, body)| body);
+    for p in body {
         if p.synthflags & SFLAG_SYLLABLE != 0 {
             syls.push(Syllable::new(p.stresslevel));
             if p.stresslevel >= 4 {
@@ -85,25 +86,29 @@ fn collect(list: &[Ph]) -> (Vec<Syllable>, usize) {
 
 fn emphasis_step(syls: &mut [Syllable], st_ix: usize, st_start: usize) {
     let lo = st_start.max(st_ix.saturating_sub(3));
-    for ix in (lo..st_ix).rev() {
-        if syls[ix].stress == 6 {
-            break;
-        }
-        if syls[ix].stress == 4 {
-            syls[ix].stress = 3;
-            break;
-        }
+    let before = syls.get_mut(lo..st_ix).unwrap_or_default();
+    if let Some(s) = before
+        .iter_mut()
+        .rev()
+        .take_while(|s| s.stress != 6)
+        .find(|s| s.stress == 4)
+    {
+        s.stress = 3;
     }
-    for ix in st_ix + 1..syls.len() {
-        if syls[ix].stress == 4 {
-            break;
-        }
-        if syls[ix].stress == 6 {
-            syls[st_ix].flags = SYL_EMPHASIS;
-            syls[st_ix].stress = 5;
-            break;
-        }
+    let next_primary = syls
+        .get(st_ix + 1..)
+        .unwrap_or_default()
+        .iter()
+        .map(|s| s.stress)
+        .find(|&stress| stress == 4 || stress == 6);
+    if let (Some(6), Some(s)) = (next_primary, syls.get_mut(st_ix)) {
+        s.flags = SYL_EMPHASIS;
+        s.stress = 5;
     }
+}
+
+fn stress_at(syls: &[Syllable], ix: usize) -> u8 {
+    syls.get(ix).map_or(0, |s| s.stress)
 }
 
 /// Assign `env`, `pitch1` and `pitch2` to each syllable of the clause.
@@ -135,13 +140,13 @@ pub fn calc_pitches(
     };
     let mut count_primary = 0;
     for st_ix in 0..n_st {
-        if syls[st_ix].stress >= 4 {
+        if stress_at(&syls, st_ix) >= 4 {
             count_primary += 1;
         }
-        if syls[st_ix].stress == 6 {
+        if stress_at(&syls, st_ix) == 6 {
             emphasis_step(&mut syls, st_ix, scan.st_start);
         }
-        if syls[st_ix].stress == 6 {
+        if stress_at(&syls, st_ix) == 6 {
             close_emphasis_group(
                 &ctx,
                 &mut syls,
@@ -151,7 +156,10 @@ pub fn calc_pitches(
                 &mut scan,
             );
         }
-        if scan.st_start < st_ix && syls[st_ix].flags & SYL_END_CLAUSE != 0 {
+        let ends_clause = syls
+            .get(st_ix)
+            .is_some_and(|s| s.flags & SYL_END_CLAUSE != 0);
+        if scan.st_start < st_ix && ends_clause {
             let end = st_ix + 1;
             ctx.calc_clause_end(&mut syls, scan.st_start, end, group_tone_comma);
             scan.st_start = end;
@@ -170,11 +178,11 @@ struct ClauseScan {
 
 fn tonic_run_end(syls: &[Syllable], st_ix: usize, mut count: u32) -> usize {
     let mut ix = st_ix + 1;
-    while ix < syls.len() {
-        if syls[ix].stress > 4 {
+    for s in syls.iter().skip(ix) {
+        if s.stress > 4 {
             break;
         }
-        if syls[ix].stress == 4 {
+        if s.stress == 4 {
             count += 1;
             if count > 1 {
                 break;
@@ -193,7 +201,9 @@ fn close_emphasis_group(
     clause_type: usize,
     scan: &mut ClauseScan,
 ) {
-    syls[st_ix].flags = SYL_EMPHASIS;
+    if let Some(s) = syls.get_mut(st_ix) {
+        s.flags = SYL_EMPHASIS;
+    }
     let ix = tonic_run_end(syls, st_ix, u32::from(more_primaries_follow));
     ctx.calc(syls, scan.st_start, ix, scan.group_tone);
     if ix < syls.len() || clause_type == 0 {

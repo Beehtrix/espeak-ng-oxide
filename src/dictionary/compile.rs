@@ -18,6 +18,7 @@
 //! a compiled dictionary has only its word list (unknown words don't fall
 //! through to letter rules).  No `_rules`/`_list` sources ship with the port, so
 //! the compiler is verified by **round-trip** against the reader.
+use crate::cast::{wrap_u32, wrap_u8};
 
 use super::lookup::hash_word;
 use super::transpose::{transpose_alphabet, TransposeConfig};
@@ -101,7 +102,7 @@ pub fn parse_list_dsl_mode(
                 joined = many.join(" ");
                 Some(joined.as_str())
             }
-            many => Some(many[0]),
+            many => many.first().copied(),
         };
         if text_not_phonemes != lang_textmode {
             flags.push(BITNUM_FLAG_TEXTMODE);
@@ -387,7 +388,7 @@ pub fn parse_rules_dsl_offset(
             // Non-Latin scripts key their groups on a codepoint offset.
             let group3_ix = match (letter_bits_offset > 0, name.chars().next()) {
                 (true, Some(c)) => match (c as u32).checked_sub(letter_bits_offset) {
-                    Some(ix) if ix < 128 => ix as u8 + 1,
+                    Some(ix) if ix < 128 => wrap_u8(ix) + 1,
                     _ => 0,
                 },
                 _ => 0,
@@ -398,9 +399,9 @@ pub fn parse_rules_dsl_offset(
                 .and_then(|h| u32::from_str_radix(h, 16).ok())
             {
                 Some(code) if code > 0x100 => {
-                    String::from_utf8_lossy(&[(code >> 8) as u8, code as u8]).into_owned()
+                    String::from_utf8_lossy(&[wrap_u8(code >> 8), wrap_u8(code)]).into_owned()
                 }
-                Some(code) => String::from_utf8_lossy(&[code as u8]).into_owned(),
+                Some(code) => String::from_utf8_lossy(&[wrap_u8(code)]).into_owned(),
                 None if group3_ix != 0 => name.to_string(),
                 None => {
                     // A group name is at most two *bytes*; Danish's `.group øs`
@@ -412,9 +413,10 @@ pub fn parse_rules_dsl_offset(
                         // Keep the two-byte prefix when it is itself valid text
                         // (one two-byte letter, or two ASCII ones); otherwise
                         // fall back to the first character.
-                        true => std::str::from_utf8(&name.as_bytes()[..2])
-                            .map(str::to_string)
-                            .unwrap_or_else(|_| name.chars().next().into_iter().collect()),
+                        true => match name.as_bytes().get(..2).map(std::str::from_utf8) {
+                            Some(Ok(prefix)) => prefix.to_string(),
+                            _ => name.chars().next().into_iter().collect(),
+                        },
                         false => name.to_string(),
                     }
                 }
@@ -473,7 +475,7 @@ pub fn parse_rules_dsl_offset(
         // A leading `?n` / `?!n` is the rule's voice condition, not part of the
         // letter spec.
         let mut condition = 0u8;
-        if let Some(rest) = parts[0].strip_prefix('?') {
+        if let Some(rest) = parts.first().and_then(|p| p.strip_prefix('?')) {
             let (neg, digits) = match rest.strip_prefix('!') {
                 Some(d) => (32u8, d),
                 None => (0, rest),
@@ -495,17 +497,16 @@ pub fn parse_rules_dsl_offset(
         // "c is silent before q", and taking the last token as the phonemes
         // turned that into "c is pronounced /q/".
         let mut split = 1;
-        while split < parts.len() {
-            let t = parts[split];
-            let spec_so_far: String = parts[..split].concat();
+        while let Some(t) = parts.get(split) {
+            let spec_so_far: String = parts.iter().take(split).copied().collect();
             if t.starts_with('(') || spec_so_far.ends_with(')') {
                 split += 1;
             } else {
                 break;
             }
         }
-        let letter_spec: String = parts[..split].concat();
-        let mnemonics: String = parts[split..].concat();
+        let letter_spec: String = parts.iter().take(split).copied().collect();
+        let mnemonics: String = parts.iter().skip(split).copied().collect();
         let mnemonics = mnemonics.as_str();
         // `[pre)] match [(post]` — `)` ends the pre-context, `(` starts the post.
         let (pre, rest) = letter_spec
@@ -577,14 +578,14 @@ fn encode_context(s: &str, reverse: bool) -> Vec<u8> {
         }
     };
     let mut i = 0;
-    while i < bytes.len() {
-        let c = bytes[i];
+    while let Some(&c) = bytes.get(i) {
         i += 1;
         let token = match c {
             b'_' => vec![RULE_SPACE],
-            b'A' | b'B' | b'C' | b'F' | b'G' | b'H' => {
-                pair(RULE_LETTERGP, LETTERGP[(c - b'A') as usize] + b'A')
-            }
+            b'A' | b'B' | b'C' | b'F' | b'G' | b'H' => pair(
+                RULE_LETTERGP,
+                LETTERGP.get(usize::from(c - b'A')).copied().unwrap_or(0) + b'A',
+            ),
             // `Y` is rewritten to `I` before the group lookup, giving LETTERGP_Y.
             b'Y' => pair(RULE_LETTERGP, LETTERGP[8] + b'A'),
             b'D' => vec![RULE_DIGIT],
@@ -604,11 +605,15 @@ fn encode_context(s: &str, reverse: bool) -> Vec<u8> {
             b'J' => vec![RULE_SKIPCHARS],
             // `T` is `$w_alt1` spelled short; C emits it command-first either way.
             b'T' => vec![RULE_DOLLAR, 0x11],
-            b'L' if i + 1 < bytes.len()
-                && bytes[i].is_ascii_digit()
-                && bytes[i + 1].is_ascii_digit() =>
+            b'L' if bytes
+                .get(i..i + 2)
+                .is_some_and(|d| d.iter().all(u8::is_ascii_digit)) =>
             {
-                let n = (bytes[i] - b'0') * 10 + (bytes[i + 1] - b'0');
+                let n = bytes
+                    .get(i..i + 2)
+                    .unwrap_or_default()
+                    .iter()
+                    .fold(0, |n, &d| n * 10 + (d - b'0'));
                 i += 2;
                 pair(RULE_LETTERGP2, b'A' + n)
             }
@@ -655,8 +660,8 @@ fn encode_context(s: &str, reverse: bool) -> Vec<u8> {
                 // neither may be zero.
                 let mut sxflags: u32 = 0x0080_8000 | if c == b'P' { SUFX_P } else { 0 };
                 let mut value: u32 = 0;
-                while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
-                    match bytes[i] {
+                while let Some(&b) = bytes.get(i).filter(|b| !b.is_ascii_whitespace()) {
+                    match b {
                         b'e' => sxflags |= SUFX_E,
                         b'i' => sxflags |= SUFX_I,
                         b'p' => sxflags |= SUFX_P,
@@ -675,9 +680,9 @@ fn encode_context(s: &str, reverse: bool) -> Vec<u8> {
                 }
                 vec![
                     RULE_ENDING,
-                    (sxflags >> 16) as u8,
-                    (sxflags >> 8) as u8,
-                    (value | 0x80) as u8,
+                    wrap_u8(sxflags >> 16),
+                    wrap_u8(sxflags >> 8),
+                    wrap_u8(value | 0x80),
                 ]
             }
             other => vec![other],
@@ -731,16 +736,22 @@ pub fn compile_rules(groups: &[RuleGroup]) -> Vec<u8> {
     // first byte and expects every group sharing that byte to be contiguous, so
     // emitting them in source order left Czech `ý` and Polish `ę` unreachable
     // and their words truncated (`dobrý` → `d'obR`).
-    let mut order: Vec<usize> = (0..groups.len())
-        .filter(|&i| groups[i].letter_group.is_none())
+    let mut order: Vec<usize> = groups
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.letter_group.is_none())
+        .map(|(i, _)| i)
         .collect();
+    let name_of = |i: usize| groups.get(i).map_or(&[][..], |g| g.name.as_bytes());
     order.sort_by(|&a, &b| {
-        let (na, nb) = (groups[a].name.as_bytes(), groups[b].name.as_bytes());
+        let (na, nb) = (name_of(a), name_of(b));
         nb.len().cmp(&na.len()).then(na.cmp(nb)).then(a.cmp(&b))
     });
     let mut prev_name: Option<&str> = None;
     for (n, &gi) in order.iter().enumerate() {
-        let g = &groups[gi];
+        let Some(g) = groups.get(gi) else {
+            continue;
+        };
         if prev_name != Some(g.name.as_str()) {
             if n > 0 {
                 out.push(RULE_GROUP_END);
@@ -790,8 +801,7 @@ pub fn compile_rules(groups: &[RuleGroup]) -> Vec<u8> {
         // equally-scoring rules wins, so it is not merely a size optimisation.
         recs.sort();
         let mut common: Option<&[u8]> = None;
-        for i in 0..recs.len() {
-            let (ph, tail) = &recs[i];
+        for (i, (ph, tail)) in recs.iter().enumerate() {
             if !ph.is_empty() && common == Some(ph.as_slice()) {
                 // Same phonemes as the rule that declared `RULE_PH_COMMON`.
                 out.extend_from_slice(tail);
@@ -908,9 +918,7 @@ pub fn compile_dict_full(
         let ix = compressed.len();
         let mut hash_buf = compressed.clone();
         let wb = e.word.as_bytes();
-        if ix < wb.len() {
-            hash_buf.extend_from_slice(&wb[ix..]);
-        }
+        hash_buf.extend_from_slice(wb.get(ix..).unwrap_or_default());
         let hash = hash_word(&hash_buf);
 
         let no_phonemes = e.phonemes.is_empty();
@@ -929,7 +937,9 @@ pub fn compile_dict_full(
             // (`dict_line[1] |= 0x80`), so the word still carries its flags and
             // falls through to the rules.  A few emoji names are this long.
             entry.truncate(2 + compressed.len());
-            entry[1] = (wlen & 0x7f) | 0x80;
+            if let Some(info) = entry.get_mut(1) {
+                *info = (wlen & 0x7f) | 0x80;
+            }
             entry.extend_from_slice(&e.flags);
             if entry.len() > u8::MAX as usize {
                 return Err(format!(
@@ -939,12 +949,17 @@ pub fn compile_dict_full(
                 ));
             }
         }
-        entry[0] = entry.len() as u8;
-        buckets[hash].extend_from_slice(&entry);
+        let len = wrap_u8(entry.len());
+        if let Some(head) = entry.first_mut() {
+            *head = len;
+        }
+        if let Some(bucket) = buckets.get_mut(hash) {
+            bucket.extend_from_slice(&entry);
+        }
     }
 
     let mut out = Vec::new();
-    out.extend_from_slice(&(N_HASH_DICT as u32).to_le_bytes()); // magic
+    out.extend_from_slice(&wrap_u32(N_HASH_DICT).to_le_bytes()); // magic
     out.extend_from_slice(&[0u8; 4]); // rules_offset placeholder
     for bucket in &buckets {
         out.extend_from_slice(bucket);
@@ -957,7 +972,9 @@ pub fn compile_dict_full(
         out.extend(compile_replace_section(replace, rules_offset));
     }
     out.extend_from_slice(rules); // caller-supplied rules section
-    out[4..8].copy_from_slice(&(rules_offset as u32).to_le_bytes());
+    if let Some(header) = out.get_mut(4..8) {
+        header.copy_from_slice(&wrap_u32(rules_offset).to_le_bytes());
+    }
     Ok(out)
 }
 

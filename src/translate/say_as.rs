@@ -1,7 +1,6 @@
 //! `<say-as>` as C `TranslateClause` reads it: the `Y` embedded command switches how the
 //! characters after it are cut into words (`option_sayas2`), and how each word is spoken
 //! (`option_sayas`).
-
 use super::{tokenize_marked, NumberGrammar, NumberToken, Token};
 
 const CHARS_GROUP: i32 = 0x10;
@@ -37,8 +36,9 @@ enum Piece<'a> {
 fn command_len(rest: &str) -> Option<usize> {
     let b = rest.as_bytes();
     let sign = usize::from(matches!(b.get(1), Some(b'+' | b'-')));
-    let digits = b[1 + sign..]
+    let digits = b
         .iter()
+        .skip(1 + sign)
         .take_while(|c| c.is_ascii_digit())
         .count();
     let at = 1 + sign + digits;

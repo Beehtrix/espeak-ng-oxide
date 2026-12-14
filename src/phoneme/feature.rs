@@ -10,7 +10,6 @@
 // Their names are self-explanatory given the standard IPA feature nomenclature,
 // so missing_docs is suppressed for the impl block.
 #![allow(missing_docs)]
-
 use super::table::PhonemeTab;
 use super::{
     PHFLAG_ARTICULATION, PH_FRICATIVE, PH_LONG, PH_NASAL, PH_NONSYLLABIC, PH_PALATAL, PH_SIBILANT,
@@ -165,11 +164,10 @@ impl PhonemeFeature {
     /// is not exactly 3 ASCII bytes.
     #[allow(clippy::should_implement_trait)] // public API returns Option, not Result
     pub fn from_str(s: &str) -> Option<Self> {
-        let b = s.as_bytes();
-        if b.len() != 3 {
+        let &[b0, b1, b2] = s.as_bytes() else {
             return None;
-        }
-        let value = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | (b[2] as u32);
+        };
+        let value = (u32::from(b0) << 16) | (u32::from(b1) << 8) | u32::from(b2);
         Some(Self(value))
     }
 

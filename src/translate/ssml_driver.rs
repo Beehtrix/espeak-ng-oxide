@@ -1,10 +1,11 @@
 //! Markup mode as C `SpeakNextClause` runs it: the clause reader ends each clause, the
 //! translator of the current voice translates it, and a voice change takes effect after the
 //! clause that carried it.
+use crate::cast::{sat, wrap_u16};
 
 use super::readclause::ssml_tag::{
-    NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PUNCTUATION, P_RATE,
-    P_SSML_BREAK_MUL,
+    NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PITCH, P_PUNCTUATION, P_RANGE,
+    P_RATE, P_SSML_BREAK_MUL, P_VOLUME,
 };
 use super::readclause::voice_stack::{BaseVoice, EntryCatalog};
 use super::readclause::{
@@ -104,7 +105,7 @@ impl MessageCounts {
 fn closing_pause_ix(source: &SourceClause, codes: &[PhonemeCode]) -> u16 {
     let has_word = codes.iter().any(|c| !c.is_boundary && c.marker.is_none());
     if has_word || !carries_a_mark(&source.text) {
-        ((source.text.len() + 1) & 0x7ff) as u16
+        wrap_u16((source.text.len() + 1) & 0x7ff)
     } else {
         0
     }
@@ -130,14 +131,14 @@ pub(crate) const VOICE_CLAUSE_END: char = '\u{E003}';
 
 fn single_clause(mut tokens: Vec<Token>) -> Vec<Token> {
     let last = tokens.iter().rposition(|t| !matches!(t, Token::Space));
-    let closing = last.filter(|&i| matches!(tokens[i], Token::ClauseBoundary(_)));
+    let closing = last.filter(|&i| matches!(tokens.get(i), Some(Token::ClauseBoundary(_))));
     let kept_dots: Vec<bool> = (0..tokens.len())
         .map(|i| super::follows_colon_digits(&tokens, i))
         .collect();
-    for (i, t) in tokens.iter_mut().enumerate() {
+    for (i, (t, kept_dot)) in tokens.iter_mut().zip(kept_dots).enumerate() {
         match *t {
             Token::ClauseBoundary(_) if Some(i) == closing => {}
-            Token::ClauseBoundary('.') if kept_dots[i] => *t = Token::Punctuation(' '),
+            Token::ClauseBoundary('.') if kept_dot => *t = Token::Punctuation(' '),
             Token::ClauseBoundary('.') => *t = Token::Space,
             Token::ClauseBoundary(c) => *t = Token::Punctuation(c),
             _ => {}
@@ -166,17 +167,30 @@ fn word_group_starts(codes: &[PhonemeCode]) -> Vec<usize> {
 }
 
 /// C gives a word whose `CalcWordLength` read no `charix` (the alias text of `<sub>` past the
-/// reader's `charix_top`) a `sourceix` of 0: it starts no word in the phoneme list.
+/// reader's `charix_top`) a `sourceix` of 0: it starts no word in the phoneme list. A group
+/// with a source on any code was read from the clause, so it is never sourceless.
 fn mark_sourceless_words(codes: &mut [PhonemeCode], cut: &[super::c_words::CutWord]) {
     let starts = word_group_starts(codes);
     if starts.len() != cut.len() {
         return;
     }
     for (&at, word) in starts.iter().zip(cut) {
-        if word.sourceix == 0 && word.length == 0 && codes[at].source.is_none() {
-            codes[at].source = Some(super::SourceIx::default());
+        if word.sourceix != 0 || word.length != 0 {
+            continue;
+        }
+        if let Some(group) = codes.get_mut(at..).filter(|g| !group_has_source(g)) {
+            if let Some(first) = group.first_mut() {
+                first.source = Some(super::SourceIx::default());
+            }
         }
     }
+}
+
+fn group_has_source(group: &[PhonemeCode]) -> bool {
+    group
+        .iter()
+        .take_while(|c| !c.is_boundary)
+        .any(|c| c.source.is_some())
 }
 
 fn variant_gender(gender: char) -> i32 {
@@ -193,15 +207,17 @@ fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     let sourceless = Some(super::SourceIx::default());
     let mut gap = vec![false; codes.len()];
     let is_gap = |k: &PhonemeCode| k.is_boundary && k.code == super::PHON_END_WORD;
-    for at in (0..codes.len()).filter(|&i| codes[i].source == sourceless) {
-        let run = codes[..at]
+    for at in (0..codes.len()).filter(|&i| codes.get(i).is_some_and(|c| c.source == sourceless)) {
+        let run = codes
             .iter()
+            .take(at)
             .rev()
             .take_while(|k| k.marker.is_some() || is_gap(k))
             .count();
-        (at - run..at)
-            .filter(|&i| is_gap(&codes[i]))
-            .for_each(|i| gap[i] = true);
+        let start = at - run;
+        for (flag, k) in gap.iter_mut().zip(codes).skip(start).take(run) {
+            *flag |= is_gap(k);
+        }
     }
     codes
         .iter()
@@ -217,6 +233,12 @@ pub struct SsmlSettings {
     pub rate_wpm: i32,
     /// `espeakSSML_BREAK_MUL` as a percentage.
     pub break_mul: i32,
+    /// `espeakVOLUME`, the amplitude that `<prosody volume>` scales.
+    pub volume: i32,
+    /// `espeakPITCH`, the base pitch that `<prosody pitch>` scales.
+    pub pitch: i32,
+    /// `espeakRANGE`, the pitch range that `<prosody range>` scales.
+    pub range: i32,
     /// The `+variant` of the base voice as it was named (`m3`, `whisper`, `3`); empty for none.
     pub base_variant: String,
 }
@@ -226,6 +248,9 @@ impl Default for SsmlSettings {
         SsmlSettings {
             rate_wpm: 175,
             break_mul: 100,
+            volume: 100,
+            pitch: 50,
+            range: 50,
             base_variant: String::new(),
         }
     }
@@ -300,15 +325,32 @@ impl SsmlDocument<'_> {
     }
 
     pub fn translator(&self, voice: usize) -> &Translator {
-        match voice.checked_sub(1) {
-            Some(ix) => &self.others[ix].1,
-            None => self.base,
-        }
+        voice
+            .checked_sub(1)
+            .and_then(|ix| self.others.get(ix))
+            .map_or(self.base, |(_, translator)| translator)
     }
 
     /// The voice ids in the order of [`TranslatedClause::voice`]; the base voice is `None`.
     pub fn voice_id(&self, voice: usize) -> Option<&str> {
-        voice.checked_sub(1).map(|ix| self.others[ix].0.as_str())
+        voice
+            .checked_sub(1)
+            .and_then(|ix| self.others.get(ix))
+            .map(|(id, _)| id.as_str())
+    }
+
+    /// The `Replace:` lines of each clause; empty unless the translation ran traced.
+    pub fn replace_lines(&self) -> Vec<Vec<String>> {
+        let lines = |c: &TranslatedClause| {
+            c.codes
+                .iter()
+                .filter_map(|code| match &code.marker {
+                    Some(CodeMarker::Replaced(line)) => Some(line.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        self.clauses.iter().map(lines).collect()
     }
 
     /// One `--ipa` line per clause, empty clauses included (C prints `"%s\n"` per clause).
@@ -480,7 +522,7 @@ impl Translator {
         };
         let counters = carry
             .counts
-            .clause(&clause, terminator, &codes, cut.len() as u32);
+            .clause(&clause, terminator, &codes, sat(cut.len()));
         let word_ix = cut.iter().map(|w| w.sourceix.max(0) as u32).collect();
         Ok(TranslatedClause {
             codes,
@@ -496,9 +538,9 @@ impl Translator {
     fn speech_defaults(&self, settings: &SsmlSettings) -> [i32; N_SPEECH_PARAM] {
         let mut d = [0; N_SPEECH_PARAM];
         d[P_RATE] = settings.rate_wpm;
-        d[2] = 100;
-        d[3] = 50;
-        d[4] = 50;
+        d[P_VOLUME] = settings.volume;
+        d[P_PITCH] = settings.pitch;
+        d[P_RANGE] = settings.range;
         d[P_PUNCTUATION] = i32::from(self.options.punct.is_some());
         d[P_CAPITALS] = i32::from(self.options.capitals);
         d[P_SSML_BREAK_MUL] = settings.break_mul;
@@ -847,7 +889,14 @@ impl Translator {
         if own == "en" {
             return None;
         }
-        let english = Translator::new("en", Some(&self.data_dir)).ok()?;
+        let english = self
+            .english
+            .get_or_init(|| {
+                Translator::new("en", Some(&self.data_dir))
+                    .ok()
+                    .map(Box::new)
+            })
+            .as_deref()?;
         let name = english.decoded_name(&english.listed_char_name_phonemes(c)?)?;
         Some(format!(
             "[{}_^_en {name} _^_{own}]]",

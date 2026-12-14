@@ -9,7 +9,6 @@
 //
 // They require access to the active phoneme table (PhonemeData) because
 // the encoding is language-specific.
-
 use super::N_WORD_PHONEMES;
 use crate::phoneme::PhonemeData;
 use crate::phoneme::{PH_INVALID, PH_STRESS};
@@ -35,8 +34,7 @@ pub fn encode_phonemes(input: &str, phdata: &PhonemeData) -> (Vec<u8>, Option<St
     let mut bad: Option<String> = None;
     let mut i = bytes.iter().take_while(|b| b.is_ascii_whitespace()).count();
 
-    while i < bytes.len() {
-        let c = bytes[i];
+    while let Some(&c) = bytes.get(i) {
         if c == 0 || c.is_ascii_whitespace() {
             break;
         }
@@ -67,21 +65,29 @@ pub fn encode_phonemes(input: &str, phdata: &PhonemeData) -> (Vec<u8>, Option<St
 
 /// A single `|` separates mnemonics; a doubled `||` is the literal mnemonic.
 fn is_mnemonic_separator(bytes: &[u8], i: usize) -> bool {
-    bytes[i] == b'|' && bytes.get(i + 1) != Some(&b'|')
+    bytes.get(i) == Some(&b'|') && bytes.get(i + 1) != Some(&b'|')
 }
 
 fn unrecognised_mnemonic(bytes: &[u8], i: usize) -> String {
-    String::from_utf8_lossy(&bytes[i..next_char_boundary(bytes, i)]).into_owned()
+    String::from_utf8_lossy(
+        bytes
+            .get(i..next_char_boundary(bytes, i))
+            .unwrap_or_default(),
+    )
+    .into_owned()
+}
+
+fn language_name(bytes: &[u8], from: usize) -> &[u8] {
+    let rest = bytes.get(from..).unwrap_or_default();
+    let len = rest.iter().take_while(|b| b.is_ascii_alphabetic()).count();
+    rest.get(..len).unwrap_or_default()
 }
 
 /// Appends the language name after a switch phoneme and returns the index after it.
 fn push_switch_language(bytes: &[u8], from: usize, out: &mut Vec<u8>) -> usize {
-    let name_len = bytes[from..]
-        .iter()
-        .take_while(|b| b.is_ascii_alphabetic())
-        .count();
-    let end = from + name_len;
-    out.extend(bytes[from..end].iter().map(u8::to_ascii_lowercase));
+    let name = language_name(bytes, from);
+    let end = from + name.len();
+    out.extend(name.iter().map(u8::to_ascii_lowercase));
     out.push(0);
     if end < bytes.len() {
         out.push(b'|');
@@ -103,8 +109,7 @@ pub fn decode_phonemes(encoded: &[u8], phdata: &PhonemeData) -> String {
     let mut out = String::from("* ");
 
     let mut i = 0;
-    while i < encoded.len() {
-        let phcode = encoded[i];
+    while let Some(&phcode) = encoded.get(i) {
         i += 1;
         if phcode == 0 {
             break;
@@ -123,12 +128,9 @@ pub fn decode_phonemes(encoded: &[u8], phdata: &PhonemeData) -> String {
         }
         push_mnemonic(&mut out, tab.mnemonic);
         if is_switch_phoneme_code(phdata, phcode) {
-            let name_len = encoded[i..]
-                .iter()
-                .take_while(|b| b.is_ascii_alphabetic())
-                .count();
-            out.extend(encoded[i..i + name_len].iter().map(|&b| b as char));
-            i += name_len;
+            let name = language_name(encoded, i);
+            out.extend(name.iter().map(|&b| b as char));
+            i += name.len();
         }
     }
 
@@ -218,10 +220,9 @@ fn is_switch_phoneme_code(phdata: &PhonemeData, code: u8) -> bool {
 }
 
 fn next_char_boundary(bytes: &[u8], i: usize) -> usize {
-    if i >= bytes.len() {
+    let Some(&c) = bytes.get(i) else {
         return i;
-    }
-    let c = bytes[i];
+    };
     let seq_len = if c < 0x80 {
         1
     } else if c < 0xe0 {

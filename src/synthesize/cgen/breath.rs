@@ -1,7 +1,7 @@
 //! Breath noise from `wavegen.c` (`InitBreath`, `SetBreath`, `ApplyBreath`)
 //! and the `espeak_rand` generator it draws from.
-
 use super::voice::WVoice;
+use crate::cast::sat;
 
 const N_PEAKS: usize = 9;
 const SAMPLERATE: f64 = 22050.0;
@@ -83,25 +83,34 @@ impl Breath {
 
     /// `SetBreath`: retune each breath formant to its peak's frequency.
     pub fn set(&mut self, voice: &WVoice, peak_freq: impl Fn(usize) -> i32) {
-        if voice.breath[0] == 0 {
+        if voice.breath.first().is_none_or(|&b| b == 0) {
             return;
         }
-        for pk in 1..N_PEAKS {
-            if voice.breath[pk] != 0 {
-                self.res[pk].set(peak_freq(pk) >> 16, voice.breathw[pk], false);
-            }
+        for (pk, _, width, res) in self.breath_peaks(voice) {
+            res.set(peak_freq(pk) >> 16, width, false);
         }
+    }
+
+    fn breath_peaks<'a>(
+        &'a mut self,
+        voice: &'a WVoice,
+    ) -> impl Iterator<Item = (usize, i32, i32, &'a mut Resonator)> + 'a {
+        self.res
+            .iter_mut()
+            .zip(voice.breath.iter().zip(&voice.breathw))
+            .enumerate()
+            .skip(1)
+            .filter(|(_, (_, (&breath, _)))| breath != 0)
+            .map(|(pk, (res, (&breath, &width)))| (pk, breath, width, res))
     }
 
     /// `ApplyBreath`: one sample of filtered noise.
     pub fn apply(&mut self, voice: &WVoice, peak_height: impl Fn(usize) -> i32) -> i32 {
         let noise = self.rand.next(-0x2000, 0x1fff) as f64;
         let mut value: i32 = 0;
-        for ix in 1..N_PEAKS {
-            if voice.breath[ix] != 0 {
-                let amp = voice.breath[ix].wrapping_mul(peak_height(ix) >> 14);
-                value = value.wrapping_add((self.res[ix].step(noise) as i32).wrapping_mul(amp));
-            }
+        for (ix, breath, _, res) in self.breath_peaks(voice) {
+            let amp = breath.wrapping_mul(peak_height(ix) >> 14);
+            value = value.wrapping_add(sat::<f64, i32>(res.step(noise)).wrapping_mul(amp));
         }
         value
     }

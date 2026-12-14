@@ -1,7 +1,6 @@
 //! Mandarin tone sandhi over the finished phoneme list: a port of the Mandarin
 //! branch of `CalcPitches_Tone` (`intonation.c`).  C runs it over every syllable
 //! of the clause, so an English word inside Chinese text takes a tone too.
-
 use std::collections::HashSet;
 use std::iter::Peekable;
 use std::rc::Rc;
@@ -108,8 +107,8 @@ fn neutral_level(prevw: &str) -> Option<&'static str> {
 
 fn set_tone(out: &mut [PhonemeCode], at: usize, mnemonic: &str, voice: &PhonemeData) {
     let code = voice.lookup_phoneme(mnemonic);
-    if code != 0 {
-        out[at] = tone_code(code);
+    if let Some(slot) = out.get_mut(at).filter(|_| code != 0) {
+        *slot = tone_code(code);
     }
 }
 
@@ -184,8 +183,11 @@ fn apply_sandhi(out: &mut [PhonemeCode], slots: &[Slot], voice: &PhonemeData) ->
 fn drop_stress(out: Vec<PhonemeCode>, vowels: &HashSet<usize>) -> Vec<PhonemeCode> {
     let stress_before: HashSet<usize> = vowels
         .iter()
-        .filter(|&&v| v > 0 && matches!(out[v - 1].code, 3..=7) && out[v - 1].marker.is_none())
-        .map(|v| v - 1)
+        .filter_map(|&v| v.checked_sub(1))
+        .filter(|&b| {
+            out.get(b)
+                .is_some_and(|p| matches!(p.code, 3..=7) && p.marker.is_none())
+        })
         .collect();
     let mut word_start = None;
     out.into_iter()

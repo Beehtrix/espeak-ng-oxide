@@ -2,7 +2,6 @@
 //!
 //! The translator reads the whole text at once, so the clauses are cut from its code stream
 //! and given the message counts the clause reader would have kept.
-
 use super::c_words::{apply_cut_words, CutWord};
 use super::readclause::{ClauseReader, NoTags, ReaderOptions, SourceClause};
 use super::ssml_driver::ClauseLang;
@@ -10,6 +9,7 @@ use super::{
     punctuation_argument, split_after_sentences, PhonemeCode, SourceIx, TokenizeMode, Translator,
     CTRL_EMBEDDED, PUNCTUATION_COMMAND_BLANKS, SOURCE_IX_MASK, TRANSLATE_PIECE_BYTES,
 };
+use crate::cast::{sat, wrap_u16};
 use crate::error::Result;
 use crate::phoneme::PHON_END_WORD;
 use crate::synthesize::cgen::phlist::{split_clauses, ClauseCodes, ClauseCounters};
@@ -78,7 +78,7 @@ fn plain_source(piece: &str, base: usize) -> (String, Vec<i32>) {
             read += 1 + consumed;
             push_blanks(&mut source, PUNCTUATION_COMMAND_BLANKS + listed);
         } else {
-            push_char(&mut source, c, (base + read) as i32);
+            push_char(&mut source, c, sat(base + read));
         }
     }
     source
@@ -129,7 +129,7 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
         .map(|(i, _)| i)
         .chain(std::iter::once(text.len()))
         .collect();
-    let total = bytes.len() as u32 - 1;
+    let total = sat::<_, u32>(bytes.len()) - 1;
     let mut tally = Tally {
         sentences: 0,
         words: 0,
@@ -140,7 +140,7 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
     let last = clauses.len() - 1;
     for (i, clause) in clauses.iter_mut().enumerate() {
         let closing = closings.get(i).copied();
-        let read = (reads.len() == last + 1).then(|| &reads[i]);
+        let read = reads.get(i).filter(|_| reads.len() == last + 1);
         if let Some(r) = read {
             tally.start_char = r.start_char.min(total);
         }
@@ -152,7 +152,11 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
         };
         let end = end.clamp(tally.start_char, total);
         let span_end = end - u32::from(lookahead && end > tally.start_char);
-        let span = &text[bytes[tally.start_char as usize]..bytes[span_end as usize]];
+        let span = bytes
+            .get(tally.start_char as usize)
+            .zip(bytes.get(span_end as usize))
+            .and_then(|(&from, &to)| text.get(from..to))
+            .unwrap_or_default();
         let span = if read.is_some() {
             span.trim_end_matches(char::is_whitespace)
         } else {
@@ -168,14 +172,16 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
             sentences: tally.sentences,
             new_sentence: opens,
             end_char: end,
-            end_ix: ((span.len() - unwritten_mark_bytes(span, marks.get(i).copied().flatten())
-                + 1
-                + eof_pad)
-                & 0x7ff) as u16,
+            end_ix: wrap_u16(
+                (span.len() - unwritten_mark_bytes(span, marks.get(i).copied().flatten())
+                    + 1
+                    + eof_pad)
+                    & 0x7ff,
+            ),
         });
         tally.words += read.map_or_else(
-            || clause.codes.iter().filter(|c| c.source.is_some()).count() as u32,
-            |r| r.cut.len() as u32,
+            || sat::<usize, u32>(clause.codes.iter().filter(|c| c.source.is_some()).count()),
+            |r| sat::<usize, u32>(r.cut.len()),
         );
         tally.new_sentence = clause.terminator.is_sentence() || (blank && tally.new_sentence);
         relocate(
@@ -206,10 +212,13 @@ fn relocate(codes: &mut [PhonemeCode], start_char: u32, cut: &[CutWord]) {
     apply_cut_words(codes, cut);
     let mut word: Option<SourceIx> = None;
     for at in 0..codes.len() {
-        match codes[at].source {
+        let Some((code, tail)) = codes.get_mut(at..).and_then(<[_]>::split_first_mut) else {
+            break;
+        };
+        match code.source {
             Some(s) => word = Some(s),
-            None if ends_word(&codes[at]) && !word_follows(&codes[at + 1..]) => {
-                codes[at].source = word.map(next_position);
+            None if ends_word(code) && !word_follows(tail) => {
+                code.source = word.map(next_position);
             }
             None => {}
         }

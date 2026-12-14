@@ -153,7 +153,7 @@ pub fn resolve_dict_stem(data_dir: &Path, voice_tag: &str) -> Option<String> {
         return None;
     }
     for len in (1..=parts.len()).rev() {
-        let stem = parts[..len].join("-");
+        let stem = parts.get(..len).unwrap_or_default().join("-");
         if dict_path(data_dir, &stem).is_some() {
             return Some(stem);
         }
@@ -455,6 +455,10 @@ pub struct LangOptions {
     /// For a switched translator: the digits glued to the front of the word, which
     /// rule pre-contexts such as `1_) st` read.
     pub switched_after: Option<String>,
+    /// For a switched translator: the first language and its stress flags. C's
+    /// `MakePhonemeList` and `CalcPitches` run with that language's translator
+    /// over the whole clause, so its rules pick the clause tonic.
+    pub switched_from: Option<(String, u32)>,
 }
 
 const BREAK_THOUSANDS: u32 = 0x4924_9248;
@@ -482,6 +486,9 @@ pub struct NumberGrammar {
     /// and splitting that into "ni" + the number 3 made every Han character read
     /// as a word plus "three" (`你` → `qr` … `sˈan`).
     pub tone_numbers: bool,
+    /// Every ideograph is its own word (`langopts.ideographs`: Chinese, Cantonese,
+    /// Hakka). Other languages keep ideographs inside the word the rules read.
+    pub ideographs: bool,
     /// Read the fractional digits as **one number** rather than digit by digit —
     /// upstream `NUM_DFRACTION_2` (pl/cs/fi/tr/pt/…: "3,14" is "trzy przecinek
     /// **czternaście**") and `NUM_DFRACTION_4` (es/fr/lt/vi/…, same rule with a
@@ -756,6 +763,7 @@ impl NumberGrammar {
             // trailing tone digit, so digits glued to letters stay in the word.
             lang if crate::dictionary::rules::tone_numbers(lang) => {
                 grammar.tone_numbers = true;
+                grammar.ideographs = true;
             }
             // (the reversed-textmode flag for these is set on LangOptions below)
             "ru" | "bg" | "uk" | "be" => {
@@ -1018,6 +1026,7 @@ impl Default for NumberGrammar {
             hundreds: HundredsGrammar::default(),
             thousands: ThousandsGrammar::default(),
             tone_numbers: false,
+            ideographs: false,
             fraction_digits_as_number: 0,
             fraction_zero_reads_digits: false,
             fraction_whole_number: false,
@@ -1076,6 +1085,7 @@ impl Default for LangOptions {
             switched: false,
             switched_last: false,
             switched_after: None,
+            switched_from: None,
         }
     }
 }
@@ -1654,13 +1664,13 @@ fn pt_group(n: u32) -> String {
     ];
     let tens_units = |tu: u32| -> String {
         if tu < 20 {
-            U[tu as usize].to_string()
+            word_at(&U, tu).to_string()
         } else {
-            let (t, u) = ((tu / 10) as usize, tu % 10);
+            let (t, u) = (tu / 10, tu % 10);
             if u == 0 {
-                T[t].to_string()
+                word_at(&T, t).to_string()
             } else {
-                format!("{} e {}", T[t], U[u as usize])
+                format!("{} e {}", word_at(&T, t), word_at(&U, u))
             }
         }
     };
@@ -1672,12 +1682,20 @@ fn pt_group(n: u32) -> String {
     }
     let mut parts: Vec<String> = Vec::new();
     if n / 100 > 0 {
-        parts.push(H[(n / 100) as usize].to_string());
+        parts.push(word_at(&H, n / 100).to_string());
     }
     if !n.is_multiple_of(100) {
         parts.push(tens_units(n % 100));
     }
     parts.join(" e ")
+}
+
+fn word_at(table: &[&'static str], ix: u32) -> &'static str {
+    usize::try_from(ix)
+        .ok()
+        .and_then(|ix| table.get(ix))
+        .copied()
+        .unwrap_or_default()
 }
 
 /// Build the Portuguese cardinal word for `digits` in `0..=999_999_999` (the pt
@@ -1691,7 +1709,7 @@ fn portuguese_cardinal_word(digits: &str) -> Option<String> {
     if n == 0 {
         return Some("zero".to_string());
     }
-    let millions = (n / 1_000_000) as u32;
+    let millions = u32::try_from(n / 1_000_000).ok()?;
     let thousands = ((n / 1000) % 1000) as u32;
     let units = (n % 1000) as u32;
 
@@ -1796,14 +1814,18 @@ fn normalize_apostrophes(text: &str) -> std::borrow::Cow<'_, str> {
     let chars: Vec<char> = text.chars().collect();
     let command_ends = embedded_command_ends(&chars);
     let after_command = |i: usize| i.checked_sub(1).is_some_and(|p| command_ends.contains(&p));
-    let apostrophe =
-        |i: usize| SMART.contains(&chars[i]) || lost_smart_quote(&chars, i) && !after_command(i);
+    let apostrophe = |i: usize| {
+        chars.get(i).is_some_and(|c| SMART.contains(c))
+            || lost_smart_quote(&chars, i) && !after_command(i)
+    };
     if !(0..chars.len()).any(apostrophe) {
         return std::borrow::Cow::Borrowed(text);
     }
     std::borrow::Cow::Owned(
-        (0..chars.len())
-            .map(|i| if apostrophe(i) { '\'' } else { chars[i] })
+        chars
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| if apostrophe(i) { '\'' } else { c })
             .collect(),
     )
 }
@@ -1811,8 +1833,10 @@ fn normalize_apostrophes(text: &str) -> std::borrow::Cow<'_, str> {
 /// C reads a `?` or `‘` between two letters as an apostrophe: a smart quote that may have
 /// been replaced by `?`.
 fn lost_smart_quote(chars: &[char], i: usize) -> bool {
-    matches!(chars[i], '?' | '\u{2018}')
-        && i.checked_sub(1).is_some_and(|p| chars[p].is_alphabetic())
+    matches!(chars.get(i), Some('?' | '\u{2018}'))
+        && i.checked_sub(1)
+            .and_then(|p| chars.get(p))
+            .is_some_and(|c| c.is_alphabetic())
         && chars.get(i + 1).is_some_and(|n| n.is_alphabetic())
 }
 
@@ -1829,8 +1853,11 @@ fn schwa_for_article_apostrophe<'a>(text: &'a str, lang: &str) -> std::borrow::C
     let standalone = |i: usize| {
         let next = chars.get(i + 1).copied();
         let after = chars.get(i + 2).copied();
-        chars[i] == '\''
-            && !(i > 0 && chars[i - 1].is_alphabetic())
+        chars.get(i) == Some(&'\'')
+            && !i
+                .checked_sub(1)
+                .and_then(|p| chars.get(p))
+                .is_some_and(|c| c.is_alphabetic())
             && matches!(next, Some('n' | 't'))
             && after.is_none_or(|a| {
                 a.is_whitespace() || matches!(a, '.' | ',' | '?' | '!' | ';' | ':' | '…')
@@ -1846,7 +1873,7 @@ fn schwa_for_article_apostrophe<'a>(text: &'a str, lang: &str) -> std::borrow::C
             skip_n = false;
         } else if standalone(i) {
             out.push('\u{0259}');
-            skip_n = afrikaans && chars[i + 1] == 'n';
+            skip_n = afrikaans && chars.get(i + 1) == Some(&'n');
         } else {
             out.push(c);
         }
@@ -1971,11 +1998,11 @@ fn stylized_to_ascii(c: char) -> Option<char> {
     // Mathematical alphanumeric Latin letters: 13 styles × 52 letters, laid out
     // as A–Z then a–z; reserved holes never occur, so a plain offset works.
     if (0x1D400..=0x1D6A3).contains(&cp) {
-        let idx = (cp - 0x1D400) % 52;
+        let idx = u8::try_from((cp - 0x1D400) % 52).ok()?;
         return Some(if idx < 26 {
-            (b'A' + idx as u8) as char
+            (b'A' + idx) as char
         } else {
-            (b'a' + (idx - 26) as u8) as char
+            (b'a' + (idx - 26)) as char
         });
     }
     // Mathematical digits (5 styles × 10) → 0–9.
@@ -1984,10 +2011,10 @@ fn stylized_to_ascii(c: char) -> Option<char> {
     }
     // Circled Latin letters (Ⓐ–Ⓩ, ⓐ–ⓩ).
     if (0x24B6..=0x24CF).contains(&cp) {
-        return Some((b'A' + (cp - 0x24B6) as u8) as char);
+        return Some((b'A' + u8::try_from(cp - 0x24B6).ok()?) as char);
     }
     if (0x24D0..=0x24E9).contains(&cp) {
-        return Some((b'a' + (cp - 0x24D0) as u8) as char);
+        return Some((b'a' + u8::try_from(cp - 0x24D0).ok()?) as char);
     }
     // Letters that were unified into the Letterlike Symbols block, leaving holes
     // in the math ranges (script/fraktur/double-struck).
@@ -2115,7 +2142,8 @@ fn atoi(digits: &str) -> i32 {
     if digits.is_empty() {
         return -1;
     }
-    digits.parse::<i64>().unwrap_or(i64::MAX) as i32
+    let [b0, b1, b2, b3, ..] = digits.parse::<i64>().unwrap_or(i64::MAX).to_le_bytes();
+    i32::from_le_bytes([b0, b1, b2, b3])
 }
 
 fn is_bare_voice_change(cmd: EmbeddedCmd) -> bool {
@@ -2135,9 +2163,9 @@ fn end_clause_at_voice_change(chars: &mut CountedChars<'_>, tokens: &mut Vec<Tok
 /// sign.
 fn with_default_value(cmd: EmbeddedCmd) -> EmbeddedCmd {
     use crate::synthesize::cgen::{embed_code, wavegen::EMBEDDED_DEFAULT};
-    match embed_code(cmd.letter) {
-        Some(code) if cmd.value == -1 => EmbeddedCmd {
-            value: EMBEDDED_DEFAULT[code],
+    match embed_code(cmd.letter).and_then(|code| EMBEDDED_DEFAULT.get(code)) {
+        Some(&value) if cmd.value == -1 => EmbeddedCmd {
+            value,
             relative: 0,
             ..cmd
         },
@@ -2151,6 +2179,8 @@ fn is_punctuation_command(cmd: EmbeddedCmd) -> bool {
 
 /// Blanks C's `ReadClause` leaves for `\x01B`, before one per listed punctuation character.
 pub(crate) const PUNCTUATION_COMMAND_BLANKS: usize = 3;
+/// The fewest blanks C's `ReadClause` leaves for an embedded command: `\x01` and its letter.
+const EMBEDDED_COMMAND_MIN_BLANKS: usize = 2;
 
 /// C's `N_PUNCTLIST`: a punctuation list holds at most one character fewer.
 const PUNCTUATION_LIST_MAX: usize = 59;
@@ -2220,8 +2250,13 @@ fn merge_full_stop_into_tag_boundary(tokens: Vec<Token>) -> Vec<Token> {
                 |t| matches!(t, Token::ClauseBoundary(c) if *c == ssml_driver::TAG_CLAUSE_END),
             )
     };
-    let drop: Vec<bool> = (0..tokens.len())
-        .map(|i| matches!(tokens[i], Token::ClauseBoundary('.')) && tag_follows(&tokens[i + 1..]))
+    let drop: Vec<bool> = tokens
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            matches!(t, Token::ClauseBoundary('.'))
+                && tag_follows(tokens.get(i + 1..).unwrap_or_default())
+        })
         .collect();
     tokens
         .into_iter()
@@ -2278,6 +2313,26 @@ fn announce_clause_punctuation(tokens: Vec<Token>, options: &LangOptions) -> Vec
         }
         out.push(Token::Punctuation(c));
         out.push(Token::ClauseBoundary(c));
+    }
+    out
+}
+
+/// C's `ReadClause` announces a mark that `--punct` covers before `TranslateClause` builds
+/// words, so the mark never joins a run of symbols: a blank separates it from them.
+fn separate_announced_marks(tokens: Vec<Token>, options: &LangOptions) -> Vec<Token> {
+    let announced = |t: &Token| {
+        matches!(t, Token::Punctuation(c) if punct_covers(options, *c)) && symbol_char(t).is_some()
+    };
+    let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        let joins = out.last().is_some_and(|prev| {
+            (announced(prev) && symbol_char(&token).is_some())
+                || (announced(&token) && symbol_char(prev).is_some())
+        });
+        if joins {
+            out.push(Token::Space);
+        }
+        out.push(token);
     }
     out
 }
@@ -2439,7 +2494,7 @@ impl Tokenizer<'_, '_> {
             self.tokens.push(dash);
         } else if c.is_ascii_digit() && !self.grammar.listed_symbols.contains(&c) {
             self.number(c);
-        } else if is_cjk_ideograph(c) {
+        } else if self.grammar.ideographs && is_cjk_ideograph(c) {
             self.ideographs(c);
         } else if self.starts_word(c) {
             self.word(c);
@@ -2483,6 +2538,7 @@ impl Tokenizer<'_, '_> {
                     end_clause_at_voice_change(&mut self.chars, &mut self.tokens);
                     self.before = None;
                 } else {
+                    self.add_blanks(EMBEDDED_COMMAND_MIN_BLANKS);
                     self.tokens.push(Token::Embedded(with_default_value(cmd)));
                 }
                 None
@@ -2501,13 +2557,19 @@ impl Tokenizer<'_, '_> {
             self.before = self.before.and_then(|last| char_before_next(last, next));
             blanks += 1;
         }
-        let joins = matches!(self.tokens.last(), Some(Token::Space));
+        self.add_blanks(blanks);
+        self.tokens.push(Token::Space);
+    }
+
+    /// C `TranslateClause` overwrites an embedded command with spaces, so the blanks
+    /// around it and the command make one run.
+    fn add_blanks(&mut self, blanks: usize) {
+        let joins = matches!(self.tokens.last(), Some(Token::Space | Token::Embedded(_)));
         self.blank_run = if joins {
             self.blank_run + blanks
         } else {
             blanks
         };
-        self.tokens.push(Token::Space);
     }
 
     /// C `TranslateClause`: whether the next character completes a phoneme input opener. The
@@ -2520,7 +2582,7 @@ impl Tokenizer<'_, '_> {
     /// Inline phonemes: `[[ mnemonics ]]`, read verbatim to the closing `]]`.
     fn inline_phonemes(&mut self) {
         self.chars.next();
-        let mut content = String::new();
+        let mut content = self.glued_punctuation();
         while let Some(nc) = self.chars.next() {
             if nc == ']' && self.chars.next_if(|&n| n == ']').is_some() {
                 break;
@@ -2533,6 +2595,21 @@ impl Tokenizer<'_, '_> {
             self.chars.next();
             self.tokens.push(Token::WordJoin);
         }
+    }
+
+    /// C `TranslateClause` keeps punctuation in the word that the phoneme text opened right
+    /// after it continues, and `EncodePhonemes` drops that word unless the punctuation is a
+    /// phoneme mnemonic. C has its own branches for an apostrophe, `-` and `_`.
+    fn glued_punctuation(&mut self) -> String {
+        let mut glued = Vec::new();
+        while let Some(&Token::Punctuation(p)) = self.tokens.last() {
+            if matches!(p, '\'' | '-' | '_') {
+                break;
+            }
+            glued.push(p);
+            self.tokens.pop();
+        }
+        glued.into_iter().rev().collect()
     }
 
     /// A decimal point with no integer part.
@@ -2720,7 +2797,7 @@ impl Tokenizer<'_, '_> {
         }
         // After a word and two or more blanks C does not read `-5` as a sign: the
         // rules see one word break (`_) - (_D`), not two (`__) - (_D`).
-        // `hyphen_after_blanks` finds this token again.
+        // `hyphen_after_word` finds this token again.
         if self.blank_run >= 2 && word_before_blanks(&self.tokens) {
             return Some(Token::Punctuation('-'));
         }
@@ -2985,7 +3062,7 @@ impl Tokenizer<'_, '_> {
     /// Takes `next` into the word, or says how the word ends before it.
     fn word_char(&mut self, word: &mut WordRun, next: char) -> Option<WordEnd> {
         let grammar = self.grammar;
-        if is_cjk_ideograph(next) {
+        if is_cjk_ideograph(next) && (grammar.ideographs || !word.prev.is_alphabetic()) {
             Some(WordEnd::Here)
         } else if grammar.caps_mark_stress && next.is_uppercase() {
             self.take_stressed(word, next);
@@ -3111,9 +3188,7 @@ impl Tokenizer<'_, '_> {
     }
 
     fn dot_between_letters(&self, word: &str) -> bool {
-        word.rsplit('.')
-            .next()
-            .is_some_and(|last| last.chars().count() == 1)
+        word.rsplit('.').next().is_some_and(is_one_script_letter)
             && word.chars().last().is_some_and(char::is_alphabetic)
             && self.chars.clone().nth(1).is_some_and(char::is_alphabetic)
             && !self.chars.clone().nth(2).is_some_and(char::is_alphabetic)
@@ -3232,7 +3307,11 @@ fn close_text_after_blanked_dot(tokens: &mut Vec<Token>) {
     let is_blank = |t: &Token| matches!(t, Token::Space | Token::Punctuation(' '));
     let blanks = tokens.iter().rev().take_while(|t| is_blank(t)).count();
     let end = tokens.len();
-    tokens[end - blanks..].fill(Token::Space);
+    tokens
+        .iter_mut()
+        .rev()
+        .take(blanks)
+        .for_each(|t| *t = Token::Space);
     let tail = || {
         tokens
             .iter()
@@ -3415,10 +3494,11 @@ pub fn english_letter_bits() -> [u8; 256] {
 
     let set = |bits: &mut [u8; 256], group: u8, letters: &[u8]| {
         for &c in letters {
-            bits[c as usize] |= 1 << group;
-            // Also uppercase
-            if c.is_ascii_lowercase() {
-                bits[(c - 32) as usize] |= 1 << group;
+            let upper = c.is_ascii_lowercase().then(|| c.to_ascii_uppercase());
+            for letter in std::iter::once(c).chain(upper) {
+                if let Some(b) = bits.get_mut(usize::from(letter)) {
+                    *b |= 1 << group;
+                }
             }
         }
     };
@@ -3618,7 +3698,9 @@ fn phoneme_program_effects(
         return empty;
     }
     // Next two real phonemes, skipping stress markers, pauses and END_WORD.
-    let mut following = phoneme_bytes[idx + 1..]
+    let mut following = phoneme_bytes
+        .get(idx + 1..)
+        .unwrap_or_default()
         .iter()
         .copied()
         .take_while(|&c| c != 0)
@@ -3812,7 +3894,9 @@ pub fn phonemes_to_ipa_full(
                 // liaison "level": 2 = silent at pause, 3 = citation form at pause.
                 let level = ((b1 == b'2' || b1 == b'3') && b2 == 0 && !is_vowel).then(|| b1 - b'0');
                 if let Some(level) = level {
-                    let next_is_vowel = phoneme_bytes[idx + 1..]
+                    let next_is_vowel = phoneme_bytes
+                        .get(idx + 1..)
+                        .unwrap_or_default()
                         .iter()
                         .take_while(|&&c| c != 0)
                         .find(|&&c| !liaison_skip(c))
@@ -3854,7 +3938,9 @@ pub fn phonemes_to_ipa_full(
                 need_space = false;
             }
 
-            let _word_final = phoneme_bytes[idx + 1..]
+            let _word_final = phoneme_bytes
+                .get(idx + 1..)
+                .unwrap_or_default()
                 .iter()
                 .all(|&c| c == 0 || c <= 8 || c == 15);
 
@@ -4014,7 +4100,9 @@ pub fn phonemes_to_ipa_full(
             let mut appended: Option<u8> = effects.append_phoneme;
             if appended.is_none() {
                 if let Some(c) = effects.append_if_next_vowel {
-                    let next_real = phoneme_bytes[idx + 1..]
+                    let next_real = phoneme_bytes
+                        .get(idx + 1..)
+                        .unwrap_or_default()
                         .iter()
                         .copied()
                         .take_while(|&b| b != 0)
@@ -4119,12 +4207,10 @@ fn english_suffix_needs_e(stem: &str, dict: &Dictionary) -> bool {
     ];
 
     let chars: Vec<char> = stem.chars().collect();
-    if chars.len() < 2 {
+    let [.., penultimate, last] = chars.as_slice() else {
         return false;
-    }
-
-    let penultimate = chars[chars.len() - 2] as u32;
-    let last = chars[chars.len() - 1] as u32;
+    };
+    let (penultimate, last) = (u32::from(*penultimate), u32::from(*last));
     if is_letter_wc(
         &dict.letter_bits,
         penultimate,
@@ -4144,12 +4230,12 @@ fn english_suffix_needs_e(stem: &str, dict: &Dictionary) -> bool {
 /// `graden`) doubles to `graad`, while `grond` (from `gronden`) does not.
 fn dutch_suffix_doubles_vowel(stem: &str, dict: &Dictionary) -> bool {
     let chars: Vec<char> = stem.chars().collect();
-    if chars.len() < 2 {
+    let [head @ .., vowel, last] = chars.as_slice() else {
         return false;
-    }
-    let (last, vowel) = (chars[chars.len() - 1], chars[chars.len() - 2]);
+    };
+    let (last, vowel) = (*last, *vowel);
     // Before a two-letter stem C reads the space that precedes the word.
-    let before = chars.len().checked_sub(3).map(|i| chars[i]);
+    let before = head.last().copied();
     if !last.is_ascii() || !vowel.is_ascii() {
         return false;
     }
@@ -4326,11 +4412,13 @@ fn remove_standard_suffix(
     }
 
     let suffix_start = chars.len() - suffix_len_chars;
-    let ending: String = chars[suffix_start..].iter().collect();
-    chars.truncate(suffix_start);
+    let ending: String = chars.split_off(suffix_start).into_iter().collect();
 
-    if (end_type & SUFX_I) != 0 && chars.last() == Some(&'i') {
-        *chars.last_mut().unwrap() = 'y';
+    if let Some(c) = chars
+        .last_mut()
+        .filter(|c| (end_type & SUFX_I) != 0 && **c == 'i')
+    {
+        *c = 'y';
     }
 
     let mut stem: String = chars.iter().collect();
@@ -4350,8 +4438,9 @@ fn remove_standard_suffix(
             // the vowel is not itself a vowel.
             "nl" if dutch_suffix_doubles_vowel(&stem, dict) => {
                 let mut chars: Vec<char> = stem.chars().collect();
-                let last = chars.len() - 1;
-                chars.insert(last, chars[last - 1]);
+                if let [.., vowel, _] = *chars.as_slice() {
+                    chars.insert(chars.len() - 1, vowel);
+                }
                 stem = chars.into_iter().collect();
             }
             _ => {}
@@ -4402,9 +4491,19 @@ const PHON_END_WORD: u8 = 15;
 /// Whether the `.` at `ix` joins a number to the number or word right after it
 /// (`3.14`, `3.x`); a dot before a space never reaches the number in C.
 fn point_after_number(tokens: &[Token], ix: usize) -> bool {
-    ix > 0
-        && matches!(tokens[ix - 1], Token::Number(_))
+    matches!(item_before(tokens, ix), Some(Token::Number(_)))
         && matches!(tokens.get(ix + 1), Some(Token::Number(_) | Token::Word(_)))
+}
+
+fn item_before<T>(items: &[T], ix: usize) -> Option<&T> {
+    items.get(ix.checked_sub(1)?)
+}
+
+/// Copies as much of `src` as fits into the front of `dst`.
+fn copy_prefix(dst: &mut [u8], src: &[u8]) {
+    for (d, &s) in dst.iter_mut().zip(src) {
+        *d = s;
+    }
 }
 
 /// Byte-oriented pronunciation builder that understands END_WORD separators.
@@ -4456,12 +4555,12 @@ impl Pronunciation {
     }
 
     fn push_pronunciation(&mut self, other: &Pronunciation) {
-        let len = other.trimmed_len();
-        if len == 0 {
+        let trimmed = other.trimmed();
+        if trimmed.is_empty() {
             return;
         }
         self.start_word();
-        self.bytes.extend_from_slice(&other.bytes[..len]);
+        self.bytes.extend_from_slice(trimmed);
     }
 
     fn finish(mut self) -> Vec<u8> {
@@ -4479,6 +4578,10 @@ impl Pronunciation {
             .map_or(0, |idx| idx + 1)
     }
 
+    fn trimmed(&self) -> &[u8] {
+        self.bytes.get(..self.trimmed_len()).unwrap_or_default()
+    }
+
     fn start_word(&mut self) {
         if !self.bytes.is_empty() && self.bytes.last().copied() != Some(PHON_END_WORD) {
             self.bytes.push(PHON_END_WORD);
@@ -4487,8 +4590,7 @@ impl Pronunciation {
 }
 
 fn trim_lookup(src: &[u8]) -> &[u8] {
-    let len = src.iter().position(|&b| b == 0).unwrap_or(src.len());
-    &src[..len]
+    src.split(|&b| b == 0).next().unwrap_or_default()
 }
 
 fn num_key(raw: impl std::fmt::Display) -> String {
@@ -5343,7 +5445,7 @@ fn push_feminine_numerator(
             return false;
         };
         if tens >= 100 {
-            pronunciation.append_lookup_suffix(&p.bytes[..p.trimmed_len()]);
+            pronunciation.append_lookup_suffix(p.trimmed());
         } else {
             // `push_pronunciation` drops the trailing word marker, so the
             // feminine unit below joins the tens into one numeral.
@@ -5377,7 +5479,7 @@ fn push_plain_numerator(
     };
     // C's LookupNum3 opens with a word break only below 100.
     if value >= 100 {
-        pronunciation.append_lookup_suffix(&p.bytes[..p.trimmed_len()]);
+        pronunciation.append_lookup_suffix(p.trimmed());
         if value.is_multiple_of(100) {
             pronunciation.start_word();
         }
@@ -5445,7 +5547,7 @@ fn fraction_number_bytes(
     if numeric < 100 || omitted_one {
         out.push(PHON_END_WORD);
     }
-    out.extend_from_slice(&number.bytes[..number.trimmed_len()]);
+    out.extend_from_slice(number.trimmed());
     Some(out)
 }
 
@@ -5701,7 +5803,13 @@ fn digit_groups<'a>(digits: &'a str, grammar: &NumberGrammar) -> Vec<&'a str> {
     let mut starts: Vec<usize> = (1..n).filter(|j| breaks_at(n - j)).collect();
     starts.insert(0, 0);
     starts.push(n);
-    starts.windows(2).map(|w| &digits[w[0]..w[1]]).collect()
+    starts
+        .windows(2)
+        .filter_map(|w| match *w {
+            [from, to] => digits.get(from..to),
+            _ => None,
+        })
+        .collect()
 }
 
 /// C joins comma-grouped digits of the lakh languages (`1,23,45,678`) into one
@@ -5985,7 +6093,7 @@ fn try_ordinal_number(
     // C makes every group of a long number a word of its own: the higher ones are
     // cardinals with their scale word, and only the last group takes the ordinal.
     if digits.len() > MAX_UNSPLIT_DIGITS {
-        let last = groups[groups.len() - 1];
+        let &last = groups.last()?;
         let spoken =
             push_cardinal_group_prefix(&mut pronunciation, digits, dict, grammar, groups.len() - 1);
         pronunciation.push_c_words(&numbers.num3(last.value, spoken, spoken));
@@ -6009,13 +6117,14 @@ fn try_ordinal_number(
         .rposition(|group| group.value != 0)
         .unwrap_or(groups.len().saturating_sub(1));
 
-    for &group in &groups[..last_nonzero] {
+    let before = groups.get(..last_nonzero).unwrap_or_default();
+    for &group in before {
         // These groups all precede the last non-zero group, so a lower non-zero
         // digit always follows — never an exact scale group.
         append_cardinal_group(&mut pronunciation, group, dict, grammar, false, false);
     }
 
-    let final_group = groups[last_nonzero];
+    let &final_group = groups.get(last_nonzero)?;
     if final_group.scale.is_some() && !numbers.digit_lookup.is_empty() {
         return None;
     }
@@ -6023,7 +6132,7 @@ fn try_ordinal_number(
         append_ordinal_scale(&mut pronunciation, final_group.value, scale, dict, grammar);
         pronunciation.push_c_words(&numbers.ph_ordinal2);
     } else {
-        let previous = groups[..last_nonzero].iter().any(|group| group.value != 0);
+        let previous = before.iter().any(|group| group.value != 0);
         pronunciation.push_c_words(&numbers.num3(final_group.value, previous, previous));
     }
 
@@ -6069,7 +6178,7 @@ fn stress_each_word(
     let mut out: Vec<u8> = Vec::new();
     let mut start = 0;
     for (n, end) in pronunciation.word_ends.iter().copied().enumerate() {
-        let slice = &pronunciation.bytes[start..end];
+        let slice = pronunciation.bytes.get(start..end).unwrap_or_default();
         let body = slice.strip_prefix(&[PHON_END_WORD]).unwrap_or(slice);
         let mut word = Vec::with_capacity(body.len() + 2);
         if pronunciation.word_breaks.get(n).copied().unwrap_or(false) {
@@ -6126,13 +6235,16 @@ fn number_group_spans(
     let mut start = 0;
     let mut spans = Vec::new();
     for (n, &end) in pronunciation.word_ends.iter().enumerate() {
-        let words = pronunciation.bytes[start..end.min(pronunciation.bytes.len())]
+        let words = pronunciation
+            .bytes
+            .get(start..end.min(pronunciation.bytes.len()))
+            .unwrap_or_default()
             .split(|&b| b == PHON_END_WORD)
             .filter(|word| !word.is_empty())
             .count();
         spans.push(GroupSpan {
             words,
-            offset: if separated { runs[n] } else { 0 },
+            offset: runs.get(n).copied().filter(|_| separated).unwrap_or(0),
         });
         start = end;
     }
@@ -6509,7 +6621,7 @@ fn expect_before(next: Option<&str>) -> PosExpect {
             .rev()
             .find(|&k| nw.is_char_boundary(k))
             .unwrap_or(0);
-        e.next_word[..n].copy_from_slice(&b[..n]);
+        copy_prefix(&mut e.next_word, b.get(..n).unwrap_or_default());
     }
     e
 }
@@ -6724,11 +6836,11 @@ fn decompose_hangul(word: &str) -> Option<String> {
             // only the *trailing* ᆼ), so omit it rather than emit the jamo's
             // letter-name pronunciation.
             if l != 11 {
-                out.push(char::from_u32(LBASE + l).unwrap());
+                out.extend(char::from_u32(LBASE + l));
             }
-            out.push(char::from_u32(VBASE + v).unwrap());
+            out.extend(char::from_u32(VBASE + v));
             if t != 0 {
-                out.push(char::from_u32(TBASE + t).unwrap());
+                out.extend(char::from_u32(TBASE + t));
             }
         } else {
             out.push(c);
@@ -6939,7 +7051,9 @@ fn reorder_tone_phonemes(phonemes: &mut Vec<u8>, phdata: &PhonemeData, keep_orph
                 Some(v) => {
                     let at =
                         v + 1 + usize::from(out.get(v + 1) == Some(&crate::phoneme::PHON_LENGTHEN));
-                    out[at] = code;
+                    if let Some(slot) = out.get_mut(at) {
+                        *slot = code;
+                    }
                 }
                 // Written ahead of the syllable (Thai): hold it for the vowel.
                 None => pending_tone = Some(code),
@@ -7195,7 +7309,7 @@ fn word_to_phonemes_inner(
                     // applied one level up, per clause token.  Drop the part
                     // rather than emit the marker as if it were a phoneme; C
                     // produces nothing for these too.
-                    if ph[0] == crate::phoneme::PHON_SWITCH {
+                    if ph.first() == Some(&crate::phoneme::PHON_SWITCH) {
                         dropped_switch = true;
                         continue;
                     }
@@ -7230,7 +7344,7 @@ fn word_to_phonemes_inner(
             // followed by the target language name.  Return them verbatim —
             // stress placement must not touch the embedded language bytes; the
             // caller re-translates the word with the target language.
-            if result.phonemes[0] == crate::phoneme::PHON_SWITCH {
+            if result.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH) {
                 return WordResult {
                     phonemes: result.phonemes.clone(),
                     dict_flags,
@@ -7866,12 +7980,12 @@ pub(crate) fn parse_inline_phonemes(content: &str, phdata: &PhonemeData) -> Vec<
     let bytes = content.as_bytes();
     let mut codes = Vec::new();
     let mut i = 0;
-    while i < bytes.len() {
+    while let Some(&byte) = bytes.get(i) {
         if lone_separator(bytes, i) {
             i += 1;
             continue;
         }
-        if bytes[i].is_ascii_whitespace() {
+        if byte.is_ascii_whitespace() {
             // A space inside `[[…]]` is a word boundary, exactly as in normal
             // text: without the separator `[[h@l'oU w'3:ld]]` ran together as
             // one word (`h@l'oUw'3:ld`) in `-x` and in the audio.
@@ -8040,12 +8154,11 @@ fn dash_leaves_a_pause(tokens: &[Token], at: usize) -> bool {
 fn dash_is_blank(tokens: &[Token], ix: usize) -> bool {
     let is_dash =
         |t: Option<&Token>| matches!(t, Some(Token::Punctuation('-') | Token::Operator('-')));
-    let before = ix > 0 && matches!(tokens[ix - 1], Token::Space | Token::Embedded(_));
+    let blank = |t: Option<&Token>| matches!(t, Some(Token::Space | Token::Embedded(_)));
+    let before = blank(item_before(tokens, ix));
     let after = matches!(tokens.get(ix + 1), Some(Token::Space));
-    let second_of_doubled = ix > 0
-        && is_dash(tokens.get(ix - 1))
-        && ix > 1
-        && matches!(tokens[ix - 2], Token::Space | Token::Embedded(_));
+    let second_of_doubled = is_dash(item_before(tokens, ix))
+        && blank(ix.checked_sub(1).and_then(|k| item_before(tokens, k)));
     (before && after) || is_dash(tokens.get(ix + 1)) || second_of_doubled
 }
 
@@ -8066,7 +8179,7 @@ fn word_tail(word: Option<&str>) -> [u8; 8] {
     let start = (w.len().saturating_sub(8)..=w.len())
         .find(|&k| w.is_char_boundary(k))
         .unwrap_or(w.len());
-    out[..w.len() - start].copy_from_slice(&w.as_bytes()[start..]);
+    copy_prefix(&mut out, w.as_bytes().get(start..).unwrap_or_default());
     out
 }
 
@@ -8133,9 +8246,24 @@ fn precedes_respelled_word(tokens: &[Token], entries: &[TranslateEntry], ix: usi
         .is_some_and(|j| entries.get(j).is_some_and(|e| e.word_group == Some(j)))
 }
 
+/// C `TranslateClause` flags the last word before a hyphen join, with only blanks and the
+/// paired hyphens of a dash run between them.
+fn hyphen_follows(tokens: &[Token], ix: usize) -> bool {
+    tokens
+        .iter()
+        .skip(ix + 1)
+        .find(|t| {
+            !matches!(
+                t,
+                Token::Space | Token::Punctuation('-') | Token::Operator('-')
+            )
+        })
+        .is_some_and(|t| matches!(t, Token::WordJoin))
+}
+
 fn hyphen_flags_at(tokens: &[Token], ix: usize) -> u32 {
-    let joined_before = ix > 0 && matches!(tokens[ix - 1], Token::WordJoin);
-    let joined_after = matches!(tokens.get(ix + 1), Some(Token::WordJoin));
+    let joined_before = matches!(item_before(tokens, ix), Some(Token::WordJoin));
+    let joined_after = hyphen_follows(tokens, ix);
     (if joined_before {
         crate::dictionary::FLAG_HYPHEN
     } else {
@@ -8258,13 +8386,15 @@ fn trailing_clause_ends_up_to(codes: &[PhonemeCode], cap: usize) -> usize {
 fn spelled_run_start(tokens: &[Token], ix: usize) -> usize {
     let mut start = ix;
     while matches!(
-        tokens[start],
-        Token::Spelled {
+        tokens.get(start),
+        Some(Token::Spelled {
             continues: true,
             ..
-        }
+        })
     ) {
-        match tokens[..start]
+        match tokens
+            .get(..start)
+            .unwrap_or_default()
             .iter()
             .rposition(|t| matches!(t, Token::Spelled { .. }))
         {
@@ -8278,20 +8408,72 @@ fn spelled_run_start(tokens: &[Token], ix: usize) -> usize {
 /// C turns the hyphen after a kept dot into a blank that joins the next word (translate.c:1497),
 /// so `.-b` is a dot word and a join, not a minus.
 fn join_dot_hyphen(tokens: &mut [Token]) {
-    let hyphens: Vec<usize> = (1..tokens.len().saturating_sub(1))
-        .filter(|&ix| {
-            matches!(tokens[ix - 1], Token::Punctuation('.'))
-                && matches!(tokens[ix], Token::Punctuation('-'))
-                && matches!(&tokens[ix + 1], Token::Word(w) if w.starts_with(char::is_alphabetic))
+    let hyphens: Vec<usize> = tokens
+        .windows(3)
+        .enumerate()
+        .filter(|(_, w)| {
+            matches!(w, [Token::Punctuation('.'), Token::Punctuation('-'), Token::Word(w)]
+                if w.starts_with(char::is_alphabetic))
         })
+        .map(|(ix, _)| ix + 1)
         .collect();
     for ix in hyphens {
-        tokens[ix] = Token::WordJoin;
+        if let Some(t) = tokens.get_mut(ix) {
+            *t = Token::WordJoin;
+        }
+    }
+}
+
+/// C `TranslateClause` blanks a run of hyphens in pairs. The last hyphen of an odd run of three
+/// or more, before a letter, follows that blank, so C reads it as a hyphen joining the words.
+fn join_odd_dash_run(tokens: &mut [Token]) {
+    let is_dash = |t: &Token| matches!(t, Token::Punctuation('-') | Token::Operator('-'));
+    let mut run = 0usize;
+    let mut joins = Vec::new();
+    for (ix, pair) in tokens.windows(2).enumerate() {
+        let [cur, next] = pair else { continue };
+        run = if is_dash(cur) { run + 1 } else { 0 };
+        let before_letter = matches!(next, Token::Word(w) if w.starts_with(char::is_alphabetic));
+        if run >= 3 && run % 2 == 1 && ix >= run && before_letter {
+            joins.push(ix);
+        }
+    }
+    for ix in joins {
+        if let Some(t) = tokens.get_mut(ix) {
+            *t = Token::WordJoin;
+        }
+    }
+}
+
+/// One letter, or one letter that follows a letter of another alphabet:
+/// `TranslateClause` starts a new word at that change (`文e`).
+fn is_one_script_letter(segment: &str) -> bool {
+    let offset = |c: char| letters::alphabet_from_char(c as u32).map(|a| a.offset);
+    let mut tail = segment.chars().rev();
+    match (tail.next(), tail.next(), tail.next()) {
+        (Some(only), None, _) => only.is_alphabetic(),
+        (Some(last), Some(before), _) => {
+            last.is_alphabetic() && before.is_alphabetic() && offset(last) != offset(before)
+        }
+        _ => false,
+    }
+}
+
+/// Splits the letters before the last one of the first dotted segment off when
+/// that letter follows another alphabet (`文e.g` gives `文` and `e.g`).
+fn split_script_prefix(core: &str) -> (&str, &str) {
+    let first = core.split('.').next().unwrap_or_default();
+    match first.char_indices().last() {
+        Some((at, _)) if at > 0 && is_one_script_letter(first) => core.split_at(at),
+        _ => ("", core),
     }
 }
 
 fn is_dotted_letters(word: &str) -> bool {
-    word.contains('.') && word.split('.').all(is_single_letter_word)
+    word.contains('.')
+        && word
+            .split('.')
+            .all(|part| is_single_letter_word(part) || is_one_script_letter(part))
 }
 
 /// [`is_dotted_letters`] for a word that keeps the dot it ends in (`a.b.c.` before a
@@ -8359,7 +8541,7 @@ impl JoinedText {
     }
 
     fn rest(&self) -> &[Token] {
-        &self.live[self.start..]
+        self.live.get(self.start..).unwrap_or_default()
     }
 
     fn finish(mut self) -> Vec<Token> {
@@ -8368,8 +8550,8 @@ impl JoinedText {
     }
 
     fn retire(&mut self, count: usize) {
-        for at in self.start..self.start + count {
-            let token = std::mem::replace(&mut self.live[at], Token::Space);
+        for slot in self.live.iter_mut().skip(self.start).take(count) {
+            let token = std::mem::replace(slot, Token::Space);
             if let Token::Embedded(cmd) = &token {
                 if cmd.letter == 'F' {
                     self.level = cmd.value.max(0);
@@ -8410,12 +8592,16 @@ fn joined_run_tokens(rest: &[Token], run: &dotted_abbrev::Run, spelled: bool) ->
     } else {
         (run.letters.clone(), overwritten_words(&run.letters))
     };
-    let moved = rest[1..=run.last]
+    let moved = rest
+        .get(1..=run.last)
+        .unwrap_or_default()
         .iter()
         .filter(|t| matches!(t, Token::Embedded(_)))
         .cloned();
     let genitive = genitive_tokens(rest, run);
-    let tail = rest[run.last + 1..run.last + 1 + genitive]
+    let tail = rest
+        .get(run.last + 1..run.last + 1 + genitive)
+        .unwrap_or_default()
         .iter()
         .filter_map(|t| match t {
             Token::Word(w) => Some(Token::Word(format!("'{w}"))),
@@ -8475,8 +8661,8 @@ fn list_takes_phrase(
     level_before: i32,
 ) -> Option<usize> {
     let words = dotted_abbrev::clause_words(tokens, 0);
-    let end = words[..words.len().min(31)].last().map_or(0, |&(at, _)| at);
-    let (emphasized, _) = emphasized_tokens(&tokens[..=end], level_before);
+    let end = words.iter().take(31).next_back().map_or(0, |&(at, _)| at);
+    let (emphasized, _) = emphasized_tokens(tokens.get(..=end).unwrap_or(tokens), level_before);
     let mask = words
         .iter()
         .take(31)
@@ -8531,6 +8717,7 @@ fn closes_dash_pair(tokens: &[Token], ix: usize) -> bool {
 fn stays_a_word(tokens: &[Token], ix: usize) -> bool {
     match tokens.get(ix) {
         Some(Token::Word(_) | Token::Operator(_)) => true,
+        Some(Token::Punctuation('-')) if hyphen_after_word(tokens, ix) => true,
         Some(Token::Punctuation('-')) => {
             let follower = tokens.get(ix + 1);
             !closes_dash_pair(tokens, ix)
@@ -8595,7 +8782,9 @@ fn carry_embedded_in_silent_words(
 ) -> Vec<bool> {
     let mut bracket_carries = vec![false; entries.len()];
     let carries = |ix: usize| {
-        tokens[..ix]
+        tokens
+            .get(..ix)
+            .unwrap_or(tokens)
             .iter()
             .rev()
             .find(|t| !matches!(t, Token::Space | Token::WordJoin))
@@ -8611,7 +8800,9 @@ fn carry_embedded_in_silent_words(
             && !swallowed.get(ix).copied().unwrap_or(false);
         if silent_word && !emphasized.get(ix).copied().unwrap_or(false) && carries(ix) {
             if matches!(tokens.get(ix), Some(Token::Punctuation(c)) if is_bracket(*c)) {
-                bracket_carries[ix] = true;
+                if let Some(carry) = bracket_carries.get_mut(ix) {
+                    *carry = true;
+                }
             } else {
                 entry.phonemes = vec![crate::phoneme::PHON_PAUSE_VSHORT];
             }
@@ -8648,8 +8839,8 @@ where
 fn embedded_command_ends(chars: &[char]) -> std::collections::HashSet<usize> {
     let mut ends = std::collections::HashSet::new();
     let mut ix = 0;
-    while ix < chars.len() {
-        if chars[ix] == CTRL_EMBEDDED {
+    while let Some(&c) = chars.get(ix) {
+        if c == CTRL_EMBEDDED {
             ix += 1 + usize::from(matches!(chars.get(ix + 1), Some('+' | '-')));
             while chars.get(ix).is_some_and(char::is_ascii_digit) {
                 ix += 1;
@@ -8671,11 +8862,11 @@ fn dots_blanked_before_hyphens(text: &str) -> std::borrow::Cow<'_, str> {
     let chars: Vec<char> = text.chars().collect();
     let command_ends = embedded_command_ends(&chars);
     let blanked = |ix: usize| {
-        chars[ix] == '.'
+        chars.get(ix) == Some(&'.')
             && chars.get(ix + 1) == Some(&'-')
-            && ix > 0
-            && chars[ix - 1].is_alphabetic()
-            && !command_ends.contains(&(ix - 1))
+            && ix.checked_sub(1).is_some_and(|p| {
+                chars.get(p).is_some_and(|c| c.is_alphabetic()) && !command_ends.contains(&p)
+            })
     };
     std::borrow::Cow::Owned(
         chars
@@ -8764,9 +8955,13 @@ fn clause_spoken_flags(
     entries: &[TranslateEntry],
     silent: &[bool],
 ) -> (Vec<bool>, Vec<bool>) {
-    let spoken = |i: usize| entries[i].phonemes.iter().any(|&b| b != 0);
+    let spoken = |i: usize| {
+        entries
+            .get(i)
+            .is_some_and(|e| e.phonemes.iter().any(|&b| b != 0))
+    };
     let word_before = |i: usize| spoken(i) || silent.get(i) == Some(&true);
-    let boundary = |i: usize| matches!(tokens[i], Token::ClauseBoundary(_));
+    let boundary = |i: usize| matches!(tokens.get(i), Some(Token::ClauseBoundary(_)));
     let mut before = Vec::with_capacity(tokens.len());
     let mut seen = false;
     for i in 0..tokens.len() {
@@ -8775,8 +8970,8 @@ fn clause_spoken_flags(
     }
     let mut after = vec![false; tokens.len()];
     let mut ahead = false;
-    for i in (0..tokens.len()).rev() {
-        after[i] = ahead;
+    for (i, slot) in after.iter_mut().enumerate().rev() {
+        *slot = ahead;
         ahead = !boundary(i) && (ahead || spoken(i));
     }
     (before, after)
@@ -8800,7 +8995,7 @@ impl SwitchTables {
             self.0.push((target.to_string(), table));
             self.0.len() - 1
         });
-        self.0[ix].1.as_ref()
+        self.0.get(ix).and_then(|(_, table)| table.as_ref())
     }
 }
 
@@ -8813,10 +9008,11 @@ const MAX_RESERVED_CODES: usize = 8 * 1024 * 1024;
 fn split_after_sentences(text: &str, limit: usize) -> Vec<&str> {
     let bytes = text.as_bytes();
     let ends_sentence = |i: usize| {
-        matches!(bytes[i], b'.' | b'!' | b'?')
+        matches!(bytes.get(i), Some(b'.' | b'!' | b'?'))
             && bytes.get(i + 1).is_some_and(u8::is_ascii_whitespace)
-            && i >= 4
-            && bytes[i - 4..i].iter().all(u8::is_ascii_alphabetic)
+            && i.checked_sub(4)
+                .and_then(|from| bytes.get(from..i))
+                .is_some_and(|w| w.iter().all(u8::is_ascii_alphabetic))
     };
     let mut pieces = Vec::new();
     let mut start = 0;
@@ -8824,7 +9020,9 @@ fn split_after_sentences(text: &str, limit: usize) -> Vec<&str> {
         let Some(end) = (start + limit..bytes.len())
             .find(|&i| ends_sentence(i))
             .map(|i| {
-                let blanks = bytes[i + 1..]
+                let blanks = bytes
+                    .get(i + 1..)
+                    .unwrap_or_default()
                     .iter()
                     .take_while(|b| b.is_ascii_whitespace())
                     .count();
@@ -8884,17 +9082,22 @@ fn expand_dotted_phrases(
             out.push(token.clone());
             continue;
         }
-        let pieces: Vec<String> = core
+        let (prefix, spelled) = split_script_prefix(core);
+        let pieces: Vec<String> = spelled
             .split('.')
             .map(|p| lowercase_for_lang(p, lang))
             .collect();
-        let mut follow: String = pieces[1..].iter().map(|p| format!(". {p} ")).collect();
+        let Some((head, tail)) = pieces.split_first() else {
+            out.push(token.clone());
+            continue;
+        };
+        let mut follow: String = tail.iter().map(|p| format!(". {p} ")).collect();
         if word.ends_with('.') {
             follow.push_str(". ");
         }
         let rest = follow_text(tokens, ix + 1, lang);
         let own_words = 1 + 2 * (pieces.len() - 1) + usize::from(word.ends_with('.'));
-        let own_mask = if emphasized[ix] {
+        let own_mask = if emphasized.get(ix).copied().unwrap_or(false) {
             (1u32 << own_words.min(31)) - 1
         } else {
             0
@@ -8908,12 +9111,14 @@ fn expand_dotted_phrases(
         follow.push_str(&String::from_utf8_lossy(
             rest.split(|&b| b == 0).next().unwrap_or(&[]),
         ));
-        let matched = lookup_with_follow(dict, &pieces[0], &ctx, follow.as_bytes())
+        let matched = lookup_with_follow(dict, head, &ctx, follow.as_bytes())
             .is_some_and(|r| r.skipwords > 0 && !r.phonemes.is_empty());
         if !matched {
             // A one-letter word right behind the dot continues the run of initials
             // (`a.b.c. x` spells `abcx`), so the dot stays for `CheckDottedAbbrev`.
-            let letter_follows = tokens[ix + 1..]
+            let letter_follows = tokens
+                .get(ix + 1..)
+                .unwrap_or_default()
                 .iter()
                 .find(|t| !matches!(t, Token::Space))
                 .is_some_and(|t| matches!(t, Token::Word(w) if is_single_letter_word(w)));
@@ -8924,7 +9129,10 @@ fn expand_dotted_phrases(
             }));
             continue;
         }
-        for (n, piece) in core.split('.').enumerate() {
+        if !prefix.is_empty() {
+            out.push(Token::Word(prefix.to_string()));
+        }
+        for (n, piece) in spelled.split('.').enumerate() {
             let dots = if n + 1 < pieces.len() || word.ends_with('.') {
                 1
             } else {
@@ -9005,12 +9213,13 @@ pub(crate) fn closes_after_mark(text: &str) -> bool {
         && before.chars().rev().skip(1).any(char::is_alphanumeric)
 }
 
-/// Whether a digit directly follows a leading `-`, so the hyphen is a unary
-/// minus (`-5`).  A currency symbol in between (`-$5`) is not: C drops the sign.
-/// Takes a clone of the tokenizer iterator positioned just past the `-`.
-/// The last token that is no blank, when it is a word.
+/// The last token that is no blank and no embedded command, when it is a word.
 fn last_word(tokens: &[Token]) -> Option<&str> {
-    match tokens.iter().rev().find(|t| !matches!(t, Token::Space)) {
+    match tokens
+        .iter()
+        .rev()
+        .find(|t| !matches!(t, Token::Space | Token::Embedded(_)))
+    {
         Some(Token::Word(w)) => Some(w),
         _ => None,
     }
@@ -9021,19 +9230,25 @@ fn word_before_blanks(tokens: &[Token]) -> bool {
 }
 
 fn word_before(tokens: &[Token], ix: usize) -> Option<&str> {
-    last_word(&tokens[..ix])
+    last_word(tokens.get(..ix).unwrap_or(tokens))
 }
 
-/// The hyphen token the tokenizer leaves between a word's blanks and a number
-/// (see `word_before_blanks`): C reads it with the word's own end as rule context.
-fn hyphen_after_blanks(tokens: &[Token], ix: usize) -> bool {
+/// The hyphen token the tokenizer leaves after a word and before a number, which C's
+/// `TranslateClause` makes a word of its own: `cat-1`, `cat- 1`, or after the word's blanks
+/// (see `word_before_blanks`). C reads it with the word's own end as rule context.
+fn hyphen_after_word(tokens: &[Token], ix: usize) -> bool {
+    let after = match tokens.get(ix + 1) {
+        Some(Token::Space) => tokens.get(ix + 2),
+        next => next,
+    };
     matches!(tokens.get(ix), Some(Token::Punctuation('-')))
-        && matches!(tokens.get(ix + 1), Some(Token::Number(_)))
-        && ix > 0
-        && matches!(tokens[ix - 1], Token::Space)
-        && word_before_blanks(&tokens[..ix])
+        && matches!(after, Some(Token::Number(_)))
+        && word_before(tokens, ix).is_some()
 }
 
+/// Whether a digit directly follows a leading `-`, so the hyphen is a unary
+/// minus (`-5`).  A currency symbol in between (`-$5`) is not: C drops the sign.
+/// Takes a clone of the tokenizer iterator positioned just past the `-`.
 fn minus_precedes_number<I>(chars: &I) -> bool
 where
     I: Iterator<Item = char> + Clone,
@@ -9053,8 +9268,8 @@ fn apply_space_grouping(tokens: &mut Vec<Token>, grammar: &NumberGrammar) {
     let is_digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
     let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
     let mut i = 0;
-    while i < tokens.len() {
-        if let Token::Number(NumberToken::Cardinal(first)) = &tokens[i] {
+    while let Some(current) = tokens.get(i) {
+        if let Token::Number(NumberToken::Cardinal(first)) = current {
             if first.len() <= 3 && is_digits(first) {
                 // Greedily consume `<space> <exactly-3-digit cardinal>` groups.
                 let mut merged = first.clone();
@@ -9108,7 +9323,7 @@ fn apply_space_grouping(tokens: &mut Vec<Token>, grammar: &NumberGrammar) {
                 }
             }
         }
-        out.push(tokens[i].clone());
+        out.push(current.clone());
         i += 1;
     }
     *tokens = out;
@@ -9313,7 +9528,7 @@ fn spell_aborted_switch(
     if phonemes.first() != Some(&crate::phoneme::PHON_SWITCH) || word.chars().count() < 2 {
         return None;
     }
-    let target = String::from_utf8_lossy(&phonemes[1..])
+    let target = String::from_utf8_lossy(phonemes.get(1..).unwrap_or_default())
         .trim_end_matches('\0')
         .to_string();
     let tr = alts.get(&target)?;
@@ -9338,9 +9553,27 @@ fn spell_aborted_switch(
         let at = usize::from(after_foreign && opens_with_pause(&letter));
         after_foreign = opens_with_pause(&letter);
         letter.insert(at, letters::Item::Ph(crate::phoneme::PHON_END_WORD));
+        join_switch_group(&mut items, &mut letter, at + 1);
         items.extend(letter);
     }
     Some(items)
+}
+
+/// Letters spelled one after another in the same voice share one `(xx)…(yy)`
+/// group: the close of the previous letter and the open of this one drop out.
+fn join_switch_group(items: &mut Vec<letters::Item>, letter: &mut Vec<letters::Item>, open: usize) {
+    let target_of = |item: &letters::Item| match item {
+        letters::Item::Switch(name) => Some(name.clone()),
+        letters::Item::Ph(_) => None,
+    };
+    let previous_target = items.iter().rev().filter_map(target_of).nth(1);
+    let reopens = items.last().and_then(target_of).is_some()
+        && letter.get(open).and_then(target_of) == previous_target
+        && previous_target.is_some();
+    if reopens {
+        items.pop();
+        letter.remove(open);
+    }
 }
 
 /// One letter of a spelled word, read as a word of its own in the original
@@ -9389,7 +9622,9 @@ fn lift_switch_markers(tail: &mut [PhonemeCode]) -> usize {
 /// how many moved.  C hands them to the first phoneme `TranslateWord2` adds for the word, which
 /// is its pre-pause (`sourceix` 0) when it has one.
 fn lift_embedded_before_pause(codes: &mut [PhonemeCode], at: usize) -> usize {
-    let tail = &mut codes[at..];
+    let Some(tail) = codes.get_mut(at..) else {
+        return 0;
+    };
     let is_embedded = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::Embedded(_)));
     if !tail.iter().all(|c| c.is_boundary || c.marker.is_some()) {
         return 0;
@@ -9423,7 +9658,7 @@ fn spoken_neighbours(
     entries: &[TranslateEntry],
 ) -> (Vec<Option<usize>>, Vec<Option<usize>>) {
     let speaks = |k: usize| {
-        !matches!(tokens[k], Token::Space | Token::WordJoin)
+        !matches!(tokens.get(k), Some(Token::Space | Token::WordJoin))
             && entries
                 .get(k)
                 .is_some_and(|e| e.phonemes.iter().any(|&b| b != 0))
@@ -9438,8 +9673,8 @@ fn spoken_neighbours(
     }
     let mut after = vec![None; tokens.len()];
     let mut next = None;
-    for k in (0..tokens.len()).rev() {
-        after[k] = next;
+    for (k, slot) in after.iter_mut().enumerate().rev() {
+        *slot = next;
         if speaks(k) {
             next = Some(k);
         }
@@ -9453,7 +9688,11 @@ fn previous_entry<'a>(
     entries: &'a [TranslateEntry],
     token_ix: usize,
 ) -> Option<&'a TranslateEntry> {
-    before[token_ix].and_then(|k| entries.get(k))
+    before
+        .get(token_ix)
+        .copied()
+        .flatten()
+        .and_then(|k| entries.get(k))
 }
 
 fn previous_entry_kind<'a>(
@@ -9502,9 +9741,13 @@ fn output_ends_in_space(prev: Option<&Token>) -> bool {
 
 /// C's `single_quoted` as it stands when `token_ix` is reached.
 fn inside_single_quotes(tokens: &[Token], token_ix: usize) -> bool {
-    (0..token_ix).fold(false, |state, j| {
-        single_quoted_after(state, j.checked_sub(1).map(|k| &tokens[k]), &tokens[j])
-    })
+    tokens
+        .iter()
+        .take(token_ix)
+        .enumerate()
+        .fold(false, |state, (j, token)| {
+            single_quoted_after(state, item_before(tokens, j), token)
+        })
 }
 
 /// An apostrophe right after a word's `s` outside a quoted stretch is dropped without the
@@ -9518,7 +9761,9 @@ fn plural_possessive_quote(tokens: &[Token], token_ix: usize) -> bool {
 /// The nearest word before `token_ix`, skipping spaces and joins, holds a quote that no
 /// dictionary rule covers.
 fn previous_word_has_open_quote(tokens: &[Token], token_ix: usize, options: &LangOptions) -> bool {
-    let previous = tokens[..token_ix]
+    let previous = tokens
+        .get(..token_ix)
+        .unwrap_or(tokens)
         .iter()
         .rev()
         .find(|t| !matches!(t, Token::Space | Token::WordJoin));
@@ -9538,7 +9783,9 @@ fn takes_left_over_pause(
     c: char,
     options: &LangOptions,
 ) -> bool {
-    let joins_bracket = tokens[..token_ix]
+    let joins_bracket = tokens
+        .get(..token_ix)
+        .unwrap_or(tokens)
         .iter()
         .rfind(|t| !matches!(t, Token::Space | Token::WordJoin))
         .is_some_and(|t| {
@@ -9582,9 +9829,10 @@ fn script_run_breaks(word: &str, offset: u32, dict: &Dictionary, lang: &str) -> 
     let heard = replaced_letters(word, dict, lang);
     let mut start = 0;
     let mut breaks = Vec::new();
-    for (ix, pair) in chars.windows(2).enumerate() {
-        let at = pair[1].0;
-        let (prev, c) = (heard[ix].0, heard[ix + 1].1);
+    for (pair, heard_pair) in chars.windows(2).zip(heard.windows(2)) {
+        let (&[_, (at, _)], &[(prev, _), (_, c)]) = (pair, heard_pair) else {
+            continue;
+        };
         if !prev.is_alphabetic() || !c.is_alphabetic() {
             continue;
         }
@@ -9686,13 +9934,22 @@ fn split_abandoned_words(
     {
         return vec![None; tokens.len()];
     }
+    let silent_apostrophe = !dict_lists_word("'", dict, options)
+        && word_rules("'", dict, options, false, Some(phdata))
+            .is_none_or(|r| r.phonemes.first().is_none_or(|&b| b == 0));
     let mut out = Vec::with_capacity(tokens.len() + 4);
     let mut letters_at = Vec::with_capacity(tokens.len() + 4);
     for token in tokens.drain(..) {
         match token {
             Token::Word(word) if abandoned(&word) => {
                 let first = out.len();
-                let letters = word.chars().filter(|c| !matches!(*c as u32, 0x300..=0x36f));
+                let replaced = dict.apply_replacements(&word);
+                let letters = replaced
+                    .as_deref()
+                    .unwrap_or(&word)
+                    .chars()
+                    .filter(|c| !matches!(*c as u32, 0x300..=0x36f))
+                    .filter(|c| *c != '\'' || !silent_apostrophe);
                 for (i, letter) in letters.enumerate() {
                     if i > 0 {
                         out.push(Token::Space);
@@ -9842,21 +10099,18 @@ fn unpronounceable_remainder<'a>(
     dict: &Dictionary,
     options: &LangOptions,
 ) -> Option<&'a str> {
+    let chars = word.chars().count();
     let mut rest = word;
     let mut posn = 0usize;
     let mut length = 999usize;
-    while (length < 3 && length > 0)
-        || (word.chars().count() > 1 && is_unpronounceable(rest, next, dict, options))
+    while (length < 3 && length > 0) || (chars > 1 && is_unpronounceable(rest, next, dict, options))
     {
         let Some(c) = rest.chars().next().filter(|&c| c != '\'') else {
             break;
         };
         rest = &rest[c.len_utf8()..];
         posn += 1;
-        length = rest.chars().count();
-        if posn > 16 {
-            break;
-        }
+        length = chars - posn;
     }
     (posn > 0).then_some(rest)
 }
@@ -9872,17 +10126,17 @@ fn spell_unpronounceable<'a>(
     next: &[u8],
     alts: &letters::AltLangs,
 ) -> Option<(Vec<u8>, &'a str, bool)> {
-    if word.chars().count() < 2 {
+    let chars = word.chars().count();
+    if chars < 2 {
         return None;
     }
     let mut out: Vec<u8> = Vec::new();
     let mut rest = word;
     let mut posn = 0usize;
+    let mut kept = 0usize;
     let mut encoded = false;
     let mut length = 999usize;
-    while (length < 3 && length > 0)
-        || (word.chars().count() > 1
-            && is_unpronounceable(rest, next, dict, lang_opts_ref(options)))
+    while (length < 3 && length > 0) || is_unpronounceable(rest, next, dict, lang_opts_ref(options))
     {
         let Some(c) = rest.chars().next() else { break };
         if c == '\'' {
@@ -9913,13 +10167,14 @@ fn spell_unpronounceable<'a>(
         } else {
             without_leading_break(&wr.phonemes, stress_opts)
         };
-        out.extend(name.iter().copied().filter(|&b| b != 0));
+        let name: Vec<u8> = name.iter().copied().filter(|&b| b != 0).collect();
+        if fits_word_buffer(out.len() + kept, 1 + name.len()) {
+            out.extend(name);
+            kept += 1;
+        }
         rest = &rest[c.len_utf8()..];
         posn += 1;
-        length = rest.chars().count();
-        if posn > 16 {
-            break;
-        }
+        length = chars - posn;
     }
     if posn == 0 {
         return None;
@@ -10078,8 +10333,8 @@ fn join_language_runs(words: Vec<(String, Vec<u8>)>, home: &str) -> Vec<letters:
 /// that follows each language switch.
 fn stress_positions(out: &[u8]) -> Vec<usize> {
     let (mut found, mut ix) = (Vec::new(), 0);
-    while ix < out.len() {
-        match out[ix] {
+    while let Some(&code) = out.get(ix) {
+        match code {
             crate::phoneme::PHON_SWITCH => {
                 ix += 2 + usize::from(out.get(ix + 1).copied().unwrap_or(0))
             }
@@ -10101,10 +10356,12 @@ fn set_spelling_stress(out: &mut [u8], stress_opts: &StressOpts, n_chars: usize,
     let counted: Vec<usize> = if encoded {
         stress_positions(out)
     } else {
-        (0..out.len())
-            .filter(|&ix| {
-                out[ix] == PHON_STRESS_P && !(ix > 0 && out[ix - 1] == crate::phoneme::PHON_SWITCH)
+        out.iter()
+            .enumerate()
+            .filter(|&(ix, &code)| {
+                code == PHON_STRESS_P && item_before(out, ix) != Some(&crate::phoneme::PHON_SWITCH)
             })
+            .map(|(ix, _)| ix)
             .collect()
     };
     if n_chars <= 1 {
@@ -10118,8 +10375,8 @@ fn set_spelling_stress(out: &mut [u8], stress_opts: &StressOpts, n_chars: usize,
         } else {
             count != n_stress && (count % 3 != 0 || count + 1 == n_stress)
         };
-        if reduce {
-            out[at] = PHON_STRESS_3;
+        if let Some(slot) = out.get_mut(at).filter(|_| reduce) {
+            *slot = PHON_STRESS_3;
         }
     }
 }
@@ -10152,7 +10409,7 @@ fn without_leading_break<'a>(phonemes: &'a [u8], stress_opts: &StressOpts) -> &'
             if stress_opts.vowel_pause & 0x30 != 0
                 && (c == PHON_PAUSE_NOLINK || c == PHON_PAUSE_VSHORT) =>
         {
-            &phonemes[1..]
+            phonemes.get(1..).unwrap_or_default()
         }
         _ => phonemes,
     }
@@ -10378,9 +10635,11 @@ fn spelling_stress_with_pauses(
     spelling_stress: bool,
 ) -> Vec<u8> {
     use crate::phoneme::{PHON_PAUSE_NOLINK, PHON_PAUSE_VSHORT, PHON_STRESS_3, PHON_SWITCH};
-    let after_switch = |ix: usize| ix > 0 && letters[ix - 1] == PHON_SWITCH;
-    let n_stress = (0..letters.len())
-        .filter(|&ix| letters[ix] == PHON_STRESS_P && !after_switch(ix))
+    let after_switch = |ix: usize| item_before(letters, ix) == Some(&PHON_SWITCH);
+    let n_stress = letters
+        .iter()
+        .enumerate()
+        .filter(|&(ix, &c)| c == PHON_STRESS_P && !after_switch(ix))
         .count();
     let (mut out, mut count): (Vec<u8>, usize) = (Vec::with_capacity(letters.len() + 4), 0);
     for (ix, &c) in letters.iter().enumerate() {
@@ -10751,7 +11010,7 @@ fn c_roman_value(word: &str, bounds: (i32, i32)) -> Option<u32> {
     }
     let (mut acc, mut prev, mut subtract, mut repeat) = (0i32, 0i32, 0x7fffi32, 0);
     for c in word.chars() {
-        let mut value = VALUES[LETTERS.find(c)?];
+        let mut value = *VALUES.get(LETTERS.find(c)?)?;
         if value == prev {
             repeat += 1;
             if repeat >= 3 {
@@ -10914,10 +11173,10 @@ fn suppress_abbreviation_periods(tokens: &mut Vec<Token>) {
     // two.  Language-independent, like the clause tokenizer in C.
     let mut next_word: Option<usize> = None;
     for i in (0..tokens.len()).rev() {
-        let announced = i > 0 && matches!(tokens[i - 1], Token::Punctuation('.'));
+        let announced = matches!(item_before(tokens, i), Some(Token::Punctuation('.')));
         let dot_ends = matches!(tokens.get(i + 1), Some(Token::DotEndsClause));
-        if matches!(tokens[i], Token::ClauseBoundary('.')) && !announced && !dot_ends {
-            let ends_sentence = match next_word.map(|j| &tokens[j]) {
+        if matches!(tokens.get(i), Some(Token::ClauseBoundary('.'))) && !announced && !dot_ends {
+            let ends_sentence = match next_word.and_then(|j| tokens.get(j)) {
                 Some(Token::Word(w)) => w
                     .chars()
                     .next()
@@ -10925,23 +11184,23 @@ fn suppress_abbreviation_periods(tokens: &mut Vec<Token>) {
                 _ => true,
             };
             if !ends_sentence {
-                tokens[i] = if follows_colon_digits(tokens, i) {
+                let blank = if follows_colon_digits(tokens, i) {
                     Token::Punctuation(' ')
                 } else {
                     Token::Space
                 };
+                if let Some(t) = tokens.get_mut(i) {
+                    *t = blank;
+                }
             }
         }
-        if matches!(
-            tokens[i],
-            Token::ClauseBoundary(ssml_driver::VOICE_CLAUSE_END)
-        ) {
-            next_word = None;
-        } else if !matches!(
-            tokens[i],
-            Token::Space | Token::WordJoin | Token::ClauseBoundary(_) | Token::DotEndsClause
-        ) {
-            next_word = Some(i);
+        match tokens.get(i) {
+            Some(Token::ClauseBoundary(ssml_driver::VOICE_CLAUSE_END)) => next_word = None,
+            None
+            | Some(
+                Token::Space | Token::WordJoin | Token::ClauseBoundary(_) | Token::DotEndsClause,
+            ) => {}
+            Some(_) => next_word = Some(i),
         }
     }
     drop_dot_markers(tokens);
@@ -10962,10 +11221,12 @@ fn drop_dot_markers(tokens: &mut Vec<Token>) {
 fn colon_context(before: &str, after: &str) -> PosExpect {
     let mut expect = PosExpect::default();
     let tail = format!(" {before}");
-    let tail = &tail.as_bytes()[tail.len().saturating_sub(expect.prev_tail.len())..];
-    expect.prev_tail[..tail.len()].copy_from_slice(tail);
-    let next = &after.as_bytes()[..after.len().min(expect.next_word.len())];
-    expect.next_word[..next.len()].copy_from_slice(next);
+    let tail = tail.as_bytes();
+    let tail = tail
+        .get(tail.len().saturating_sub(expect.prev_tail.len())..)
+        .unwrap_or_default();
+    copy_prefix(&mut expect.prev_tail, tail);
+    copy_prefix(&mut expect.next_word, after.as_bytes());
     expect
 }
 
@@ -11166,17 +11427,19 @@ impl TimeScan<'_> {
         if let Some(next) = self.colon_word_at(i) {
             return next;
         }
-        if matches!(self.tokens[i], Token::Number(_)) {
-            self.last_number = Some(i);
+        if let Some(token) = self.tokens.get(i) {
+            if matches!(token, Token::Number(_)) {
+                self.last_number = Some(i);
+            }
+            self.out.push(token.clone());
         }
-        self.out.push(self.tokens[i].clone());
         i + 1
     }
 
     /// Hour: a run of digits immediately followed by ':' + two-digit minutes.
     fn clock_time(&mut self, i: usize) -> Option<usize> {
         let tokens = self.tokens;
-        let h = match &tokens[i] {
+        let h = match tokens.get(i)? {
             Token::Number(NumberToken::Cardinal(h)) if h.bytes().all(|b| b.is_ascii_digit()) => {
                 h.clone()
             }
@@ -11186,7 +11449,8 @@ impl TimeScan<'_> {
         let minute = colons.and_then(|e| two_digit_cardinal(tokens.get(e)))?;
         let minute_at = colons.unwrap_or(i + 1);
         let after_minute = word_after_colon(tokens, minute_at, &minute, self.clause_text);
-        let h_norm = if h.len() <= 2 && hour_zero_omitted(&after_minute, self.padded_hour[i]) {
+        let padded = self.padded_hour.get(i).copied().flatten();
+        let h_norm = if h.len() <= 2 && hour_zero_omitted(&after_minute, padded) {
             normalized_hour(&h)
         } else {
             h.clone()
@@ -11233,8 +11497,8 @@ impl TimeScan<'_> {
     /// `DigitColon` word spaced from its neighbours, with no clause break.
     fn colon_word_at(&mut self, i: usize) -> Option<usize> {
         let tokens = self.tokens;
-        let end =
-            colon_run_end(tokens, i).filter(|_| matches!(tokens[i], Token::Punctuation(':')))?;
+        let end = colon_run_end(tokens, i)
+            .filter(|_| matches!(tokens.get(i), Some(Token::Punctuation(':'))))?;
         let before = match self.out.iter().rev().find(|t| !matches!(t, Token::Space)) {
             Some(Token::Number(n)) => Some(n.surface()),
             _ => None,
@@ -11250,13 +11514,15 @@ impl TimeScan<'_> {
         };
         let padded = self
             .last_number
-            .and_then(|n| self.padded_hour[n])
+            .and_then(|n| self.padded_hour.get(n).copied().flatten())
             .filter(|_| after.is_some());
         let drops_zero = after
             .as_deref()
             .is_some_and(|word| hour_zero_omitted(word, padded));
         self.normalize_last_hour(drops_zero);
-        self.out.push(Token::Space);
+        if before.is_some() || self.out.last().and_then(symbol_char).is_none() {
+            self.out.push(Token::Space);
+        }
         match before.zip(after) {
             Some((before, after)) => self.out.extend(colon_word(&before, &after)),
             None => {
@@ -11301,12 +11567,12 @@ fn apply_dash_reading(tokens: &mut Vec<Token>, lang: &str) {
     };
     let mut out = Vec::with_capacity(tokens.len());
     let mut i = 0;
-    while i < tokens.len() {
-        if matches!(&tokens[i], Token::Number(_))
+    while let Some(current) = tokens.get(i) {
+        if matches!(current, Token::Number(_))
             && matches!(tokens.get(i + 1), Some(Token::Punctuation('-')))
             && matches!(tokens.get(i + 2), Some(Token::Number(_)))
         {
-            out.push(tokens[i].clone()); // the first number
+            out.push(current.clone()); // the first number
             out.push(Token::Space);
             out.push(Token::Word(dash.to_string()));
             out.push(Token::Space);
@@ -11315,7 +11581,7 @@ fn apply_dash_reading(tokens: &mut Vec<Token>, lang: &str) {
             i += 2;
             continue;
         }
-        out.push(tokens[i].clone());
+        out.push(current.clone());
         i += 1;
     }
     *tokens = out;
@@ -11335,21 +11601,26 @@ fn apply_dimensions(tokens: &mut [Token], lang: &str) {
         matches!(t, Some(Token::Number(NumberToken::Cardinal(n))) if n != "0")
             || matches!(t, Some(Token::Number(NumberToken::Decimal { .. })))
     };
-    for i in 0..tokens.len() {
-        if !matches!(&tokens[i], Token::Word(w) if w == "x") {
-            continue;
-        }
-        let prev = match (i, tokens.get(i.wrapping_sub(1))) {
-            (0, _) => None,
-            (_, Some(Token::Space | Token::WordJoin)) => tokens.get(i.wrapping_sub(2)),
-            (_, t) => t,
-        };
-        let next = match tokens.get(i + 1) {
-            Some(Token::Space | Token::WordJoin) => tokens.get(i + 2),
-            t => t,
-        };
-        if is_num(prev) && is_num(next) {
-            tokens[i] = Token::Word("by".to_string());
+    let dimensions: Vec<usize> = (0..tokens.len())
+        .filter(|&i| {
+            if !matches!(tokens.get(i), Some(Token::Word(w)) if w == "x") {
+                return false;
+            }
+            let prev = match (i, tokens.get(i.wrapping_sub(1))) {
+                (0, _) => None,
+                (_, Some(Token::Space | Token::WordJoin)) => tokens.get(i.wrapping_sub(2)),
+                (_, t) => t,
+            };
+            let next = match tokens.get(i + 1) {
+                Some(Token::Space | Token::WordJoin) => tokens.get(i + 2),
+                t => t,
+            };
+            is_num(prev) && is_num(next)
+        })
+        .collect();
+    for i in dimensions {
+        if let Some(t) = tokens.get_mut(i) {
+            *t = Token::Word("by".to_string());
         }
     }
 }
@@ -11368,8 +11639,8 @@ fn apply_decades(tokens: &mut Vec<Token>, lang: &str) {
 
     let mut out = Vec::with_capacity(tokens.len());
     let mut i = 0;
-    while i < tokens.len() {
-        if let Token::Number(NumberToken::Cardinal(digits)) = &tokens[i] {
+    while let Some(current) = tokens.get(i) {
+        if let Token::Number(NumberToken::Cardinal(digits)) = current {
             let consumed = if is_s(tokens.get(i + 1)) {
                 2
             } else if apostrophe(tokens.get(i + 1)) && is_s(tokens.get(i + 2)) {
@@ -11385,7 +11656,7 @@ fn apply_decades(tokens: &mut Vec<Token>, lang: &str) {
                 }
             }
         }
-        out.push(tokens[i].clone());
+        out.push(current.clone());
         i += 1;
     }
     *tokens = out;
@@ -11433,8 +11704,11 @@ fn decade_reading(digits: &str) -> Option<Vec<Token>> {
             "nineteen",
         ];
         let (century, dec) = (n / 100, n % 100);
+        let teen = usize::try_from(century.checked_sub(11)?)
+            .ok()
+            .and_then(|k| TEENS.get(k))?;
         Some(vec![
-            Token::Word(TEENS[(century - 11) as usize].to_string()),
+            Token::Word(teen.to_string()),
             Token::Word(if dec == 0 {
                 "hundreds".to_string()
             } else {
@@ -11455,8 +11729,8 @@ fn apply_exponents(tokens: &mut Vec<Token>, lang: &str) {
     }
     let mut out = Vec::with_capacity(tokens.len());
     let mut i = 0;
-    while i < tokens.len() {
-        if let Token::Number(base) = &tokens[i] {
+    while let Some(current) = tokens.get(i) {
+        if let Token::Number(base) = current {
             if matches!(tokens.get(i + 1), Some(Token::Punctuation('^'))) {
                 if let Some(Token::Number(exp)) = tokens.get(i + 2) {
                     out.push(Token::Number(base.clone()));
@@ -11469,7 +11743,7 @@ fn apply_exponents(tokens: &mut Vec<Token>, lang: &str) {
                 }
             }
         }
-        out.push(tokens[i].clone());
+        out.push(current.clone());
         i += 1;
     }
     *tokens = out;
@@ -11782,8 +12056,9 @@ fn mark_reading(
     stress_opts: &StressOpts,
     options: &LangOptions,
 ) -> Option<Vec<u8>> {
-    let run: String = tokens[ix..]
+    let run: String = tokens
         .iter()
+        .skip(ix)
         .take(limit)
         .map_while(is_mark_char)
         .collect();
@@ -11792,7 +12067,7 @@ fn mark_reading(
     }
     // C applies `.replace` to the clause text, where the mark still touches its
     // word (`क॓ > क`); a mark a replacement removes there is never read.
-    let removed = match ix.checked_sub(1).map(|p| &tokens[p]) {
+    let removed = match item_before(tokens, ix) {
         Some(Token::Word(w)) => dict.apply_replacements(&format!("{w}{run}")).is_some(),
         _ => false,
     };
@@ -11912,6 +12187,119 @@ fn lookup_symbol_name(
     (Vec::new(), false)
 }
 
+/// C's `langopts.param[LOPT_COMBINE_WORDS]` from `tr_languages.c`: the low five
+/// bits cap the syllables of a joined word, `0x100` requires the next word to
+/// carry `$alt`, and `0x200` refuses the last word of the clause.
+fn combine_words_param(lang: &str) -> u32 {
+    match primary_bcp47_subtag(lang) {
+        "en" => 2,
+        "pl" => 4 + 0x100,
+        "cs" | "sk" => 4,
+        _ => 0,
+    }
+}
+
+/// The next word a `$combine` word may join: the word after a single space or
+/// hyphen, when it starts with a letter.
+fn combine_partner(tokens: &[Token], token_ix: usize) -> Option<(usize, &str)> {
+    let next_ix = token_ix + 2;
+    match (tokens.get(token_ix + 1), tokens.get(next_ix)) {
+        (Some(Token::Space | Token::WordJoin), Some(Token::Word(w)))
+            if w.chars().next().is_some_and(char::is_alphabetic) =>
+        {
+            Some((next_ix, w.as_str()))
+        }
+        _ => None,
+    }
+}
+
+fn count_syllables(phonemes: &[u8], phdata: &PhonemeData) -> usize {
+    phonemes
+        .iter()
+        .take_while(|&&c| c != 0)
+        .filter(|&&c| {
+            phdata
+                .get(c)
+                .is_some_and(|p| p.typ == crate::phoneme::PH_VOWEL)
+        })
+        .count()
+}
+
+/// C's `CombineFlag`: a word flagged `$combine` is joined to the next word with a
+/// hyphen and translated as one word, which then covers the next word.  `None`
+/// keeps the words apart.
+fn combine_flag(
+    voice: letters::Ctx,
+    tokens: &[Token],
+    token_ix: usize,
+    word: &str,
+    expect: PosExpect,
+    at_end: &[bool],
+) -> Option<WordResult> {
+    let sylimit = combine_words_param(&voice.options.lang);
+    let (next_ix, next) = combine_partner(tokens, token_ix)?;
+    // `-k2` puts the spoken "capital" before the next word as phoneme input.
+    if voice.options.capitals == 2 && next.chars().next().is_some_and(char::is_uppercase) {
+        return None;
+    }
+    let next = lowercase_for_lang(next, &voice.options.lang);
+    let lang = voice.options.lang.as_str();
+    let last_word = at_end.get(next_ix).copied().unwrap_or(false);
+    let after = PosExpect {
+        next_word: next_word_opening(tokens, next_ix + 1, lang),
+        follow: follow_text(tokens, next_ix + 1, lang),
+        ..PosExpect::default()
+    };
+    let second = word_to_phonemes_pos(
+        &next,
+        voice.dict,
+        voice.phdata,
+        voice.stress,
+        voice.options,
+        PosExpect {
+            at_clause_end: last_word,
+            ..after
+        },
+    );
+    let unpronounceable = !second.found_in_list
+        && unpronounceable_remainder(&next, &after.next_word, voice.dict, voice.options).is_some();
+    let refused = unpronounceable
+        || second.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
+        || (sylimit & 0x100 != 0 && second.dict_flags & crate::dictionary::FLAG_ALT_TRANS == 0)
+        || (sylimit & 0x200 != 0 && last_word);
+    if refused {
+        return None;
+    }
+    let joined = PosExpect {
+        all_upper: false,
+        next_word: after.next_word,
+        follow: after.follow,
+        ..expect
+    };
+    let mut combined = word_to_phonemes_pos(
+        &format!("{word}-{next}"),
+        voice.dict,
+        voice.phdata,
+        voice.stress,
+        voice.options,
+        joined,
+    );
+    if sylimit > 0 && count_syllables(&combined.phonemes, voice.phdata) > (sylimit & 0x1f) as usize
+    {
+        return None;
+    }
+    // `TranslateWord3` has already placed the end-of-clause stress from the joined
+    // word's own flags.
+    if combined.dict_flags == 0 {
+        combined.dict_flags = second.dict_flags
+            & !(crate::dictionary::FLAG_STRESS_END
+                | crate::dictionary::FLAG_STRESS_END2
+                | FLAG_UNSTRESS_END);
+    }
+    combined.skip_words = 1;
+    Some(combined)
+}
+
 /// Lower-case a word the way the language does — C's `towlower2`.
 ///
 /// Two differences from Rust's `char::to_lowercase`, which applies the *full*
@@ -11939,9 +12327,11 @@ fn lowercase_for_lang(word: &str, lang: &str) -> String {
 /// a digit" (`__) - (_D`), so the digits have to be visible.
 fn next_word_opening(tokens: &[Token], from: usize, lang: &str) -> [u8; 8] {
     let mut out = [0u8; 8];
-    let word_ends_alphabetic = matches!(from.checked_sub(1).map(|i| &tokens[i]), Some(Token::Word(w)) if w.ends_with(char::is_alphabetic));
-    let Some(next) = tokens[from..]
+    let word_ends_alphabetic = matches!(item_before(tokens, from), Some(Token::Word(w)) if w.ends_with(char::is_alphabetic));
+    let mut paused = false;
+    let Some(next) = tokens
         .iter()
+        .skip(from)
         .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
         .enumerate()
         .find_map(|(skipped, t)| {
@@ -11957,18 +12347,32 @@ fn next_word_opening(tokens: &[Token], from: usize, lang: &str) -> [u8; 8] {
                 Token::Punctuation(c) if matches!(c, '$' | '€' | '£' | '¥' | '¢') => {
                     c.to_string()
                 }
+                _ if symbol_word_end(tokens, from + skipped).is_some() => {
+                    let at = from + skipped;
+                    symbol_word_end(tokens, at)
+                        .and_then(|end| tokens.get(at..end))
+                        .map(|run| run.iter().filter_map(run_char).collect())
+                        .unwrap_or_default()
+                }
+                Token::Punctuation(c) if pauses_as_space(tokens, from + skipped, *c) => {
+                    paused = true;
+                    return None;
+                }
+                Token::Punctuation('-') => " -".to_string(),
+                Token::Punctuation(c) if is_bracket(*c) => c.to_string(),
                 _ => return None,
             })
         })
     else {
         return out;
     };
+    let next = if paused { format!(" {next}") } else { next };
     let b = next.as_bytes();
     let n = (0..=b.len().min(8))
         .rev()
         .find(|&k| next.is_char_boundary(k))
         .unwrap_or(0);
-    out[..n].copy_from_slice(&b[..n]);
+    copy_prefix(&mut out, b.get(..n).unwrap_or_default());
     out
 }
 
@@ -11980,7 +12384,13 @@ fn follow_text(tokens: &[Token], from: usize, lang: &str) -> [u8; 32] {
     let mut ix = from;
     while let Some(t) = tokens.get(ix) {
         if let Some(end) = symbol_run_end(tokens, ix) {
-            text.extend(tokens[ix..end].iter().filter_map(run_char));
+            text.extend(
+                tokens
+                    .get(ix..end)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(run_char),
+            );
             text.push(' ');
             ix = end;
         } else {
@@ -12004,7 +12414,7 @@ fn follow_text(tokens: &[Token], from: usize, lang: &str) -> [u8; 32] {
         .find(|&k| text.is_char_boundary(k))
         .unwrap_or(0);
     let mut out = [0u8; 32];
-    out[..n].copy_from_slice(&text.as_bytes()[..n]);
+    copy_prefix(&mut out, text.as_bytes().get(..n).unwrap_or_default());
     out
 }
 
@@ -12037,9 +12447,7 @@ fn follow_emphasis(tokens: &[Token], emphasized: &[bool], from: usize) -> u32 {
 /// end the clause.
 fn is_symbol_run_char(c: char) -> bool {
     if c.is_ascii() {
-        return c.is_ascii_punctuation()
-            && !matches!(c, '.' | '-' | '\'' | '_' | ',' | '!' | '?' | ';')
-            && !is_bracket(c);
+        return c.is_ascii_punctuation() && !matches!(c, '.' | '-' | '\'' | '_') && !is_bracket(c);
     }
     is_non_ascii_symbol(c) && !is_bracket(c)
 }
@@ -12076,8 +12484,9 @@ fn symbol_run_end(tokens: &[Token], at: usize) -> Option<usize> {
     }
     // A run cannot outgrow the clause buffer, N_TR_SOURCE bytes (translate.h).
     Some(
-        at + tokens[at..]
+        at + tokens
             .iter()
+            .skip(at)
             .take(CLAUSE_SOURCE_BYTES)
             .enumerate()
             .take_while(|&(i, t)| {
@@ -12098,6 +12507,35 @@ fn dot_opens_run(tokens: &[Token], at: usize) -> bool {
             None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
         )
         && tokens.get(at + 1).and_then(symbol_char).is_some()
+}
+
+/// C `TranslateClause` turns a spaced or doubled `-`, or a quoting apostrophe, into a blank with
+/// `pre_pause_add`, and then puts an extra space before the next word.
+fn pauses_as_space(tokens: &[Token], at: usize, c: char) -> bool {
+    let prev = at.checked_sub(1).and_then(|p| tokens.get(p));
+    match c {
+        '-' => {
+            matches!(prev, None | Some(Token::Space | Token::Punctuation('-')))
+                && matches!(
+                    tokens.get(at + 1),
+                    None | Some(Token::Space | Token::Punctuation('-'))
+                )
+        }
+        '\'' => !matches!(prev, Some(Token::Word(w)) if w.ends_with('s')),
+        _ => false,
+    }
+}
+
+/// The end of the word that `TranslateClause` keeps for a symbol run, or for a `.` after a blank.
+fn symbol_word_end(tokens: &[Token], at: usize) -> Option<usize> {
+    symbol_run_end(tokens, at).or_else(|| {
+        (matches!(tokens.get(at), Some(Token::Punctuation('.')))
+            && matches!(
+                at.checked_sub(1).and_then(|p| tokens.get(p)),
+                None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
+            ))
+        .then_some(at + 1)
+    })
 }
 
 /// True when the `.` at `at` has a symbol on both sides, so the symbol run continues across it.
@@ -12160,31 +12598,36 @@ impl Max3Run {
 fn symbols_after_word(tokens: &[Token], at: usize) -> Option<(usize, String)> {
     let start = at
         + 1
-        + tokens[at + 1..]
+        + tokens
             .iter()
+            .skip(at + 1)
             .take_while(|t| matches!(t, Token::Space))
             .count();
     let end = symbol_run_end(tokens, start)?;
     Some((
         end,
-        tokens[start..end].iter().filter_map(run_char).collect(),
+        tokens
+            .get(start..end)?
+            .iter()
+            .filter_map(run_char)
+            .collect(),
     ))
 }
 
-/// The unstressed reading of one symbol of a run: C's rules first, then `LookupLetter` with a
-/// next byte of -1, which takes the character's own list entry.  `None` when the character
-/// needs another language, which re-translates the whole word in C.
-fn run_symbol_reading(
-    c: char,
+/// The unstressed phonemes C's `TranslateRules` gives a word of symbols: its rules, which may
+/// read several symbols at once (`!=`), with the `LookupLetter` reading of each symbol no rule
+/// read put where the symbol stands.  `Err` holds a language switch, which re-translates the
+/// whole word in C.
+fn symbol_run_rules(
+    run: &str,
     dict: &Dictionary,
     phdata: &PhonemeData,
     stress_opts: &StressOpts,
     options: &LangOptions,
     english_word: &dyn Fn(char) -> Option<String>,
     repeat: &mut Max3Run,
-) -> Option<Vec<u8>> {
-    let key = c.to_string();
-    let buf = format!(" {key} \0");
+) -> std::result::Result<Vec<u8>, Vec<u8>> {
+    let buf = format!(" {run} \0");
     let (mut vowels, mut stressed) = (0, 0);
     let by_rules = translate_rules_phdata(
         dict,
@@ -12199,19 +12642,60 @@ fn run_symbol_reading(
         Some(phdata),
         false,
     );
+    let scan = crate::dictionary::rules::last_call_symbol_scan();
+    let rule_phonemes: Vec<u8> = by_rules
+        .phonemes
+        .into_iter()
+        .take_while(|&b| b != 0)
+        .collect();
+    let rule_switch = rule_phonemes.first() == Some(&crate::phoneme::PHON_SWITCH);
+    let mut phonemes = Vec::new();
+    let mut from = 0;
+    for symbol in &scan.symbols {
+        let at = symbol.at.min(rule_phonemes.len()).max(from);
+        phonemes.extend_from_slice(rule_phonemes.get(from..at).unwrap_or_default());
+        from = at;
+        if symbol.after_rule {
+            repeat.clear();
+        }
+        let reading = lookup_letter_reading(
+            symbol.symbol,
+            dict,
+            phdata,
+            stress_opts,
+            options,
+            english_word,
+            repeat,
+        )
+        .ok_or_else(|| vec![crate::phoneme::PHON_SWITCH, b'e', b'n'])?;
+        phonemes.extend(reading);
+    }
+    if rule_switch {
+        return Err(rule_phonemes);
+    }
+    phonemes.extend_from_slice(rule_phonemes.get(from..).unwrap_or_default());
+    if scan.rule_after_last {
+        repeat.clear();
+    }
+    Ok(phonemes)
+}
+
+/// The unstressed reading C's `LookupLetter` gives a symbol with a next byte of -1, which takes
+/// the character's own list entry.  C's `Lookup` reads only the first word of a replacement
+/// text.  `None` when the character needs another language.
+fn lookup_letter_reading(
+    c: char,
+    dict: &Dictionary,
+    phdata: &PhonemeData,
+    stress_opts: &StressOpts,
+    options: &LangOptions,
+    english_word: &dyn Fn(char) -> Option<String>,
+    repeat: &mut Max3Run,
+) -> Option<Vec<u8>> {
+    let key = c.to_string();
     let spoken = |phonemes: Vec<u8>| {
         (phonemes.first() != Some(&crate::phoneme::PHON_SWITCH)).then_some(phonemes)
     };
-    if !crate::dictionary::rules::last_call_left_symbol_unmatched() {
-        repeat.clear();
-        return spoken(
-            by_rules
-                .phonemes
-                .into_iter()
-                .take_while(|&b| b != 0)
-                .collect(),
-        );
-    }
     let ctx = LookupCtx {
         lookup_symbol: true,
         dict_condition: options.dict_condition,
@@ -12229,11 +12713,38 @@ fn run_symbol_reading(
             english_word(c).is_none().then(Vec::new)
         };
     };
-    let by_list = PosExpect {
-        defer_stress: true,
-        ..PosExpect::default()
+    let replacement = String::from_utf8_lossy(&entry.phonemes);
+    let first_replaced_word = (entry.flags1.textmode() != options.reversed_textmode)
+        .then(|| replacement.trim_end_matches('\0').split_whitespace().next())
+        .flatten();
+    let wr = match first_replaced_word {
+        Some(word) => word_to_phonemes_pos(
+            word,
+            dict,
+            phdata,
+            stress_opts,
+            options,
+            PosExpect::default(),
+        ),
+        None => {
+            let by_list = PosExpect {
+                defer_stress: true,
+                ..PosExpect::default()
+            };
+            word_to_phonemes_pos(&key, dict, phdata, stress_opts, options, by_list)
+        }
     };
-    let wr = word_to_phonemes_pos(&key, dict, phdata, stress_opts, options, by_list);
+    let unlisted_replacement = first_replaced_word.is_some()
+        && !wr.found_in_list
+        && wr.dict_flags == 0
+        && spoken(wr.phonemes.clone()).is_some_and(|p| p.first().is_some_and(|&b| b != 0));
+    if unlisted_replacement
+        && primary_bcp47_subtag(&options.lang) != "en"
+        && !has_underscore_name(dict, c, options.dict_condition)
+        && english_word(c).is_some()
+    {
+        return None;
+    }
     let max3 = symbol_entry_flags(c, entry.flags1.0, options.reversed_textmode)
         & crate::dictionary::FLAG_MAX3
         != 0;
@@ -12265,23 +12776,28 @@ fn symbol_run_word(
     if lookup(dict, run, &ctx).is_some_and(|r| r.flags1.found()) {
         return listed;
     }
-    let mut phonemes = Vec::new();
-    for c in run.chars() {
-        let Some(reading) =
-            run_symbol_reading(c, dict, phdata, stress_opts, options, english_word, repeat)
-        else {
-            let phonemes = vec![crate::phoneme::PHON_SWITCH, b'e', b'n', 0];
+    let mut phonemes = match symbol_run_rules(
+        run,
+        dict,
+        phdata,
+        stress_opts,
+        options,
+        english_word,
+        repeat,
+    ) {
+        Ok(phonemes) => phonemes,
+        Err(mut switch) => {
+            switch.push(0);
             return WordResult {
-                phonemes,
+                phonemes: switch,
                 dict_flags: 0,
                 found_in_list: false,
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
             };
-        };
-        phonemes.extend(reading);
-    }
+        }
+    };
     if !phonemes.is_empty() {
         phonemes.push(0);
         set_word_stress(&mut phonemes, phdata, stress_opts, Some(0), -1, 0);
@@ -12305,8 +12821,9 @@ fn word_emphasis_mask(tokens: &[Token], emphasized: &[bool], at: usize) -> u32 {
 /// Whether no word follows the symbol in its clause — the case where C reads
 /// the character by name instead of by its word entry.
 fn symbol_ends_clause(tokens: &[Token], token_ix: usize) -> bool {
-    !tokens[token_ix + 1..]
+    !tokens
         .iter()
+        .skip(token_ix + 1)
         .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
         .any(|t| {
             matches!(
@@ -12375,14 +12892,18 @@ pub(crate) fn build_translate_entries(
     for (i, t) in tokens.iter().enumerate() {
         if matches!(t, Token::ClauseBoundary(_)) {
             seen_word_in_clause = false;
-        } else if word_like[i] {
-            at_start[i] = !seen_word_in_clause;
-            seen_word_in_clause = true;
-            at_end[i] = !tokens[i + 1..]
+        } else if word_like.get(i) == Some(&true) {
+            let ends_clause = !tokens
                 .iter()
                 .enumerate()
+                .skip(i + 1)
                 .take_while(|(_, t)| !matches!(t, Token::ClauseBoundary(_)))
-                .any(|(k, _)| word_like[i + 1 + k] || stays_a_word(tokens, i + 1 + k));
+                .any(|(k, _)| word_like.get(k) == Some(&true) || stays_a_word(tokens, k));
+            if let (Some(start), Some(end)) = (at_start.get_mut(i), at_end.get_mut(i)) {
+                *start = !seen_word_in_clause;
+                *end = ends_clause;
+            }
+            seen_word_in_clause = true;
         }
     }
     if options.switched {
@@ -12398,30 +12919,41 @@ pub(crate) fn build_translate_entries(
     }
     for (i, word) in spelled.iter().enumerate() {
         if let Some(first) = word {
-            at_start[i] = at_start[*first];
-            at_end[i] = at_end[last_letter[first]];
+            let start = at_start.get(*first).copied().unwrap_or(false);
+            let end = last_letter
+                .get(first)
+                .and_then(|&last| at_end.get(last))
+                .copied()
+                .unwrap_or(false);
+            if let (Some(s), Some(e)) = (at_start.get_mut(i), at_end.get_mut(i)) {
+                *s = start;
+                *e = end;
+            }
         }
     }
 
     // Per-clause letter-case counts, for C's abbreviation rule: "an upper case
     // word in a lower case clause could be an abbreviation".
     let (clause_lower, clause_upper) = {
-        let mut lower = vec![0usize; tokens.len()];
-        let mut upper = vec![0usize; tokens.len()];
-        let mut start = 0usize;
-        for i in 0..=tokens.len() {
-            if i == tokens.len() || matches!(tokens[i], Token::ClauseBoundary(_)) {
-                let (mut l, mut u) = (0usize, 0usize);
-                for t in &tokens[start..i] {
-                    if let Token::Word(w) = t {
-                        l += w.chars().filter(|c| c.is_lowercase()).count();
-                        u += w.chars().filter(|c| c.is_uppercase()).count();
-                    }
-                }
-                lower[start..i].fill(l);
-                upper[start..i].fill(u);
-                start = i + 1;
+        let mut lower = Vec::with_capacity(tokens.len());
+        let mut upper = Vec::with_capacity(tokens.len());
+        for (n, clause) in tokens
+            .split(|t| matches!(t, Token::ClauseBoundary(_)))
+            .enumerate()
+        {
+            if n > 0 {
+                lower.push(0);
+                upper.push(0);
             }
+            let (mut l, mut u) = (0usize, 0usize);
+            for t in clause {
+                if let Token::Word(w) = t {
+                    l += w.chars().filter(|c| c.is_lowercase()).count();
+                    u += w.chars().filter(|c| c.is_uppercase()).count();
+                }
+            }
+            lower.extend(std::iter::repeat_n(l, clause.len()));
+            upper.extend(std::iter::repeat_n(u, clause.len()));
         }
         (lower, upper)
     };
@@ -12433,12 +12965,15 @@ pub(crate) fn build_translate_entries(
     let mut swallowed = vec![false; tokens.len()];
     // Each mark reads the run of marks that starts at it, so a long run costs one reading per
     // mark unless the readings are kept.
-    let mut mark_starts = vec![0usize; tokens.len()];
-    for ix in 0..tokens.len() {
-        let continues = ix > 0
-            && is_mark_char(&tokens[ix]).is_some()
-            && is_mark_char(&tokens[ix - 1]).is_some();
-        mark_starts[ix] = if continues { mark_starts[ix - 1] } else { ix };
+    let mut mark_starts: Vec<usize> = Vec::with_capacity(tokens.len());
+    for (ix, t) in tokens.iter().enumerate() {
+        let continues = is_mark_char(t).is_some()
+            && item_before(tokens, ix).is_some_and(|p| is_mark_char(p).is_some());
+        let start = match mark_starts.last() {
+            Some(&prev) if continues => prev,
+            _ => ix,
+        };
+        mark_starts.push(start);
     }
     let mark_memo: std::cell::RefCell<std::collections::HashMap<usize, Option<Vec<u8>>>> =
         Default::default();
@@ -12447,7 +12982,7 @@ pub(crate) fn build_translate_entries(
             .borrow_mut()
             .entry(ix)
             .or_insert_with(|| {
-                let limit = if mark_starts[ix] == ix {
+                let limit = if mark_starts.get(ix) == Some(&ix) {
                     usize::MAX
                 } else {
                     MARK_WINDOW
@@ -12461,7 +12996,10 @@ pub(crate) fn build_translate_entries(
     for (token_ix, token) in tokens.iter().enumerate() {
         if token_ix > 0 {
             replaced.push(replace_trace::take());
-            if matches!(tokens[token_ix - 1], Token::ClauseBoundary(_)) {
+            if matches!(
+                item_before(tokens, token_ix),
+                Some(Token::ClauseBoundary(_))
+            ) {
                 crate::dictionary::rules::trace_clause_end();
             }
         }
@@ -12477,10 +13015,15 @@ pub(crate) fn build_translate_entries(
             .flatten()
             .filter(|&end| end - token_ix > 1)
             .map(|end| {
-                let run: String = tokens[token_ix..end].iter().filter_map(run_char).collect();
+                let run: String = tokens
+                    .get(token_ix..end)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter_map(run_char)
+                    .collect();
                 let expect = PosExpect {
-                    at_clause_end: at_end[token_ix],
-                    at_clause_start: at_start[token_ix],
+                    at_clause_end: at_end.get(token_ix).copied().unwrap_or(false),
+                    at_clause_start: at_start.get(token_ix).copied().unwrap_or(false),
                     ..PosExpect::default()
                 };
                 let wr = symbol_run_word(
@@ -12496,11 +13039,14 @@ pub(crate) fn build_translate_entries(
                 (run, wr)
             });
         let starts_run = run_word.is_some();
-        swallowed[token_ix] = (matches!(token, Token::Word(_) | Token::Punctuation('.'))
-            && skip_words > 0
-            && dot_removed_at != Some(token_ix))
-            || in_swallowed_run
-            || (matches!(token, Token::Punctuation('.')) && point_after_number(tokens, token_ix));
+        if let Some(slot) = swallowed.get_mut(token_ix) {
+            *slot = (matches!(token, Token::Word(_) | Token::Punctuation('.'))
+                && skip_words > 0
+                && dot_removed_at != Some(token_ix))
+                || in_swallowed_run
+                || (matches!(token, Token::Punctuation('.'))
+                    && point_after_number(tokens, token_ix));
+        }
         match token {
             _ if in_swallowed_run => {
                 entries.push(TranslateEntry {
@@ -12594,8 +13140,9 @@ pub(crate) fn build_translate_entries(
                     .find_map(char_script)
                     .filter(|sc| !native_scripts(&options.lang).contains(sc));
                 let next_in_script = |from: usize| {
-                    tokens[from..]
+                    tokens
                         .iter()
+                        .skip(from)
                         .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
                         .find_map(|t| match t {
                             Token::Word(w) => {
@@ -12612,15 +13159,16 @@ pub(crate) fn build_translate_entries(
                 // C re-reads each letter of an abandoned word from a buffer outside
                 // the clause text, where `word_end < clause_end` always holds.
                 let expect = PosExpect {
-                    at_clause_end: at_end[token_ix] && spelled[token_ix].is_none(),
-                    at_clause_start: at_start[token_ix],
+                    at_clause_end: at_end.get(token_ix) == Some(&true)
+                        && spelled.get(token_ix).is_none_or(Option::is_none),
+                    at_clause_start: at_start.get(token_ix) == Some(&true),
                     first_upper: word.chars().next().is_some_and(char::is_uppercase),
                     all_upper: letters.clone().next().is_some()
                         && letters.clone().all(char::is_uppercase),
                     next_word,
                     follow: follow_text(tokens, token_ix + 1, &options.lang),
                     emphasized_words: word_emphasis_mask(tokens, emphasized, token_ix),
-                    hyphen_after: matches!(tokens.get(token_ix + 1), Some(Token::WordJoin)),
+                    hyphen_after: hyphen_follows(tokens, token_ix),
                     hyphen_flags: hyphen_flags_at(tokens, token_ix),
                     prev_tail: word_tail(
                         digits_glued_before(tokens, token_ix).or(prev_word.as_deref()),
@@ -12640,12 +13188,27 @@ pub(crate) fn build_translate_entries(
                 {
                     wr.phonemes = spelled_group_word(run, &[], dict, phdata, stress_opts);
                 }
+                if wr.dict_flags & crate::dictionary::FLAG_COMBINE != 0 {
+                    let voice = letters::Ctx {
+                        dict,
+                        phdata,
+                        stress: stress_opts,
+                        options,
+                    };
+                    if let Some(combined) =
+                        combine_flag(voice, tokens, token_ix, &lower, expect, &at_end)
+                    {
+                        wr = combined;
+                    }
+                }
                 let mut spelled_with_switch = false;
                 let mut spelled_by_letters = false;
                 // The indicator of an ordinal that was read as a number (`3.º`)
                 // is already spoken in the number.
-                let ordinal_indicator = token_ix > 0
-                    && matches!(tokens[token_ix - 1], Token::Number(NumberToken::Ordinal(_)));
+                let ordinal_indicator = matches!(
+                    item_before(tokens, token_ix),
+                    Some(Token::Number(NumberToken::Ordinal(_)))
+                );
                 let tone_only = || {
                     let kept = PosExpect {
                         keep_orphan_tones: true,
@@ -12713,8 +13276,7 @@ pub(crate) fn build_translate_entries(
                     }
                 }
                 // C drops the opening pause of a word that follows a hyphen.
-                if token_ix > 0
-                    && matches!(tokens[token_ix - 1], Token::WordJoin)
+                if matches!(item_before(tokens, token_ix), Some(Token::WordJoin))
                     && wr.phonemes.first().is_some_and(|&c| {
                         c != crate::phoneme::PHON_SWITCH
                             && phdata
@@ -12764,7 +13326,7 @@ pub(crate) fn build_translate_entries(
                         (c.is_alphabetic() || native_digit_to_ascii(*c).is_some())
                             && chars.next().is_none()
                     });
-                    let target = String::from_utf8_lossy(&wr.phonemes[1..])
+                    let target = String::from_utf8_lossy(wr.phonemes.get(1..).unwrap_or_default())
                         .trim_end_matches('\0')
                         .to_string();
                     let voice = letters::Ctx {
@@ -12775,9 +13337,10 @@ pub(crate) fn build_translate_entries(
                     };
                     let items =
                         lone.and_then(|c| letters::spell_in_switched(voice, alts, &target, c));
-                    let run_on = (0..token_ix)
-                        .rev()
-                        .find(|&k| !matches!(tokens[k], Token::Space | Token::WordJoin))
+                    let run_on = tokens
+                        .iter()
+                        .take(token_ix)
+                        .rposition(|t| !matches!(t, Token::Space | Token::WordJoin))
                         .and_then(|k| entries.get(k))
                         .is_some_and(|e| {
                             e.kind == TranslateEntryKind::Stream
@@ -12819,8 +13382,9 @@ pub(crate) fn build_translate_entries(
                     != 0
                     || is_dotted_letters(word);
                 dot_removed_at = allows_dot.then(|| {
-                    let blanks = tokens[token_ix + 1..]
+                    let blanks = tokens
                         .iter()
+                        .skip(token_ix + 1)
                         .take_while(|t| matches!(t, Token::Space | Token::Embedded(_)))
                         .count();
                     token_ix + 1 + blanks
@@ -12858,21 +13422,24 @@ pub(crate) fn build_translate_entries(
                 // specified.  Speak as individual letters") — English `usa` is
                 // `j,u:,Es'eI`.
                 let dot_follows = matches!(
-                    tokens[token_ix + 1..]
+                    tokens
                         .iter()
+                        .skip(token_ix + 1)
                         .find(|t| !matches!(t, Token::Space | Token::Embedded(_))),
                     Some(Token::Punctuation('.'))
                 );
                 // C tries this only when the word is not emphasized for being in capitals.
                 let caps_emphasis = options.emphasize_allcaps
                     && wr.dict_flags & crate::dictionary::FLAG_ABBREV == 0;
+                let clause_lower_count = clause_lower.get(token_ix).copied().unwrap_or(0);
+                let clause_upper_count = clause_upper.get(token_ix).copied().unwrap_or(0);
                 let mut short_caps_spelling = (expect.all_upper
                     && !caps_emphasis
                     && !wr.found_in_list
                     && (2..4).contains(&word.chars().count())
                     && word.chars().next().is_some_and(char::is_alphabetic)
-                    && clause_lower[token_ix] > 3
-                    && clause_upper[token_ix] <= clause_lower[token_ix])
+                    && clause_lower_count > 3
+                    && clause_upper_count <= clause_lower_count)
                     .then(|| spell_word_letters(&lower, dict, phdata, stress_opts, options))
                     .flatten();
                 if skip_words == 0
@@ -12977,7 +13544,10 @@ pub(crate) fn build_translate_entries(
                                 .rev()
                                 .find(|&k| spelled.is_char_boundary(b.len() - k))
                                 .unwrap_or(0);
-                            prev_letters[..from].copy_from_slice(&b[b.len() - from..]);
+                            copy_prefix(
+                                &mut prev_letters,
+                                b.get(b.len() - from..).unwrap_or_default(),
+                            );
                             let tail = word_to_phonemes_pos(
                                 rest,
                                 dict,
@@ -13237,8 +13807,7 @@ pub(crate) fn build_translate_entries(
                     && is_clause_punctuation(*c)
                     && !punct_covers(options, *c)
                     && !(*c == ','
-                        && token_ix > 0
-                        && matches!(tokens[token_ix - 1], Token::Number(_)))
+                        && matches!(item_before(tokens, token_ix), Some(Token::Number(_))))
                     && stray_mark_phonemes(*c, dict, phdata, stress_opts, options).is_some() =>
             {
                 let (phonemes, found_in_list) =
@@ -13277,13 +13846,13 @@ pub(crate) fn build_translate_entries(
             }
             Token::Operator(c) | Token::Punctuation(c)
                 if matches!(token, Token::Operator(_))
-                    || hyphen_after_blanks(tokens, token_ix)
+                    || hyphen_after_word(tokens, token_ix)
                     || is_spoken_symbol(*c)
                     || punct_covers(options, *c)
                     || (*c != '\'' && dict_names_symbol(dict, *c, options.dict_condition))
                     || (!is_clause_punctuation(*c) && english_word(*c, false).is_some()) =>
             {
-                let blank_hyphen = hyphen_after_blanks(tokens, token_ix);
+                let blank_hyphen = hyphen_after_word(tokens, token_ix);
                 // Technical symbols read as their name by default (# $ % & * + / = @ ~),
                 // as does any character the dictionary names (see `dict_names_symbol`).
                 let mode = if matches!(token, Token::Operator(_)) || blank_hyphen {
@@ -13311,8 +13880,8 @@ pub(crate) fn build_translate_entries(
                     options,
                     mode,
                     PosExpect {
-                        at_clause_end: at_end[token_ix],
-                        at_clause_start: at_start[token_ix],
+                        at_clause_end: at_end.get(token_ix) == Some(&true),
+                        at_clause_start: at_start.get(token_ix) == Some(&true),
                         next_word: next_word_opening(tokens, token_ix + 1, &options.lang),
                         prev_tail: word_before(tokens, token_ix)
                             .filter(|_| blank_hyphen)
@@ -13322,10 +13891,16 @@ pub(crate) fn build_translate_entries(
                         ..PosExpect::default()
                     },
                 );
-                let english_reading = (mode == SymbolName::Inline
+                let announced = mode == SymbolName::Announce && !symbol_from_dict;
+                let english_reading = ((mode == SymbolName::Inline || announced)
                     && phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
                     && !dict_names_symbol(dict, *c, options.dict_condition))
-                .then(|| english_word(*c, *c != '.' && symbol_ends_clause(tokens, token_ix)));
+                .then(|| {
+                    english_word(
+                        *c,
+                        announced || (*c != '.' && symbol_ends_clause(tokens, token_ix)),
+                    )
+                });
                 let phonemes = if english_reading == Some(None) {
                     Vec::new()
                 } else {
@@ -13375,8 +13950,9 @@ pub(crate) fn build_translate_entries(
             }
             Token::Punctuation(_)
                 if is_mark_char(token).is_some()
-                    && mark_starts[token_ix] != token_ix
-                    && read_mark(mark_starts[token_ix]).is_some() =>
+                    && mark_starts
+                        .get(token_ix)
+                        .is_some_and(|&start| start != token_ix && read_mark(start).is_some()) =>
             {
                 entries.push(TranslateEntry {
                     phonemes: Vec::new(),
@@ -13508,7 +14084,11 @@ fn tone_every_table(
             out_flags.push(flag);
         } else if is_tone_phoneme(c.code, phdata) {
             match last_vowel {
-                Some(v) => out[v] = tone(c.code),
+                Some(v) => {
+                    if let Some(slot) = out.get_mut(v) {
+                        *slot = tone(c.code);
+                    }
+                }
                 None => pending = Some(c.code),
             }
         } else if c.code == crate::phoneme::PHON_LENGTHEN
@@ -13587,8 +14167,7 @@ fn assign_default_tones(entries: &mut [TranslateEntry], phdata: &PhonemeData, ba
             continue;
         }
         let mut i = 0;
-        while i < entry.phonemes.len() {
-            let code = entry.phonemes[i];
+        while let Some(&code) = entry.phonemes.get(i) {
             if code == 0 {
                 break;
             }
@@ -13600,13 +14179,14 @@ fn assign_default_tones(entries: &mut [TranslateEntry], phdata: &PhonemeData, ba
                 .phonemes
                 .get(i + 1)
                 .is_some_and(|&c| is_tone_phoneme(c, phdata));
-            let primary = i > 0
-                && matches!(
-                    entry.phonemes[i - 1],
-                    crate::phoneme::PHON_STRESS_P
+            let primary = matches!(
+                item_before(&entry.phonemes, i),
+                Some(
+                    &(crate::phoneme::PHON_STRESS_P
                         | crate::phoneme::PHON_STRESS_P2
-                        | crate::phoneme::PHON_STRESS_TONIC
-                );
+                        | crate::phoneme::PHON_STRESS_TONIC)
+                )
+            );
             if !has_tone {
                 entry.phonemes.insert(i + 1, PHON_DEFAULT_TONE);
                 i += 1;
@@ -13620,7 +14200,9 @@ fn assign_default_tones(entries: &mut [TranslateEntry], phdata: &PhonemeData, ba
     // Vietnamese: `CalcPitches_Tone` gives the clause's last primary-stressed
     // syllable the falling tone when it has none.
     if let (Some(tone7), Some((ei, pos, true))) = (vi_final_tone, last_primary) {
-        entries[ei].phonemes[pos] = tone7;
+        if let Some(slot) = entries.get_mut(ei).and_then(|e| e.phonemes.get_mut(pos)) {
+            *slot = tone7;
+        }
     }
 }
 
@@ -13664,33 +14246,37 @@ pub(crate) fn promote_translate_entries(
         // Last word first: a word later in the clause has taken its own end stress before
         // an earlier `$strend2` word asks whether everything after it is unstressed.
         for i in (0..n).rev() {
-            if entries[i].kind != TranslateEntryKind::Word {
+            let Some((entry, later)) = entries.get_mut(i..).and_then(<[_]>::split_first_mut) else {
+                continue;
+            };
+            if entry.kind != TranslateEntryKind::Word {
                 continue;
             }
             if emphasized.get(i).copied().unwrap_or(false) {
-                if !entries[i].spelled {
-                    emphasize_word(&mut entries[i].phonemes, phdata);
+                if !entry.spelled {
+                    emphasize_word(&mut entry.phonemes, phdata);
                 }
                 continue;
             }
-            let dict_flags = entries[i].dict_flags;
+            let dict_flags = entry.dict_flags;
             if dict_flags & (FLAG_STREND | FLAG_STREND2 | FLAG_UNSTRESS_END) == 0 {
                 continue;
             }
 
             // The letters of one abandoned word all count as its last word.
-            let own_group = entries[i].word_group;
+            let own_group = entry.word_group;
             let is_last_word = !outer_continues
-                && entries[i + 1..].iter().all(|e| {
+                && later.iter().all(|e| {
                     !matches!(
                         e.kind,
                         TranslateEntryKind::Word
                             | TranslateEntryKind::LangSwitch
                             | TranslateEntryKind::Silent
+                            | TranslateEntryKind::Stream
                     ) || e.is_swallowed()
                         || (own_group.is_some() && e.word_group == own_group)
                 });
-            let following_all_unstressed = entries[i + 1..]
+            let following_all_unstressed = later
                 .iter()
                 .filter(|e| e.kind == TranslateEntryKind::Word)
                 .all(|e| {
@@ -13702,20 +14288,19 @@ pub(crate) fn promote_translate_entries(
             // A composed number ("cento‖e‖um") takes end stress on its last word only: over
             // the whole buffer, pt "101" kept "cento"'s stress and left `ũŋ` unstressed.
             // A list phrase also holds END_WORD, but C changes it whole.
-            let heads_phrase = entries
+            let heads_phrase = later
                 .iter()
-                .skip(i + 1)
                 .find(|e| e.kind == TranslateEntryKind::Word)
                 .is_some_and(TranslateEntry::is_swallowed);
             let unstress_end = dict_flags & (FLAG_STREND | FLAG_STREND2) == 0 && is_last_word;
-            let phonemes = &mut entries[i].phonemes;
+            let phonemes = &mut entry.phonemes;
             let last_word_break = phonemes
                 .iter()
                 .rposition(|&c| c == crate::phoneme::PHON_END_WORD)
                 .filter(|_| !heads_phrase);
             if unstress_end {
                 let from = last_word_break.map_or(0, |s| s + 1);
-                let mut tail = phonemes[from..].to_vec();
+                let mut tail = phonemes.get(from..).unwrap_or_default().to_vec();
                 crate::dictionary::stress::change_word_stress(&mut tail, phdata, 3);
                 phonemes.truncate(from);
                 phonemes.extend(tail);
@@ -13723,7 +14308,7 @@ pub(crate) fn promote_translate_entries(
             }
             match last_word_break {
                 Some(sep) => {
-                    let mut tail = phonemes[sep + 1..].to_vec();
+                    let mut tail = phonemes.get(sep + 1..).unwrap_or_default().to_vec();
                     promote_strend_stress(
                         &mut tail,
                         phdata,
@@ -13750,7 +14335,7 @@ pub(crate) fn promote_translate_entries(
                     != 0
             {
                 let alt2 = dict_flags & crate::dictionary::FLAG_ALT2_TRANS != 0;
-                apply_special_attribute2(&mut entries[i].phonemes, phdata, alt2);
+                apply_special_attribute2(&mut entry.phonemes, phdata, alt2);
             }
         }
 
@@ -13775,37 +14360,34 @@ pub(crate) fn promote_translate_entries(
             .filter(|(_, e)| e.kind == TranslateEntryKind::Word && !e.phonemes.is_empty())
             .map(|(i, _)| i)
             .collect();
-        if word_ix.len() < 2 {
-            return;
-        }
-        let i0 = word_ix[0];
-        let i1 = word_ix[1];
-        let Some(w) = entries[i0].word_lower.as_deref() else {
+        let [i0, i1, ..] = *word_ix.as_slice() else {
             return;
         };
-        if !WH.contains(&w) {
+        let second_stressed = entries.get(i1).is_some_and(|e| {
+            e.phonemes
+                .iter()
+                .any(|&c| c == PHON_STRESS_P || c == PHON_STRESS_P2)
+        });
+        let Some(first) = entries.get_mut(i0) else {
+            return;
+        };
+        let Some(w) = first.word_lower.as_deref() else {
+            return;
+        };
+        if !WH.contains(&w) || !second_stressed {
             return;
         }
-        if !entries[i1]
-            .phonemes
-            .iter()
-            .any(|&c| c == PHON_STRESS_P || c == PHON_STRESS_P2)
-        {
-            return;
-        }
-        let ph = &entries[i0].phonemes;
+        let ph = &mut first.phonemes;
         let Some(fv) = ph
             .iter()
             .position(|&c| phdata.get(c).map(|p| p.typ == 2).unwrap_or(false))
         else {
             return;
         };
-        if ph[..fv].iter().any(|&c| matches!(c, 4..=7)) {
+        if ph.iter().take(fv).any(|&c| matches!(c, 4..=7)) {
             return;
         }
-        let mut new_ph = ph.to_vec();
-        new_ph.insert(fv, PHON_STRESS_2);
-        entries[i0].phonemes = new_ph;
+        ph.insert(fv, PHON_STRESS_2);
     }
 
     let clause_boundaries: Vec<usize> = entries
@@ -13830,14 +14412,10 @@ pub(crate) fn promote_translate_entries(
             };
             let toneless = entries.get(bound).is_some_and(|e| e.dict_flags != 0);
             if slice_end > prev_end && !toneless {
-                let words = &emphasized[prev_end..slice_end];
-                promote_clause(
-                    &mut entries[prev_end..slice_end],
-                    words,
-                    phdata,
-                    lang_for_promo,
-                    outer_continues,
-                );
+                let words = emphasized.get(prev_end..slice_end).unwrap_or_default();
+                if let Some(clause) = entries.get_mut(prev_end..slice_end) {
+                    promote_clause(clause, words, phdata, lang_for_promo, outer_continues);
+                }
             }
             prev_end = if bound < entries.len() {
                 bound + 1
@@ -13860,8 +14438,9 @@ pub(crate) fn apply_en_or_linking_r(entries: &mut [TranslateEntry], phdata: &Pho
         from: usize,
         phdata: &PhonemeData,
     ) -> bool {
-        entries[from + 1..]
+        entries
             .iter()
+            .skip(from + 1)
             .find(|e| e.kind == TranslateEntryKind::Word && !e.phonemes.is_empty())
             .map(|e| {
                 e.phonemes
@@ -13874,21 +14453,25 @@ pub(crate) fn apply_en_or_linking_r(entries: &mut [TranslateEntry], phdata: &Pho
             .unwrap_or(false)
     }
 
-    for i in 0..entries.len() {
-        if entries[i].kind != TranslateEntryKind::Word {
+    let linking: Vec<usize> = entries
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| {
+            e.kind == TranslateEntryKind::Word
+                && e.word_lower.as_deref() == Some("or")
+                && next_word_vowel_initial(entries, *i, phdata)
+        })
+        .map(|(i, _)| i)
+        .collect();
+    for i in linking {
+        let Some(entry) = entries.get_mut(i) else {
             continue;
+        };
+        while entry.phonemes.last() == Some(&0) {
+            entry.phonemes.pop();
         }
-        if entries[i].word_lower.as_deref() != Some("or") {
-            continue;
-        }
-        if !next_word_vowel_initial(entries, i, phdata) {
-            continue;
-        }
-        while entries[i].phonemes.last() == Some(&0) {
-            entries[i].phonemes.pop();
-        }
-        entries[i].phonemes.push(r_code);
-        entries[i].phonemes.push(0);
+        entry.phonemes.push(r_code);
+        entry.phonemes.push(0);
     }
 }
 
@@ -13905,6 +14488,8 @@ pub struct Translator {
     phoneme_input: bool,
     /// For a switched translator: C's `FLAG_EMPHASIZED` on the word it re-reads.
     switched_emphasized: bool,
+    /// The English translator that names characters this language leaves unnamed.
+    english: std::sync::OnceLock<Option<Box<Translator>>>,
 }
 
 /// The dictionary and selected phoneme table for one language, loaded once per
@@ -13935,6 +14520,7 @@ impl Translator {
             ),
             phoneme_input: self.phoneme_input,
             switched_emphasized: false,
+            english: std::sync::OnceLock::new(),
         }
     }
 
@@ -13961,7 +14547,8 @@ impl Translator {
         options.number_grammar.lowercase_sentence |=
             crate::voices::voice_lowercase_sentence(&dir, base);
         if let Some(bits) = crate::voices::voice_apostrophe(&dir, base) {
-            options.number_grammar.apostrophe = bits as u8;
+            let [low, ..] = bits.to_le_bytes();
+            options.number_grammar.apostrophe = low;
         }
         Ok(Translator {
             options,
@@ -13969,6 +14556,7 @@ impl Translator {
             loaded: std::sync::Mutex::new(None),
             phoneme_input: false,
             switched_emphasized: false,
+            english: std::sync::OnceLock::new(),
         })
     }
 
@@ -14154,7 +14742,11 @@ impl Translator {
         let pieces: Vec<&str> = flat.split_whitespace().collect();
         let rendered: Vec<String> = track
             .iter()
-            .map(|t| render(&codes[t.codes.clone()]).trim().to_string())
+            .map(|t| {
+                render(codes.get(t.codes.clone()).unwrap_or_default())
+                    .trim()
+                    .to_string()
+            })
             .collect();
         let counts: Vec<usize> = rendered
             .iter()
@@ -14167,7 +14759,7 @@ impl Translator {
         let mut search_from = 0;
         for (t, (phon, n)) in track.iter().zip(rendered.iter().zip(&counts)) {
             let phonemes = if exact {
-                pieces[taken..taken + n].join(" ")
+                pieces.get(taken..taken + n).unwrap_or_default().join(" ")
             } else {
                 phon.clone()
             };
@@ -14737,8 +15329,10 @@ impl Translator {
         merge_digit_follow(&mut tokens, dict);
         expand_dotted_phrases(&mut tokens, dict, lang, start_emphasis);
         tokens = announce_clause_punctuation(tokens, &self.translation_options(mode));
+        tokens = separate_announced_marks(tokens, &self.translation_options(mode));
         suppress_abbreviation_periods(&mut tokens);
         join_dot_hyphen(&mut tokens);
+        join_odd_dash_run(&mut tokens);
         join_spaced_letter_dots(
             &mut tokens,
             &|tokens, level| list_takes_phrase(tokens, dict, lang, level),
@@ -14856,11 +15450,30 @@ impl Translator {
         own_flags: &mut Vec<bool>,
         out: &mut Vec<PhonemeCode>,
     ) {
-        let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
         if own.is_empty() {
             return;
         }
         own_flags.resize(own.len(), false);
+        let opens_switch = self.options.switched && out.is_empty();
+        if opens_switch {
+            own.insert(0, plain_code(crate::phoneme::PHON_SWITCH));
+            own_flags.insert(0, false);
+        }
+        self.run_own_passes(loaded, own, own_flags);
+        if opens_switch && own.first().map(|c| c.code) == Some(crate::phoneme::PHON_SWITCH) {
+            own.remove(0);
+        }
+        out.append(own);
+        own_flags.clear();
+    }
+
+    fn run_own_passes(
+        &self,
+        loaded: &LoadedData,
+        own: &mut Vec<PhonemeCode>,
+        own_flags: &mut Vec<bool>,
+    ) {
+        let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
         collapse_repeated_lengthen(own, own_flags);
         apply_voice_replacements(own, phdata, &loaded.replacements);
         own_flags.resize(own.len(), false);
@@ -14872,8 +15485,6 @@ impl Translator {
         if primary_bcp47_subtag(&self.options.lang) == "fr" {
             drop_unsurfaced_liaison(own, phdata);
         }
-        out.append(own);
-        own_flags.clear();
     }
 
     fn finish_clause(
@@ -14909,14 +15520,13 @@ impl Translator {
             );
         }
         let outer_continues = self.options.switched && !self.options.switched_last;
-        let tone_language = crate::dictionary::rules::tone_language(&self.options.lang);
+        let (tonic_lang, tonic_flags) = self.options.switched_from.as_ref().map_or(
+            (self.options.lang.as_str(), stress_opts.stress_flags),
+            |(l, f)| (l.as_str(), *f),
+        );
+        let tone_language = crate::dictionary::rules::tone_language(tonic_lang);
         if !outer_continues && !tone_language && !mode.no_tonic() {
-            promote_clause_tonics(
-                &mut out,
-                phdata,
-                &self.options.lang,
-                stress_opts.stress_flags,
-            );
+            promote_clause_tonics(&mut out, phdata, &self.options.lang, tonic_flags);
         }
         out
     }
@@ -14971,14 +15581,23 @@ impl Translator {
                 let groups: Vec<(usize, Option<SourceIx>)> =
                     spans.iter().map(|s| (s.words, group(s.offset))).collect();
                 mark_word_starts(codes, owners, ix, src, pre_pause, &groups, plain);
-                if let (true, Some(f)) = (plain, sounding[ix]) {
-                    marks.note_word_start(codes, boundaries_before[f], f, src, pre_pause);
+                let start = sounding.get(ix).copied().flatten().filter(|_| plain);
+                if let Some((f, &before)) = start.and_then(|f| Some((f, boundaries_before.get(f)?)))
+                {
+                    marks.note_word_start(codes, before, f, src, pre_pause);
                 }
             }
-            let Some(f) = first[ix] else { continue };
+            let Some(&before) = first
+                .get(ix)
+                .copied()
+                .flatten()
+                .and_then(|f| boundaries_before.get(f))
+            else {
+                continue;
+            };
             let text = token_surface(token, &self.options.number_grammar);
             if !text.is_empty() {
-                marks.groups.push((text, boundaries_before[f]));
+                marks.groups.push((text, before));
             }
         }
         marks
@@ -15036,7 +15655,9 @@ impl SourceMarks {
             .last()
             .is_some_and(|&(b, _, _)| b == boundary)
         {
-            codes[first].source = Some(src);
+            if let Some(code) = codes.get_mut(first) {
+                code.source = Some(src);
+            }
         } else {
             self.word_starts.push((boundary, src, pre_pause));
         }
@@ -15062,7 +15683,7 @@ impl SourceMarks {
         };
         for (boundary, src, pre_pause) in self.word_starts {
             let first = start_of(boundary);
-            let at = skip_pre_pauses(&out[first.min(out_len)..], pre_pause) + first;
+            let at = skip_pre_pauses(out.get(first..).unwrap_or_default(), pre_pause) + first;
             if let Some(code) = out.get_mut(at).filter(|c| c.source.is_none()) {
                 code.source = Some(src);
             }
@@ -15074,9 +15695,9 @@ impl SourceMarks {
         }
         if let Some(track) = track {
             let starts: Vec<usize> = self.groups.iter().map(|&(_, b)| start_of(b)).collect();
-            for (i, (text, _)) in self.groups.into_iter().enumerate() {
-                let start = starts[i];
-                let end = starts.get(i + 1).copied().unwrap_or(out_len).max(start);
+            let ends = starts.iter().skip(1).copied().chain([out_len]);
+            for ((text, _), (&start, end)) in self.groups.into_iter().zip(starts.iter().zip(ends)) {
+                let end = end.max(start);
                 track.push(TokenCodes {
                     text,
                     codes: start..end,
@@ -15101,9 +15722,12 @@ fn boundary_counts(codes: &[PhonemeCode]) -> Vec<usize> {
 
 fn first_owned_codes(codes: &[PhonemeCode], owners: &[usize], tokens: usize) -> Vec<Option<usize>> {
     let mut first: Vec<Option<usize>> = vec![None; tokens];
-    for (i, &o) in owners.iter().enumerate() {
-        if !codes[i].is_boundary && o < tokens && first[o].is_none() {
-            first[o] = Some(i);
+    for (i, (code, &o)) in codes.iter().zip(owners).enumerate() {
+        if let Some(slot) = first
+            .get_mut(o)
+            .filter(|s| !code.is_boundary && s.is_none())
+        {
+            *slot = Some(i);
         }
     }
     first
@@ -15116,10 +15740,10 @@ fn clause_end_marks(
     sources: &[Option<SourceIx>],
 ) -> Vec<(usize, SourceIx)> {
     let mut clause_ends = Vec::new();
-    for (i, c) in codes.iter().enumerate() {
+    for ((c, &owner), &before) in codes.iter().zip(owners).zip(boundaries_before) {
         let closes = c.code == 0 && c.is_boundary && c.clause_char.is_some() && c.marker.is_none();
-        if let (true, Some(Some(src))) = (closes, sources.get(owners[i])) {
-            clause_ends.push((boundaries_before[i], *src));
+        if let (true, Some(Some(src))) = (closes, sources.get(owner)) {
+            clause_ends.push((before, *src));
         }
     }
     clause_ends
@@ -15161,13 +15785,18 @@ fn is_word_token(t: &Token) -> bool {
 fn c_word_count(t: &Token) -> usize {
     match t {
         Token::Word(w) if is_dotted_letters(w.trim_end_matches('.')) => 2,
+        Token::Number(NumberToken::Ordinal(OrdinalNumber {
+            marker: OrdinalMarker::Suffix(_),
+            ..
+        })) => 2,
         _ => 1,
     }
 }
 
 fn two_words_before(tokens: &[Token], token_ix: usize) -> bool {
-    tokens[..token_ix]
+    tokens
         .iter()
+        .take(token_ix)
         .rev()
         .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
         .filter(|t| is_word_token(t) || matches!(t, Token::Punctuation('.')))
@@ -15340,7 +15969,9 @@ impl<'a> CodeBuilder<'a> {
         if token_ix < self.taken_by_switched_word {
             return;
         }
-        let entry = &clause.entries[token_ix];
+        let Some(entry) = clause.entries.get(token_ix) else {
+            return;
+        };
         let switchable = self.allow_switch && matches!(entry.kind, TranslateEntryKind::LangSwitch);
         if switchable && self.switch_word(token_ix) {
             return;
@@ -15390,7 +16021,9 @@ impl<'a> CodeBuilder<'a> {
         if self.switch_phoneme_input(token_ix) {
             return true;
         }
-        let entry = &self.clause.entries[token_ix];
+        let Some(entry) = self.clause.entries.get(token_ix) else {
+            return false;
+        };
         let target = switch_target(&entry.phonemes);
         let word = entry.word_lower.as_deref().unwrap_or("");
         if word.is_empty() {
@@ -15419,8 +16052,9 @@ impl<'a> CodeBuilder<'a> {
                 self.switch_cache.insert(target.to_string(), tr);
             }
         }
-        let last_in_clause = !tokens[token_ix + 1..]
+        let last_in_clause = !tokens
             .iter()
+            .skip(token_ix + 1)
             .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
             .any(|t| {
                 matches!(
@@ -15428,10 +16062,10 @@ impl<'a> CodeBuilder<'a> {
                     Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(_)
                 )
             });
-        let digits_before = token_ix.checked_sub(1).and_then(|k| match &tokens[k] {
-            Token::Number(n) => Some(n.surface().to_string()),
+        let digits_before = match item_before(tokens, token_ix) {
+            Some(Token::Number(n)) => Some(n.surface().to_string()),
             _ => None,
-        });
+        };
         let replaced_symbol = match tokens.get(token_ix) {
             Some(Token::Punctuation(c) | Token::Operator(c)) => self
                 .switch_cache
@@ -15441,11 +16075,16 @@ impl<'a> CodeBuilder<'a> {
         };
         let emphasized = self.option_emphasis >= 3
             && (replaced_symbol || tokens.get(token_ix).is_some_and(is_word_token));
+        let switched_from = self.tr.options.switched_from.clone().or_else(|| {
+            let flags = self.tr.loaded_data().ok()?.stress_opts.stress_flags;
+            Some((self.tr.options.lang.clone(), flags))
+        });
         if let Some(tr) = self.switch_cache.get_mut(target) {
             tr.options.emphasize_allcaps = self.tr.options.emphasize_allcaps;
             tr.switched_emphasized = emphasized;
             tr.options.switched_last = last_in_clause;
             tr.options.switched_after = digits_before;
+            tr.options.switched_from = switched_from;
         }
     }
 
@@ -15459,8 +16098,8 @@ impl<'a> CodeBuilder<'a> {
                 .filter(|c| c.is_ascii_digit() || (c.is_alphabetic() && (*c as u32) <= 0x241))
                 .and_then(|c| c.to_lowercase().next())
         });
-        let cased_word = match &tokens[token_ix] {
-            Token::Word(w) if w.to_lowercase() == word => w.as_str(),
+        let cased_word = match tokens.get(token_ix) {
+            Some(Token::Word(w)) if w.to_lowercase() == word => w.as_str(),
             _ => word,
         };
         let kept_apostrophe = cased_word.starts_with('\'') && cased_word.chars().count() > 1;
@@ -15514,7 +16153,7 @@ impl<'a> CodeBuilder<'a> {
 
     fn push_switched(&mut self, token_ix: usize, target: &str, sw: Vec<PhonemeCode>) {
         let clause = self.clause;
-        let hyphen_joined = token_ix > 0 && matches!(clause.tokens[token_ix - 1], Token::WordJoin);
+        let hyphen_joined = matches!(item_before(&clause.tokens, token_ix), Some(Token::WordJoin));
         if hyphen_joined
             && self
                 .codes
@@ -15523,11 +16162,15 @@ impl<'a> CodeBuilder<'a> {
         {
             self.codes.pop();
         }
-        let phonemes = &clause.entries[token_ix].phonemes;
+        let phonemes = clause
+            .entries
+            .get(token_ix)
+            .map_or(&[][..], |e| e.phonemes.as_slice());
         let name = phonemes
             .iter()
             .position(|&b| b == 0)
-            .map_or(&[][..], |z| &phonemes[z + 1..]);
+            .and_then(|z| phonemes.get(z + 1..))
+            .unwrap_or_default();
         let switches_back = !name.is_empty() || self.option_emphasis >= 3;
         if switches_back && self.open_switch.take().is_some() {
             self.codes.push(switch_marker(&self.tr.options.lang));
@@ -15537,9 +16180,13 @@ impl<'a> CodeBuilder<'a> {
         // Drop the inner clause boundary; this is one word inside the outer clause.
         self.codes
             .extend(sw.into_iter().filter(|c| !(c.is_boundary && c.code == 0)));
-        let before_stream = (token_ix + 1..clause.tokens.len())
-            .find(|&k| !matches!(clause.tokens[k], Token::Space | Token::WordJoin))
-            .and_then(|k| clause.entries.get(k))
+        let before_stream = clause
+            .tokens
+            .iter()
+            .enumerate()
+            .skip(token_ix + 1)
+            .find(|(_, t)| !matches!(t, Token::Space | Token::WordJoin))
+            .and_then(|(k, _)| clause.entries.get(k))
             .is_some_and(|e| paused_stream(e) && stream_switch_kept(e, target));
         if !before_stream {
             self.codes.push(end_word_code());
@@ -15552,8 +16199,8 @@ impl<'a> CodeBuilder<'a> {
         let word_open = self
             .codes
             .iter()
-            .rposition(|k| k.marker.is_none())
-            .is_some_and(|i| !self.codes[i].is_boundary)
+            .rfind(|k| k.marker.is_none())
+            .is_some_and(|c| !c.is_boundary)
             && !only_pauses_since_clause_start(&self.codes);
         let follows_stream = self.option_emphasis < 3
             && previous_entry_kind(&self.prev_spoken_at, &self.clause.entries, token_ix)
@@ -15583,11 +16230,11 @@ impl<'a> CodeBuilder<'a> {
             return;
         }
         let clause = self.clause;
-        let (tokens, token, entry) = (
-            &clause.tokens,
-            &clause.tokens[token_ix],
-            &clause.entries[token_ix],
-        );
+        let tokens = &clause.tokens;
+        let (Some(token), Some(entry)) = (tokens.get(token_ix), clause.entries.get(token_ix))
+        else {
+            return;
+        };
         let bracket_here = (matches!(token, Token::Punctuation(c) if is_bracket(*c))
             || (matches!(token, Token::Punctuation('-') | Token::Operator('-'))
                 && spaced_dash(tokens, token_ix)))
@@ -15595,7 +16242,7 @@ impl<'a> CodeBuilder<'a> {
             && !(matches!(token, Token::Punctuation('\''))
                 && plural_possessive_quote(tokens, token_ix));
         let trailing_mark = matches!(token, Token::Operator(c) if is_clause_punctuation(*c))
-            && !self.word_follows_in_text[token_ix];
+            && self.word_follows_in_text.get(token_ix) != Some(&true);
         if entry
             .phonemes
             .iter()
@@ -15611,7 +16258,10 @@ impl<'a> CodeBuilder<'a> {
 
     fn emit(&mut self, token_ix: usize) {
         let clause = self.clause;
-        match &clause.tokens[token_ix] {
+        let Some(token) = clause.tokens.get(token_ix) else {
+            return;
+        };
+        match token {
             // An embedded command becomes a marker in the code stream, so
             // the synthesizer can change rate/pitch/amplitude *from here*
             // instead of for the whole utterance.
@@ -15646,7 +16296,10 @@ impl<'a> CodeBuilder<'a> {
     }
 
     fn emit_word(&mut self, token_ix: usize) {
-        let token = &self.clause.tokens[token_ix];
+        let clause = self.clause;
+        let Some(token) = clause.tokens.get(token_ix) else {
+            return;
+        };
         // A silent word's emphasis pause comes before the pause its bracket adds for the next one.
         let silent =
             self.option_emphasis >= 3 && self.clause.silent_words.get(token_ix) == Some(&true);
@@ -15655,7 +16308,16 @@ impl<'a> CodeBuilder<'a> {
             self.emit_punctuation(token_ix, *c);
         }
         self.separate_word(token_ix);
-        let capital_pitch = self.announce_capital(token);
+        let swallowed = self
+            .clause
+            .entries
+            .get(token_ix)
+            .is_some_and(TranslateEntry::is_swallowed);
+        let capital_pitch = if swallowed {
+            0
+        } else {
+            self.announce_capital(token)
+        };
         let pause_opens_clause = if silent {
             silent_opens_clause
         } else {
@@ -15666,7 +16328,11 @@ impl<'a> CodeBuilder<'a> {
 
     fn emit_punctuation(&mut self, token_ix: usize, c: char) {
         let clause = self.clause;
-        let (token, entry) = (&clause.tokens[token_ix], &clause.entries[token_ix]);
+        let (Some(token), Some(entry)) =
+            (clause.tokens.get(token_ix), clause.entries.get(token_ix))
+        else {
+            return;
+        };
         if self.pauses_at_bracket(token_ix, c) {
             self.bracket_pause(token_ix, c);
         }
@@ -15678,7 +16344,7 @@ impl<'a> CodeBuilder<'a> {
             && (matches!(token, Token::Operator(_)) && is_clause_punctuation(c)
                 || matches!(token, Token::Punctuation(_))
                     && matches!(c, '(' | '[' | '{' | '<' | '\u{300a}'))
-            && !self.word_follows_in_text[token_ix]
+            && self.word_follows_in_text.get(token_ix) != Some(&true)
             && trailing_clause_ends_up_to(&self.codes, 2) == 1
         {
             self.codes.push(PhonemeCode {
@@ -15697,18 +16363,21 @@ impl<'a> CodeBuilder<'a> {
     fn pauses_at_bracket(&self, token_ix: usize, c: char) -> bool {
         let clause = self.clause;
         let tokens = &clause.tokens;
-        let word_follows = self.spoken_after[token_ix]
+        let word_follows = self.spoken_after.get(token_ix) == Some(&true)
             || is_apostrophe(c) && bracket_word_follows(tokens, token_ix);
+        let spoken_before = self.spoken_before_clause.get(token_ix) == Some(&true);
         // C's `words[0].pre_pause = 0` discards an apostrophe's `pre_pause_add` at clause
         // start, so `'hello` has no pause while the curly `‘hello`, a real bracket, keeps its own.
-        let clause_initial_quote = c == '\''
-            && (!self.spoken_before_clause[token_ix] || plural_possessive_quote(tokens, token_ix));
-        let spoken_before = self.spoken_before_clause[token_ix];
+        let clause_initial_quote =
+            c == '\'' && (!spoken_before || plural_possessive_quote(tokens, token_ix));
         let pause_dash = c == '-' && spaced_dash(tokens, token_ix) && spoken_before;
         let spoken_bracket = c == readclause::ANNOUNCED_BRACKET;
         (is_bracket(c) || spoken_bracket || pause_dash)
             && !clause_initial_quote
-            && clause.entries[token_ix].phonemes.is_empty()
+            && clause
+                .entries
+                .get(token_ix)
+                .is_some_and(|e| e.phonemes.is_empty())
             && word_follows
     }
 
@@ -15746,25 +16415,24 @@ impl<'a> CodeBuilder<'a> {
             .iter()
             .rposition(|k| k.marker.is_none())
             .filter(|&i| {
-                (self.codes[i].is_boundary || self.codes[i].code == crate::phoneme::PHON_END_WORD)
-                    && self.codes[i].clause_char.is_none()
+                self.codes.get(i).is_some_and(|k| {
+                    (k.is_boundary || k.code == crate::phoneme::PHON_END_WORD)
+                        && k.clause_char.is_none()
+                })
             })
         {
             self.codes.remove(i);
             closed = true;
         }
         let (plain, announced) = self.tr.options.bracket_pause;
-        let tight_after_bracket = token_ix
-            .checked_sub(1)
-            .is_some_and(|k| {
-                matches!(&tokens[k], Token::Punctuation(p) | Token::Operator(p)
+        let tight_after_bracket = matches!(item_before(tokens, token_ix), Some(Token::Punctuation(p) | Token::Operator(p))
                     if (is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET)
-                        && !(is_apostrophe(*p) && ends_apostrophe_pause(tokens, &clause.silent_words, token_ix, c)))
-            });
+                        && !(is_apostrophe(*p) && ends_apostrophe_pause(tokens, &clause.silent_words, token_ix, c)));
         // Quote and dash pauses are C's `pre_pause_add`, kept as the largest before the next word.
         let quote_after_pause = c == '\''
-            && tokens[..token_ix]
+            && tokens
                 .iter()
+                .take(token_ix)
                 .rfind(|t| !matches!(t, Token::Space))
                 .is_some_and(|t| matches!(t, Token::Punctuation('\'' | '-')));
         // C `TranslateWord2`: a pre-pause takes the embedded flag, so no carrying pause follows.
@@ -15773,7 +16441,7 @@ impl<'a> CodeBuilder<'a> {
             .iter()
             .rfind(|k| k.marker.is_none())
             .is_some_and(|k| k.code == crate::phoneme::PHON_PAUSE);
-        if clause.bracket_carries[token_ix] && !pre_paused {
+        if clause.bracket_carries.get(token_ix) == Some(&true) && !pre_paused {
             if closed && !only_pauses_since_clause_start(&self.codes) {
                 self.codes.push(end_word_code());
             }
@@ -15812,7 +16480,12 @@ impl<'a> CodeBuilder<'a> {
         for _ in open_pauses..pauses + left_over {
             self.codes.push(plain_code(crate::phoneme::PHON_PAUSE));
         }
-        if closed && !only_pauses_since_clause_start(&self.codes) {
+        let joins_next = tokens
+            .iter()
+            .skip(token_ix)
+            .find(|t| !matches!(t, Token::Punctuation('-') | Token::Operator('-')))
+            .is_some_and(|t| matches!(t, Token::WordJoin));
+        if closed && !joins_next && !only_pauses_since_clause_start(&self.codes) {
             self.codes.push(end_word_code());
         }
         self.from_dict.resize(self.codes.len(), false);
@@ -15822,13 +16495,13 @@ impl<'a> CodeBuilder<'a> {
     /// a spoken symbol with no `Space` token on either side ("cat.Dog" → "cat dot dog").
     fn separate_word(&mut self, token_ix: usize) {
         let clause = self.clause;
-        let (tokens, entry) = (&clause.tokens, &clause.entries[token_ix]);
+        let tokens = &clause.tokens;
+        let Some(entry) = clause.entries.get(token_ix) else {
+            return;
+        };
         // A `WordJoin` separator (a hyphen) means the two words are
         // spoken as one, so no boundary goes between them.
-        let joined = matches!(
-            token_ix.checked_sub(1).map(|k| &tokens[k]),
-            Some(Token::WordJoin)
-        );
+        let joined = matches!(item_before(tokens, token_ix), Some(Token::WordJoin));
         // A run of nothing but pauses is a bracket's pre-pause, which belongs to the word
         // after it (`(hello)` is `_:_:h@l'oU`); a word whose own reading merely *ends* in
         // a pause still needs the break (`=` is `_:'i:kw@Lz_:`).
@@ -15913,7 +16586,11 @@ impl<'a> CodeBuilder<'a> {
     /// Returns whether the pause opens the clause.
     fn pre_pause(&mut self, token_ix: usize) -> bool {
         let clause = self.clause;
-        let (token, entry) = (&clause.tokens[token_ix], &clause.entries[token_ix]);
+        let (Some(token), Some(entry)) =
+            (clause.tokens.get(token_ix), clause.entries.get(token_ix))
+        else {
+            return false;
+        };
         let emphasized_silent = self.option_emphasis >= 3
             && ((matches!(token, Token::Punctuation('.'))
                 && !dot_opens_run(&clause.tokens, token_ix)
@@ -15930,15 +16607,20 @@ impl<'a> CodeBuilder<'a> {
         use crate::dictionary::{FLAG_PAUSE1, FLAG_PREPAUSE};
         let clause = self.clause;
         let tokens = &clause.tokens;
-        let (token, entry) = (&tokens[token_ix], &clause.entries[token_ix]);
+        let (Some(token), Some(entry)) = (tokens.get(token_ix), clause.entries.get(token_ix))
+        else {
+            return 0;
+        };
         let spelled_after_a_word = matches!(token, Token::Spelled { pause: true, .. })
-            && tokens[..spelled_run_start(tokens, token_ix)]
+            && tokens
                 .iter()
+                .take(spelled_run_start(tokens, token_ix))
                 .any(is_word_token);
         let mut pre_pause = if spelled_after_a_word { 4 } else { 0 };
         self.prepause_timeout = self.prepause_timeout.saturating_sub(1);
-        let after = tokens[token_ix + 1..]
+        let after = tokens
             .iter()
+            .skip(token_ix + 1)
             .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
             .filter(|t| is_word_token(t))
             .take(1)
@@ -16009,15 +16691,19 @@ impl<'a> CodeBuilder<'a> {
                 !c.is_boundary && c.marker.is_none() && c.code != crate::phoneme::PHON_END_WORD
             })
             .map_or(0, |i| i + 1);
-        let at = at + lift_switch_markers(&mut self.codes[at..]);
+        let at = at + self.codes.get_mut(at..).map_or(0, lift_switch_markers);
         // A bracket's pause is the larger of the two, not an
         // addition (C's `pre_pause = max(pre_pause, pre_pause_add)`).
-        let pending = 2 * self.codes[..at]
+        let pending = 2 * self
+            .codes
+            .get(..at)
+            .unwrap_or_default()
             .iter()
             .rev()
             .take_while(|c| c.marker.is_none() && c.code == crate::phoneme::PHON_PAUSE)
             .count();
-        let pre_pause = (pre_pause as usize).saturating_sub(pending) as i32;
+        let pending = i32::try_from(pending).unwrap_or(i32::MAX);
+        let pre_pause = pre_pause.saturating_sub(pending).max(0);
         let at = if pre_pause > 0 {
             at + lift_embedded_before_pause(&mut self.codes, at)
         } else {
@@ -16026,7 +16712,8 @@ impl<'a> CodeBuilder<'a> {
         let own_tail = previous_entry(&self.prev_spoken_at, &self.clause.entries, token_ix)
             .filter(|p| p.kind == TranslateEntryKind::Word)
             .map_or(0, |p| own_trailing_pauses(&p.phonemes));
-        let existing_pauses = trailing_pause_count(&self.codes[..at]).saturating_sub(own_tail);
+        let existing_pauses =
+            trailing_pause_count(self.codes.get(..at).unwrap_or_default()).saturating_sub(own_tail);
         let n = self.insert_pauses(at, pre_pause);
         if existing_pauses + n > 0 {
             self.pre_pauses.insert(token_ix, existing_pauses + n);
@@ -16034,7 +16721,10 @@ impl<'a> CodeBuilder<'a> {
         if n == 0 {
             return false;
         }
-        let clause_start = self.codes[..at]
+        let clause_start = self
+            .codes
+            .get(..at)
+            .unwrap_or_default()
             .iter()
             .rev()
             .take_while(|c| !(c.is_boundary && c.code == 0 && c.clause_char.is_some()))
@@ -16064,7 +16754,9 @@ impl<'a> CodeBuilder<'a> {
 
     fn emit_phonemes(&mut self, token_ix: usize, capital_pitch: i32, pause_opens_clause: bool) {
         let clause = self.clause;
-        let entry = &clause.entries[token_ix];
+        let Some(entry) = clause.entries.get(token_ix) else {
+            return;
+        };
         if entry.kind == TranslateEntryKind::Stream {
             let dropped = letters::push_stream(
                 &mut self.codes,
@@ -16109,7 +16801,10 @@ impl<'a> CodeBuilder<'a> {
 
     fn push_word_phonemes(&mut self, token_ix: usize, pause_opens_clause: bool) {
         let clause = self.clause;
-        let (tokens, entry) = (&clause.tokens, &clause.entries[token_ix]);
+        let tokens = &clause.tokens;
+        let Some(entry) = clause.entries.get(token_ix) else {
+            return;
+        };
         let plain = if entry.kind == TranslateEntryKind::Stream {
             Vec::new()
         } else {
@@ -16130,12 +16825,12 @@ impl<'a> CodeBuilder<'a> {
                         .iter()
                         .take(token_ix)
                         .any(|&silent| silent)));
-        for &b in &plain[if after_clause_start_pauses {
+        let dropped = if after_clause_start_pauses {
             leading_breaks
         } else {
             0
-        }..]
-        {
+        };
+        for &b in plain.iter().skip(dropped) {
             // `PHON_X1` marks `FLAG_DOUBLING` of the next word's initial consonant;
             // C keeps it out of the phoneme list.
             if b != 0 && b != crate::phoneme::PHON_X1 {
@@ -16159,7 +16854,12 @@ impl<'a> CodeBuilder<'a> {
         let entries = &self.clause.entries;
         let before_entry = previous_entry(&self.prev_spoken_at, entries, token_ix);
         let before = before_entry.map(|e| &e.kind);
-        let after = self.next_spoken_at[token_ix].and_then(|k| entries.get(k));
+        let after = self
+            .next_spoken_at
+            .get(token_ix)
+            .copied()
+            .flatten()
+            .and_then(|k| entries.get(k));
         // A spelled word carries its own word break after its
         // opening pause, so none comes before it when a spelled or
         // switched word precedes, nor after one before another.
@@ -16182,7 +16882,9 @@ impl<'a> CodeBuilder<'a> {
     }
 
     fn emit_clause_boundary(&mut self, token_ix: usize, punct: char) {
-        let entry = &self.clause.entries[token_ix];
+        let Some(entry) = self.clause.entries.get(token_ix) else {
+            return;
+        };
         self.prepause_timeout = 0;
         if entry.phonemes.is_empty() {
             if entry.dict_flags != 0 {
@@ -16624,7 +17326,7 @@ impl SourceWalk<'_> {
             Vec::new()
         };
         let source = SourceIx {
-            len: source.len.min(own.min(31) as u8),
+            len: source.len.min(u8::try_from(own.min(31)).unwrap_or(31)),
             ..source
         };
         let source = match (token, found) {
@@ -16675,7 +17377,9 @@ fn stray_mark_source(rest: &str, source: SourceIx) -> SourceIx {
         .count();
     let blanks = tail.skip(marks).take_while(|c| c.is_whitespace()).count();
     SourceIx {
-        ix: source.ix + (marks + blanks) as u32,
+        ix: source
+            .ix
+            .saturating_add(u32::try_from(marks + blanks).unwrap_or(u32::MAX)),
         ..source
     }
 }
@@ -16694,7 +17398,7 @@ fn digit_run_offsets(run: &[char], count: usize) -> Vec<u32> {
             after_separator = true;
         } else {
             if after_separator || starts.is_empty() {
-                starts.push((n - first) as u32);
+                starts.push(u32::try_from(n - first).unwrap_or(u32::MAX));
             }
             (seen, after_separator) = (seen + 1, false);
             if seen == count {
@@ -16709,16 +17413,19 @@ fn digit_run_offsets(run: &[char], count: usize) -> Vec<u32> {
 /// word at an apostrophe, at the dot of an abbreviation, after the comma of a grouped
 /// number and where letters follow digits, and `len` stays with the first part.
 fn word_cut(run: &[char], n: usize, grammar: &NumberGrammar) -> Option<usize> {
+    let (Some(&prev), Some(&c)) = (item_before(run, n), run.get(n)) else {
+        return None;
+    };
     let grouped = |next: Option<&char>| {
-        run[n - 1].is_ascii_digit()
+        prev.is_ascii_digit()
             && grammar.decimal_separator != ','
             && next.is_some_and(char::is_ascii_digit)
     };
-    match run[n] {
+    match c {
         '\'' | '\u{2019}' => Some(n),
-        '.' if run[n - 1].is_alphabetic() => Some(n),
+        '.' if prev.is_alphabetic() => Some(n),
         ',' if grouped(run.get(n + 1)) => Some(n + 1),
-        c if c.is_alphabetic() && run[n - 1].is_ascii_digit() => Some(n),
+        c if c.is_alphabetic() && prev.is_ascii_digit() => Some(n),
         _ => None,
     }
 }
@@ -16730,20 +17437,21 @@ fn first_sounding(codes: &[PhonemeCode], owners: &[usize], tokens: usize) -> Vec
     let mut first: Vec<Option<usize>> = vec![None; tokens];
     let mut paused = vec![None; tokens];
     let mut crossed = vec![false; tokens];
-    for (i, &o) in owners.iter().enumerate().filter(|&(_, &o)| o < tokens) {
-        if first[o].is_some() {
+    for (i, (code, &o)) in codes.iter().zip(owners).enumerate() {
+        let (Some(slot), Some(pause), Some(cross)) =
+            (first.get_mut(o), paused.get_mut(o), crossed.get_mut(o))
+        else {
+            continue;
+        };
+        if slot.is_some() {
             continue;
         }
-        if codes[i].is_boundary {
-            crossed[o] |= paused[o].is_some();
-        } else if codes[i].code == 0 || is_pause_code(codes[i].code) {
-            paused[o] = paused[o].or(Some(i));
+        if code.is_boundary {
+            *cross |= pause.is_some();
+        } else if code.code == 0 || is_pause_code(code.code) {
+            *pause = pause.or(Some(i));
         } else {
-            first[o] = Some(if crossed[o] {
-                i
-            } else {
-                paused[o].unwrap_or(i)
-            });
+            *slot = Some(if *cross { i } else { pause.unwrap_or(i) });
         }
     }
     first
@@ -16858,9 +17566,9 @@ fn word_gap_phoneme(
             }
         }
     }
-    let x = (word_gap & 7) as usize;
+    let x = usize::from(word_gap & 7);
     if x != 0 && (x > 1 || (insert != PHON_PAUSE_SHORT && insert != PHON_PAUSE_NOLINK)) {
-        insert = PAUSE_PHONEMES[x];
+        insert = PAUSE_PHONEMES.get(x).copied().unwrap_or(insert);
     }
     insert
 }
@@ -16877,11 +17585,11 @@ fn drop_default_tone_of_lost_vowel(
     if phdata.get(PHON_DEFAULT_TONE).is_none_or(|ph| ph.typ != 1) {
         return;
     }
-    let lost = |i: usize| {
-        let c = &codes[i];
-        let before = (0..i)
+    let lost = |(i, c): (usize, &PhonemeCode)| {
+        let before = codes
+            .iter()
+            .take(i)
             .rev()
-            .map(|k| &codes[k])
             .find(|p| p.code != crate::phoneme::PHON_LENGTHEN);
         c.code == PHON_DEFAULT_TONE
             && c.marker.is_none()
@@ -16891,7 +17599,7 @@ fn drop_default_tone_of_lost_vowel(
                     && !phdata.get(p.code).is_some_and(|ph| ph.typ == PH_VOWEL)
             })
     };
-    let drop: Vec<bool> = (0..codes.len()).map(lost).collect();
+    let drop: Vec<bool> = codes.iter().enumerate().map(lost).collect();
     let mut keep = drop.iter().map(|d| !d);
     codes.retain(|_| keep.next().unwrap_or(true));
     let mut keep = drop.iter().map(|d| !d);
@@ -16945,34 +17653,37 @@ fn insert_word_gaps(
     // Every word start is a boundary, and so is the end of a clause: C's phoneme
     // list ends with a pause phoneme that carries `sourceix`, which is why
     // Chinese gets a trailing `_|` after its last word as well.
-    for n in 1..=real.len() {
-        let at_clause_end = n == real.len()
-            || codes[real[n - 1] + 1..real[n]]
+    for (n, &last) in (1..).zip(&real) {
+        let following = real.get(n).copied();
+        let at_clause_end = following.is_none_or(|next| {
+            codes
+                .get(last + 1..next)
+                .unwrap_or_default()
                 .iter()
-                .any(|c| c.is_boundary && c.code == 0);
-        if !at_clause_end && !starts[n] {
+                .any(|c| c.is_boundary && c.code == 0)
+        });
+        if !at_clause_end && starts.get(n) != Some(&true) {
             continue; // not a word boundary
         }
-        let prev = codes[real[n - 1]].code;
-        let next = if n < real.len() && !at_clause_end {
-            codes[real[n]].code
-        } else {
-            0
-        };
-        let next_stressed = n < real.len() && level.get(real[n]).is_some_and(|&l| l >= 4);
+        let prev = code_at(codes, last);
+        let next = following
+            .filter(|_| !at_clause_end)
+            .map_or(0, |k| code_at(codes, k));
+        let next_stressed = following.is_some_and(|k| level.get(k).is_some_and(|&l| l >= 4));
         let insert = word_gap_phoneme(vowel_pause, word_gap, typ(prev), typ(next), next_stressed);
         if insert != 0 && phdata.get(insert).is_some() {
             // The gap belongs to the *previous* word — upstream prints
             // `bUondZ'O@-*no_| a`, with the pause before the word separator.
-            let mut at = real[n - 1] + 1;
+            let mut at = last + 1;
             while codes
                 .get(at)
                 .is_some_and(|c| c.code == crate::phoneme::PHON_LENGTHEN && !c.is_boundary)
             {
                 at += 1;
             }
-            let boundaries = codes[at..]
+            let boundaries = codes
                 .iter()
+                .skip(at)
                 .take_while(|c| {
                     (c.is_boundary
                         || matches!(c.marker, Some(CodeMarker::Punctuation(_)))
@@ -17027,23 +17738,29 @@ fn insert_switch_start_gaps(
     let (level, _) = stress_levels(codes, phdata);
     let plain = |c: &PhonemeCode| c.marker.is_none() && !c.is_boundary;
     let first_sound = |at: usize| {
-        (at..codes.len())
-            .take_while(|&j| {
-                plain(&codes[j])
-                    && (codes[j].code > 8 || codes[j].code < crate::phoneme::PHON_PAUSE)
-            })
-            .find(|&j| is_sound_code(codes[j].code))
+        codes
+            .iter()
+            .enumerate()
+            .skip(at)
+            .take_while(|(_, c)| plain(c) && (c.code > 8 || c.code < crate::phoneme::PHON_PAUSE))
+            .find(|(_, c)| is_sound_code(c.code))
+            .map(|(j, c)| (j, c.code))
     };
-    let opens: Vec<(usize, usize)> = (1..codes.len().saturating_sub(1))
-        .filter(|&brk| {
-            codes[brk].marker.is_none()
-                && codes[brk].code == crate::phoneme::PHON_END_WORD
-                && matches!(codes[brk - 1].marker, Some(CodeMarker::LangSwitch(_)))
+    let last = codes.len().saturating_sub(1);
+    let opens: Vec<(usize, usize, u8)> = codes
+        .windows(2)
+        .enumerate()
+        .filter(|&(k, pair)| {
+            let [before, brk] = pair else { return false };
+            k + 1 < last
+                && brk.marker.is_none()
+                && brk.code == crate::phoneme::PHON_END_WORD
+                && matches!(before.marker, Some(CodeMarker::LangSwitch(_)))
         })
-        .filter_map(|brk| first_sound(brk + 1).map(|first| (brk, first)))
+        .filter_map(|(k, _)| first_sound(k + 2).map(|(first, code)| (k + 1, first, code)))
         .collect();
-    for (brk, first) in opens.into_iter().rev() {
-        let next_type = phdata.get(codes[first].code).map_or(0, |p| p.typ);
+    for (brk, first, first_code) in opens.into_iter().rev() {
+        let next_type = phdata.get(first_code).map_or(0, |p| p.typ);
         let stressed = level.get(first).is_some_and(|&l| l >= 4);
         let gap = word_gap_phoneme(vowel_pause, word_gap, 0, next_type, stressed);
         if gap != 0 && phdata.get(gap).is_some() {
@@ -17097,24 +17814,26 @@ fn apply_voice_replacements(
     for (n, &i) in real.iter().enumerate() {
         // C keeps `stresslevel` on consonants too (it copies the following
         // vowel's); approximate with the next vowel in the same word.
-        let stress = if level[i] != NO_STRESS_LEVEL {
-            level[i]
+        let stress = if stress_at(&level, i) != NO_STRESS_LEVEL {
+            stress_at(&level, i)
         } else {
-            real[n + 1..]
-                .iter()
-                .enumerate()
-                .take_while(|(k, _)| !starts[n + 1 + k])
-                .find_map(|(_, &j)| (level[j] != NO_STRESS_LEVEL).then(|| level[j]))
+            real.iter()
+                .zip(&starts)
+                .skip(n + 1)
+                .take_while(|&(_, &start)| !start)
+                .map(|(&j, _)| stress_at(&level, j))
+                .find(|&l| l != NO_STRESS_LEVEL)
                 .unwrap_or(1)
         };
         let word_end = match real.get(n + 1) {
             None => true,
             Some(&next) => {
-                starts[n + 1] || matches!(phdata.get(codes[next].code), Some(p) if p.typ == 0)
+                flag_at(&starts, n + 1)
+                    || matches!(phdata.get(code_at(codes, next)), Some(p) if p.typ == 0)
             }
         };
         for &(flags, old, new) in rules {
-            if codes[i].code != old {
+            if code_at(codes, i) != old {
                 continue;
             }
             if flags & 1 != 0 && !word_end {
@@ -17123,13 +17842,13 @@ fn apply_voice_replacements(
             if flags & 2 != 0 && stress & 7 > 3 {
                 continue;
             }
-            if flags & 4 != 0 && !starts[n] {
+            if flags & 4 != 0 && !flag_at(&starts, n) {
                 continue;
             }
             if new == 0 {
                 deleted.push(i);
-            } else {
-                codes[i].code = new;
+            } else if let Some(code) = codes.get_mut(i) {
+                code.code = new;
             }
             break;
         }
@@ -17169,11 +17888,10 @@ fn consume_word_break_syllabic(phonemes: &[u8], phdata: &PhonemeData) -> Vec<u8>
             out.push(b);
             continue;
         }
-        let n = out.len();
-        let stressed_vowel =
-            n >= 3 && kind(out[n - 2]) == Some(PH_VOWEL) && kind(out[n - 3]) == Some(PH_STRESS);
-        if stressed_vowel {
-            out.remove(n - 3);
+        if let [.., stress, vowel, _] = *out.as_slice() {
+            if kind(vowel) == Some(PH_VOWEL) && kind(stress) == Some(PH_STRESS) {
+                out.remove(out.len() - 3);
+            }
         }
     }
     out
@@ -17181,16 +17899,33 @@ fn consume_word_break_syllabic(phonemes: &[u8], phdata: &PhonemeData) -> Vec<u8>
 
 /// C's phoneme writer prints the syllabic marker only after a non-vowel, so a
 /// letter name coded for another table (`ku ع`) loses a `-` that lands on a vowel.
-fn drop_syllabic_after_vowel(codes: &mut Vec<PhonemeCode>, phdata: &PhonemeData) {
-    let mut prev_vowel = false;
-    codes.retain(|c| {
+/// C's `MakePhonemeList` also gives that vowel the pending stress, which the vowel
+/// has reset to unstressed, so the vowel's own stress mark goes too. A
+/// [`CodeMarker::SyllabicAfterVowel`] takes the marker's place.
+pub(crate) fn drop_syllabic_after_vowel(codes: &mut Vec<PhonemeCode>, phdata: &PhonemeData) {
+    let kind = |c: &PhonemeCode| (!c.is_boundary).then(|| phdata.get(c.code)).flatten();
+    let is_vowel = |c: &PhonemeCode| kind(c).is_some_and(|p| p.typ == 2);
+    let is_mark = |c: &PhonemeCode| kind(c).is_some_and(|p| p.typ == 1 && p.program == 0);
+    let mut out: Vec<PhonemeCode> = Vec::with_capacity(codes.len());
+    for c in codes.drain(..) {
+        let n = out.len();
         let syllabic = !c.is_boundary && c.code == crate::phoneme::PHON_SYLLABIC;
-        let keep = !(syllabic && prev_vowel);
-        if keep {
-            prev_vowel = !c.is_boundary && phdata.get(c.code).is_some_and(|p| p.typ == 2);
+        if !syllabic || !out.last().is_some_and(is_vowel) {
+            out.push(c);
+            continue;
         }
-        keep
-    });
+        let held = n
+            .checked_sub(2)
+            .filter(|&k| out.get(k).is_some_and(is_mark))
+            .map(|k| out.remove(k))
+            .and_then(|mark| phdata.get(mark.code))
+            .map(|mark| mark.std_length);
+        out.push(PhonemeCode {
+            marker: Some(CodeMarker::SyllabicAfterVowel(held)),
+            ..Default::default()
+        });
+    }
+    *codes = out;
 }
 
 /// Drop a French liaison phoneme that doesn't surface.
@@ -17210,17 +17945,17 @@ fn drop_unsurfaced_liaison(codes: &mut Vec<PhonemeCode>, phdata: &PhonemeData) {
         .collect();
     let mut drop: Vec<usize> = Vec::new();
     for (n, &i) in real.iter().enumerate() {
-        let Some(ph) = phdata.get(codes[i].code) else {
+        let Some(ph) = phdata.get(code_at(codes, i)) else {
             continue;
         };
-        let m = ph.mnemonic.to_le_bytes();
-        let is_liaison = m[2] == 0 && matches!(m[1], b'2' | b'3') && ph.typ != 2;
+        let [_, digit, end, _] = ph.mnemonic.to_le_bytes();
+        let is_liaison = end == 0 && matches!(digit, b'2' | b'3') && ph.typ != 2;
         if !is_liaison {
             continue;
         }
         let next_is_vowel = real
             .get(n + 1)
-            .and_then(|&k| phdata.get(codes[k].code))
+            .and_then(|&k| phdata.get(code_at(codes, k)))
             .is_some_and(|n| liaison_surfaces_before(ph, n));
         if !next_is_vowel {
             drop.push(i);
@@ -17269,22 +18004,22 @@ fn set_regressive_voicing(
     let mut voicing = u8::from(regression & 0x100 != 0);
     let mut stop_propagation = false;
 
-    for i in (0..codes.len()).rev() {
-        if switched[i] {
+    for (current, &switched_here) in codes.iter_mut().zip(&switched).rev() {
+        if switched_here {
             stop_propagation = false;
             voicing = u8::from(regression & 0x100 != 0);
             continue;
         }
         // A word boundary is a marker, not a phoneme; note it and move on.
-        if codes[i].is_boundary
-            || codes[i].marker.is_some()
-            || codes[i].code == crate::phoneme::PHON_END_WORD
+        if current.is_boundary
+            || current.marker.is_some()
+            || current.code == crate::phoneme::PHON_END_WORD
         {
             // A *clause* boundary is a pause phoneme in C's list, and a pause
             // resets the voicing in force — which is what devoices Polish
             // `flag.` before a clause starting with a voiced consonant
             // (`fl'ak|z'aZuwts;`, where the port used to read `fl'ag`).
-            if codes[i].is_boundary && codes[i].code == 0 {
+            if current.is_boundary && current.code == 0 {
                 voicing = 0;
             }
             if regression & 0x04 != 0 {
@@ -17295,12 +18030,13 @@ fn set_regressive_voicing(
             }
             continue;
         }
-        let code = codes[i].code;
-        let Some(ph) = phdata.get(code) else { continue };
+        let Some(ph) = phdata.get(current.code) else {
+            continue;
+        };
 
         if regression & 0x02 != 0 {
             // `v` and `R` don't cause regression.
-            let first = (ph.mnemonic & 0xff) as u8;
+            let [first, ..] = ph.mnemonic.to_le_bytes();
             if first == b'v' || first == b'R' {
                 stop_propagation = true;
                 if regression & 0x10 != 0 {
@@ -17330,7 +18066,7 @@ fn set_regressive_voicing(
                     voicing = 1;
                 } else if voicing == 2 {
                     if let Some(t) = switch_to(true) {
-                        codes[i].code = t; // → the voiced equivalent
+                        current.code = t; // → the voiced equivalent
                     }
                 }
             }
@@ -17339,7 +18075,7 @@ fn set_regressive_voicing(
                     voicing = 2;
                 } else if voicing == 1 {
                     if let Some(t) = switch_to(false) {
-                        codes[i].code = t; // → the voiceless equivalent
+                        current.code = t; // → the voiceless equivalent
                     }
                 }
             }
@@ -17378,15 +18114,40 @@ pub(crate) fn word_starts(codes: &[PhonemeCode], real: &[usize]) -> Vec<bool> {
     let mut out = Vec::with_capacity(real.len());
     let mut prev_end = 0usize;
     for (n, &i) in real.iter().enumerate() {
-        out.push(
-            n == 0
-                || codes[prev_end..i]
-                    .iter()
-                    .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD),
-        );
+        out.push(starts_word(
+            codes.get(prev_end..i).unwrap_or_default(),
+            n == 0,
+        ));
         prev_end = i + 1;
     }
     out
+}
+
+/// The stress level at `i`, or `NO_STRESS_LEVEL` past the end.
+fn stress_at(level: &[u8], i: usize) -> u8 {
+    level.get(i).copied().unwrap_or(NO_STRESS_LEVEL)
+}
+
+fn flag_at(flags: &[bool], i: usize) -> bool {
+    flags.get(i) == Some(&true)
+}
+
+fn code_at(codes: &[PhonemeCode], i: usize) -> u8 {
+    codes.get(i).map_or(0, |c| c.code)
+}
+
+/// C's `isWordStart` tests the word's source index, which a word that opens
+/// with a language switch gives to the `phonSWITCH` entry, not to its first sound.
+fn starts_word(gap: &[PhonemeCode], first: bool) -> bool {
+    let is_break = |c: &PhonemeCode| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD;
+    let after_break = match gap.iter().rposition(is_break) {
+        Some(b) => gap.get(b + 1..).unwrap_or_default(),
+        None if first => gap,
+        None => return false,
+    };
+    !after_break
+        .iter()
+        .any(|c| c.code == crate::phoneme::PHON_SWITCH)
 }
 
 /// C's `CountVowelPosition`, which `isFirstVowel`/`isSecondVowel` test on any phoneme, kept as a
@@ -17466,9 +18227,18 @@ fn stress_levels_by(
             PHON_STRESS_P => pending = 4,
             PHON_STRESS_P2 => pending = 5,
             PHON_STRESS_TONIC => pending = 6,
+            crate::phoneme::PHON_SYLLABIC => {
+                if let Some(prev) = i.checked_sub(1).and_then(|p| level.get_mut(p)) {
+                    if *prev != NO_STRESS_LEVEL {
+                        *prev = pending;
+                    }
+                }
+            }
             _ => {
                 if is_vowel(i, c) {
-                    level[i] = pending;
+                    if let Some(slot) = level.get_mut(i) {
+                        *slot = pending;
+                    }
                     pending = 1;
                 }
             }
@@ -17477,23 +18247,26 @@ fn stress_levels_by(
 
     // The word's maximum, broadcast back over the word.
     let mut wordstress = vec![0u8; codes.len()];
+    let word_ends = codes
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
+        .map(|(i, _)| i)
+        .chain([codes.len()]);
     let mut start = 0usize;
-    let mut i = 0usize;
-    while i <= codes.len() {
-        let ends = i == codes.len()
-            || codes[i].is_boundary
-            || codes[i].code == crate::phoneme::PHON_END_WORD;
-        if ends {
-            let max = level[start..i]
-                .iter()
-                .filter(|&&l| l != NO_STRESS_LEVEL)
-                .copied()
-                .max()
-                .unwrap_or(4);
-            wordstress[start..i].fill(max);
-            start = i + 1;
+    for end in word_ends {
+        let max = level
+            .get(start..end)
+            .unwrap_or_default()
+            .iter()
+            .filter(|&&l| l != NO_STRESS_LEVEL)
+            .copied()
+            .max()
+            .unwrap_or(4);
+        if let Some(word) = wordstress.get_mut(start..end) {
+            word.fill(max);
         }
-        i += 1;
+        start = end + 1;
     }
     (level, wordstress)
 }
@@ -17507,26 +18280,31 @@ fn syllables_lowered_by_emphasis(stress: &[u8]) -> Vec<usize> {
     let (mut start, mut seen) = (0, 0);
     let mut lowered = Vec::new();
     for k in 0..st.len() {
-        seen += usize::from(st[k] >= 4);
-        if st[k] != 6 {
+        let here = st.get(k).copied().unwrap_or(0);
+        seen += usize::from(here >= 4);
+        if here != 6 {
             continue;
         }
         let window = start.max(k.saturating_sub(3))..k;
         let hit = window
             .rev()
-            .take_while(|&i| st[i] != 6)
-            .find(|&i| st[i] == 4);
+            .take_while(|&i| st.get(i) != Some(&6))
+            .find(|&i| st.get(i) == Some(&4));
         if let Some(i) = hit {
-            st[i] = 3;
+            if let Some(s) = st.get_mut(i) {
+                *s = 3;
+            }
             lowered.push(i);
         }
-        let later = st[k + 1..].iter().copied().find(|&s| s == 4 || s == 6);
+        let later = st.iter().skip(k + 1).copied().find(|&s| s == 4 || s == 6);
         if later == Some(6) {
-            st[k] = 5;
+            if let Some(s) = st.get_mut(k) {
+                *s = 5;
+            }
             continue;
         }
         let mut count = usize::from(n_primary - seen > 1);
-        let end = st[k + 1..].iter().position(|&s| {
+        let end = st.iter().skip(k + 1).position(|&s| {
             count += usize::from(s == 4);
             s > 4 || count > 1
         });
@@ -17586,17 +18364,22 @@ fn vowels_by_table(
 
 fn lower_in_clause(clause: &mut [PhonemeCode], is_vowel: &[Option<bool>]) {
     let (level, _) = stress_levels_by(clause, |i, _| is_vowel.get(i) == Some(&Some(true)));
-    let vowels: Vec<usize> = (0..clause.len())
-        .filter(|&i| level[i] != NO_STRESS_LEVEL)
-        .collect();
-    let stress: Vec<u8> = vowels.iter().map(|&i| level[i]).collect();
+    let (vowels, stress): (Vec<usize>, Vec<u8>) = level
+        .iter()
+        .take(clause.len())
+        .enumerate()
+        .filter(|&(_, &l)| l != NO_STRESS_LEVEL)
+        .unzip();
     for syllable in syllables_lowered_by_emphasis(&stress) {
-        let before = syllable.checked_sub(1).map_or(0, |p| vowels[p] + 1);
-        let marker = (before..vowels[syllable])
-            .rev()
-            .find(|&i| clause[i].code == PHON_STRESS_P);
-        if let Some(i) = marker {
-            clause[i].code = crate::phoneme::PHON_STRESS_3;
+        let before = item_before(&vowels, syllable).map_or(0, |&p| p + 1);
+        let Some(&vowel) = vowels.get(syllable) else {
+            continue;
+        };
+        let marker = clause
+            .get_mut(before..vowel)
+            .and_then(|span| span.iter_mut().rev().find(|c| c.code == PHON_STRESS_P));
+        if let Some(c) = marker {
+            c.code = crate::phoneme::PHON_STRESS_3;
         }
     }
 }
@@ -17680,21 +18463,24 @@ fn promote_clause_tonics(
     let mut out: Vec<PhonemeCode> = Vec::with_capacity(codes.len() + 16);
     let mut copied = 0;
     let mut start = 0;
-    while start < codes.len() {
-        let end = codes[start..]
-            .iter()
-            .position(|c| c.is_boundary && c.code == 0)
-            .map_or(codes.len(), |p| start + p);
-        let clause = &codes[start..end];
-        if let Some(p) = tonic_position(clause, &own[start..end], phdata, no_dim, adjacent_dim) {
+    let clause_ends = codes
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| is_clause_end(c))
+        .map(|(i, _)| i)
+        .chain([codes.len()]);
+    for end in clause_ends {
+        let clause = codes.get(start..end).unwrap_or_default();
+        let clause_own = own.get(start..end).unwrap_or_default();
+        if let Some(p) = tonic_position(clause, clause_own, phdata, no_dim, adjacent_dim) {
             let (first, promoted) = promoted_stress(codes, start + p);
-            out.extend_from_slice(&codes[copied..first]);
+            out.extend_from_slice(codes.get(copied..first).unwrap_or_default());
             out.extend(promoted);
             copied = start + p;
         }
         start = end + 1;
     }
-    out.extend_from_slice(&codes[copied..]);
+    out.extend_from_slice(codes.get(copied..).unwrap_or_default());
     *codes = out;
 }
 
@@ -17738,10 +18524,10 @@ fn tonic_position(
     for (i, &l) in level
         .iter()
         .enumerate()
-        .filter(|&(i, &l)| l != NO_STRESS_LEVEL && own[i])
+        .filter(|&(i, &l)| l != NO_STRESS_LEVEL && flag_at(own, i))
     {
         let l = if let Some(adj) = &adjacent {
-            adj[i]
+            adj.get(i).copied().unwrap_or(l)
         } else if l > 1 {
             run = 0;
             l
@@ -17776,20 +18562,21 @@ fn diminish_adjacent_unstressed(
     phdata: &PhonemeData,
 ) -> Vec<u8> {
     let mut out = level.to_vec();
-    let is_pause = |i: usize| matches!(phdata.get(clause[i].code), Some(p) if p.typ == 0);
+    let is_pause = |i: usize| matches!(phdata.get(code_at(clause, i)), Some(p) if p.typ == 0);
     for i in 0..level.len() {
-        if level[i] == NO_STRESS_LEVEL || out[i] > 1 {
+        if stress_at(level, i) == NO_STRESS_LEVEL || stress_at(&out, i) > 1 {
             continue;
         }
         let next = (i + 1..level.len())
             .take_while(|&k| !is_pause(k))
-            .find(|&k| level[k] != NO_STRESS_LEVEL);
-        if let Some(j) = next.filter(|&j| out[j] <= 1) {
-            if wordstress[i] < 4 {
-                out[i] = 0;
-            }
-            if wordstress[j] < 4 {
-                out[j] = 0;
+            .find(|&k| stress_at(level, k) != NO_STRESS_LEVEL);
+        if let Some(j) = next.filter(|&j| stress_at(&out, j) <= 1) {
+            for k in [i, j] {
+                if stress_at(wordstress, k) < 4 {
+                    if let Some(o) = out.get_mut(k) {
+                        *o = 0;
+                    }
+                }
             }
         }
     }
@@ -17802,15 +18589,19 @@ fn promoted_stress(codes: &[PhonemeCode], vowel: usize) -> (usize, [PhonemeCode;
     let is_stress = |c: &PhonemeCode| matches!(c.code, 2..=7 | PHON_STRESS_TONIC) && !c.is_boundary;
     let first = (0..vowel)
         .rev()
-        .take_while(|&i| is_stress(&codes[i]))
+        .take_while(|&i| codes.get(i).is_some_and(is_stress))
         .last()
         .unwrap_or(vowel);
     let original = if first < vowel {
-        codes[vowel - 1].code
+        item_before(codes, vowel).map_or(0, |c| c.code)
     } else {
         0
     };
-    let source = codes[first..vowel].iter().find_map(|c| c.source);
+    let source = codes
+        .get(first..vowel)
+        .unwrap_or_default()
+        .iter()
+        .find_map(|c| c.source);
     let promoted = [
         PhonemeCode {
             marker: Some(CodeMarker::PromotedTonic(original)),
@@ -17830,19 +18621,17 @@ fn collapse_repeated_lengthen(codes: &mut Vec<PhonemeCode>, flags: &mut Vec<bool
     let is_mark = |c: &PhonemeCode| {
         !c.is_boundary && c.marker.is_none() && c.code == crate::phoneme::PHON_LENGTHEN
     };
-    let keep: Vec<bool> = (0..codes.len())
-        .map(|i| !(i > 0 && is_mark(&codes[i]) && is_mark(&codes[i - 1])))
+    let keep: Vec<bool> = std::iter::once(true)
+        .chain(
+            codes
+                .windows(2)
+                .map(|pair| !matches!(pair, [a, b] if is_mark(a) && is_mark(b))),
+        )
         .collect();
-    let mut at = 0;
-    codes.retain(|_| {
-        at += 1;
-        keep[at - 1]
-    });
-    at = 0;
-    flags.retain(|_| {
-        at += 1;
-        keep[at - 1]
-    });
+    let mut kept = keep.iter();
+    codes.retain(|_| kept.next().copied().unwrap_or(true));
+    let mut kept = keep.iter();
+    flags.retain(|_| kept.next().copied().unwrap_or(true));
 }
 
 /// C's `MakePhonemeList`: a consonant followed by the lengthener (`:`) is
@@ -17867,42 +18656,53 @@ fn double_lengthened_consonants(
     let is_word_break = |c: &PhonemeCode| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD;
     let mut clause_start = 0;
     for i in 1..codes.len() {
-        if codes[i - 1].is_boundary && codes[i - 1].code == 0 {
+        if item_before(codes, i).is_some_and(is_clause_end) {
             clause_start = i;
         }
-        if codes[i].is_boundary
-            || codes[i].marker.is_some()
-            || codes[i].code != crate::phoneme::PHON_LENGTHEN
+        let Some(current) = codes.get(i) else {
+            continue;
+        };
+        if current.is_boundary
+            || current.marker.is_some()
+            || current.code != crate::phoneme::PHON_LENGTHEN
         {
             continue;
         }
-        let Some(prev) = codes[clause_start..i]
-            .iter()
-            .rposition(is_sound)
-            .map(|p| p + clause_start)
-        else {
+        let last_sound_in = |from: usize, to: usize| {
+            codes
+                .get(from..to)
+                .and_then(|span| span.iter().rposition(is_sound))
+                .map(|p| p + from)
+        };
+        let Some(prev) = last_sound_in(clause_start, i) else {
             continue;
         };
-        let doubled = phdata.get(codes[prev].code).is_some_and(|p| {
+        let prev_code = code_at(codes, prev);
+        let doubled = phdata.get(prev_code).is_some_and(|p| {
             matches!(
                 p.typ,
                 PH_PAUSE | PH_FRICATIVE | PH_VFRICATIVE | PH_NASAL | PH_LIQUID
             )
         });
-        let Some(before) = codes[clause_start..prev]
-            .iter()
-            .rposition(is_sound)
-            .map(|p| p + clause_start)
-        else {
+        let Some(before) = last_sound_in(clause_start, prev) else {
             continue;
         };
         if !doubled {
             continue;
         }
-        codes[i].code = codes[prev].code;
-        if codes[before + 1..prev].iter().any(is_word_break) {
-            codes[before + 1..=i].rotate_right(1);
-            flags[before + 1..=i].rotate_right(1);
+        let crosses_word = codes
+            .get(before + 1..prev)
+            .is_some_and(|span| span.iter().any(is_word_break));
+        if let Some(lengthen) = codes.get_mut(i) {
+            lengthen.code = prev_code;
+        }
+        if crosses_word {
+            if let Some(span) = codes.get_mut(before + 1..=i) {
+                span.rotate_right(1);
+            }
+            if let Some(span) = flags.get_mut(before + 1..=i) {
+                span.rotate_right(1);
+            }
         }
     }
 }
@@ -17938,18 +18738,20 @@ fn apply_list_editing_instructions(
     let mut replacements: Vec<(usize, u8)> = Vec::new();
 
     for (n, &i) in real.iter().enumerate() {
-        let code = codes[i].code;
+        let code = code_at(codes, i);
         let Some(ph) = phdata.get(code) else { continue };
         if ph.program == 0 {
             continue;
         }
-        let prev = n.checked_sub(1).map(|k| codes[real[k]].code).unwrap_or(0);
-        let next = real.get(n + 1).map(|&k| codes[k].code).unwrap_or(0);
-        let next2 = real.get(n + 2).map(|&k| codes[k].code).unwrap_or(0);
+        let real_code = |k: Option<&usize>| k.map_or(0, |&k| code_at(codes, k));
+        let prev = real_code(item_before(&real, n));
+        let next = real_code(real.get(n + 1));
+        let next2 = real_code(real.get(n + 2));
         let next_wordstart = real.get(n + 1).is_some_and(|&k| {
-            codes[i + 1..k]
-                .iter()
-                .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
+            codes.get(i + 1..k).is_some_and(|span| {
+                span.iter()
+                    .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
+            })
         });
         let next_stressed = real
             .get(n + 1)
@@ -17959,8 +18761,8 @@ fn apply_list_editing_instructions(
             this: code,
             next,
             next2,
-            this_wordstart: starts[n],
-            prev_wordstart: n.checked_sub(1).is_some_and(|k| starts[k]),
+            this_wordstart: flag_at(&starts, n),
+            prev_wordstart: item_before(&starts, n) == Some(&true),
             next_wordstart,
             next2_wordstart: next_wordstart,
             ..Default::default()
@@ -17979,9 +18781,11 @@ fn apply_list_editing_instructions(
         // A pause between words takes the slot C's `pd_APPENDPHONEME` would
         // use, so the Italian `dI; esse` glide is `dI_| esse`.
         let word_gap_fills_slot = {
-            let at_clause_end = real
-                .get(n + 1)
-                .is_none_or(|&k| codes[i + 1..k].iter().any(|c| c.is_boundary && c.code == 0));
+            let at_clause_end = real.get(n + 1).is_none_or(|&k| {
+                codes
+                    .get(i + 1..k)
+                    .is_some_and(|span| span.iter().any(is_clause_end))
+            });
             (at_clause_end || next_wordstart)
                 && word_gap_phoneme(
                     vowel_pause,
@@ -18012,7 +18816,9 @@ fn apply_list_editing_instructions(
     }
 
     for (i, c) in replacements {
-        codes[i].code = c;
+        if let Some(target) = codes.get_mut(i) {
+            target.code = c;
+        }
     }
     if edits.is_empty() {
         return;
@@ -18093,23 +18899,28 @@ fn change_inserted_phonemes(codes: &mut [PhonemeCode], inserted: &[bool], phdata
         .map(|(i, _)| i)
         .collect();
     let starts = word_starts(codes, &real);
-    for (n, &i) in real.iter().enumerate().filter(|(_, &i)| inserted[i]) {
-        let Some(ph) = phdata.get(codes[i].code).filter(|p| p.program != 0) else {
+    for (n, &i) in real
+        .iter()
+        .enumerate()
+        .filter(|&(_, &i)| flag_at(inserted, i))
+    {
+        let Some(ph) = phdata.get(code_at(codes, i)).filter(|p| p.program != 0) else {
             continue;
         };
-        let at = |k: usize| real.get(k).map(|&j| codes[j].code).unwrap_or(0);
+        let at = |k: usize| real.get(k).map_or(0, |&j| code_at(codes, j));
         let next_wordstart = real.get(n + 1).is_some_and(|&k| {
-            codes[i + 1..k]
-                .iter()
-                .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
+            codes.get(i + 1..k).is_some_and(|span| {
+                span.iter()
+                    .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
+            })
         });
         let nb = crate::synthesize::bytecode::Neighbours {
             prev: n.checked_sub(1).map_or(0, at),
-            this: codes[i].code,
+            this: code_at(codes, i),
             next: at(n + 1),
             next2: at(n + 2),
-            this_wordstart: starts[n],
-            prev_wordstart: n.checked_sub(1).is_some_and(|k| starts[k]),
+            this_wordstart: flag_at(&starts, n),
+            prev_wordstart: item_before(&starts, n) == Some(&true),
             next_wordstart,
             next2_wordstart: next_wordstart,
             ..Default::default()
@@ -18121,8 +18932,12 @@ fn change_inserted_phonemes(codes: &mut [PhonemeCode], inserted: &[bool], phdata
             |c| phdata.get(c).cloned(),
             true,
         );
-        if let Some(c) = fx.change_phoneme_code.filter(|&c| c > 1) {
-            codes[i].code = c;
+        if let Some((c, target)) = fx
+            .change_phoneme_code
+            .filter(|&c| c > 1)
+            .zip(codes.get_mut(i))
+        {
+            target.code = c;
         }
     }
 }
@@ -18135,11 +18950,12 @@ fn after_stress(
     crosses: &dyn Fn(usize, usize) -> bool,
 ) -> bool {
     let mut from = i;
-    for &at in real[..n].iter().rev() {
+    for &at in real.iter().take(n).rev() {
         if crosses(at, from) {
             return false;
         }
-        if level[at] != NO_STRESS_LEVEL && level[at] >= 4 {
+        let l = stress_at(level, at);
+        if l != NO_STRESS_LEVEL && l >= 4 {
             return true;
         }
         from = at;
@@ -18148,8 +18964,9 @@ fn after_stress(
 }
 
 fn stress_marks_before(codes: &[PhonemeCode], i: usize) -> usize {
-    codes[..i]
+    codes
         .iter()
+        .take(i)
         .rev()
         .take_while(|c| {
             !c.is_boundary
@@ -18193,13 +19010,15 @@ fn resolve_virtual_phonemes_in_codes(
     let mut dropped: Vec<usize> = Vec::new();
     let mut vowels = VowelCount::default();
     for (n, &i) in scan.real.iter().enumerate() {
-        let code = codes[i].code;
+        let code = code_at(codes, i);
         let Some(ph) = phdata.get(code) else { continue };
         if ph.program == 0 {
             continue;
         }
         let vowel_position = vowels.position(codes, phdata, &deleted, i);
-        let nb = scan.neighbours(codes, &deleted, n, vowel_position);
+        let Some(nb) = scan.neighbours(codes, &deleted, n, vowel_position) else {
+            continue;
+        };
         let extract = crate::synthesize::bytecode::interpret_phoneme_ctl(
             ph.program,
             &phdata.phonindex,
@@ -18220,10 +19039,12 @@ fn resolve_virtual_phonemes_in_codes(
     deleted.dedup();
     for &i in deleted.iter().rev() {
         if dropped.contains(&i) {
-            codes[i] = PhonemeCode {
-                marker: Some(CodeMarker::Deleted),
-                ..Default::default()
-            };
+            if let Some(slot) = codes.get_mut(i) {
+                *slot = PhonemeCode {
+                    marker: Some(CodeMarker::Deleted),
+                    ..Default::default()
+                };
+            }
         } else {
             codes.remove(i);
         }
@@ -18253,16 +19074,19 @@ fn real_sound_positions(codes: &[PhonemeCode], phdata: &PhonemeData) -> Vec<usiz
 /// the other side of one is not visible as a sound: `es "a , b"` is the
 /// stop `b'e`, not the post-vocalic fricative `B'e`.
 fn clause_break(codes: &[PhonemeCode], a: usize, b: usize) -> bool {
-    codes[a + 1..b].iter().any(|c| c.is_boundary && c.code == 0)
+    codes
+        .get(a + 1..b)
+        .is_some_and(|span| span.iter().any(is_clause_end))
 }
 
 /// A boundary *or* an `END_WORD` between two codes means the later one
 /// starts a word, so `nextPhW` must not see through it.  Composed numbers join
 /// their parts with `END_WORD` alone.
 fn crosses_word(codes: &[PhonemeCode], a: usize, b: usize) -> bool {
-    codes[a + 1..b]
-        .iter()
-        .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
+    codes.get(a + 1..b).is_some_and(|span| {
+        span.iter()
+            .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
+    })
 }
 
 fn is_vowel_code(phdata: &PhonemeData, code: u8) -> bool {
@@ -18310,8 +19134,8 @@ impl VirtualScan<'_> {
         if changed == 1 {
             deleted.push(i);
             dropped.push(i);
-        } else {
-            codes[i].code = changed;
+        } else if let Some(target) = codes.get_mut(i) {
+            target.code = changed;
         }
     }
 
@@ -18322,17 +19146,17 @@ impl VirtualScan<'_> {
             .get(at)
             .copied()
             .filter(|&k| !clause_break(codes, i, k))
-            .map_or(0, |k| codes[k].code)
+            .map_or(0, |k| code_at(codes, k))
     }
 
     fn level_at(&self, at: usize) -> u8 {
         self.real
             .get(at)
-            .map_or(NO_STRESS_LEVEL, |&k| self.level[k])
+            .map_or(NO_STRESS_LEVEL, |&k| stress_at(&self.level, k))
     }
 
     fn prev_wordstart(&self, n: usize) -> bool {
-        n.checked_sub(1).is_some_and(|k| self.starts[k])
+        item_before(&self.starts, n) == Some(&true)
     }
 
     fn neighbours(
@@ -18341,33 +19165,37 @@ impl VirtualScan<'_> {
         deleted: &[usize],
         n: usize,
         vowel_position: u8,
-    ) -> crate::synthesize::bytecode::Neighbours {
+    ) -> Option<crate::synthesize::bytecode::Neighbours> {
         let real = &self.real;
-        let i = real[n];
-        let prev_n = (0..n).rev().find(|&k| !deleted.contains(&real[k]));
-        let prev = prev_n
-            .map(|k| real[k])
+        let i = *real.get(n)?;
+        let prev_at = real
+            .iter()
+            .take(n)
+            .rev()
+            .find(|at| !deleted.contains(at))
+            .copied();
+        let prev = prev_at
             .filter(|&k| !clause_break(codes, k, i))
-            .map_or(0, |k| codes[k].code);
+            .map_or(0, |k| code_at(codes, k));
         // A boundary marker between this phoneme and the next one means the next
         // phoneme starts a new word (`nextPhW` must not see through it).
         let next_wordstart = real.get(n + 1).is_some_and(|&k| crosses_word(codes, i, k));
         let (next_vowel, next_vowel_stress, next_vowel_word_end) = self.next_vowel(codes, n);
         let (prev_vowel, prev_vowel_stress) = self.prev_vowel(codes, deleted, n);
-        crate::synthesize::bytecode::Neighbours {
+        Some(crate::synthesize::bytecode::Neighbours {
             prev,
-            this: codes[i].code,
+            this: code_at(codes, i),
             next: self.visible_code(codes, i, n + 1),
             next2: self.visible_code(codes, i, n + 2),
-            stress: self.level[i],
+            stress: stress_at(&self.level, i),
             next_stress: self.level_at(n + 1),
-            prev_stress: prev_n.map_or(NO_STRESS_LEVEL, |k| self.level[real[k]]),
+            prev_stress: prev_at.map_or(NO_STRESS_LEVEL, |k| stress_at(&self.level, k)),
             next2_stress: self.level_at(n + 2),
-            wordstress: self.wordstress[i],
+            wordstress: stress_at(&self.wordstress, i),
             vowel_position,
             reduce: self.reduce,
             translation_given: self.from_dict.get(i).copied().unwrap_or(false),
-            this_wordstart: self.starts[n],
+            this_wordstart: flag_at(&self.starts, n),
             prev_wordstart: self.prev_wordstart(n),
             next_wordstart,
             next2_wordstart: next_wordstart
@@ -18377,14 +19205,14 @@ impl VirtualScan<'_> {
             next_vowel_word_end,
             prev_vowel,
             prev_vowel_stress,
-            prev2: n.checked_sub(2).map(|k| {
-                if deleted.contains(&real[k]) {
+            prev2: n.checked_sub(2).and_then(|k| real.get(k)).map(|at| {
+                if deleted.contains(at) {
                     1
                 } else {
-                    codes[real[k]].code
+                    code_at(codes, *at)
                 }
             }),
-            prev2_wordstart: self.starts[n] || self.prev_wordstart(n),
+            prev2_wordstart: flag_at(&self.starts, n) || self.prev_wordstart(n),
             next3: self.visible_code(codes, i, n + 3),
             next3_wordstart: (n..n + 3)
                 .filter_map(|k| Some((real.get(k)?, real.get(k + 1)?)))
@@ -18394,24 +19222,27 @@ impl VirtualScan<'_> {
             this_next_pause: false,
             pre_voicing: false,
             klatt_synth: false,
-        }
+        })
     }
 
     /// C's `nextVowel` scans forward to the next vowel and gives up at a
     /// word boundary.  Returns the vowel, its stress and whether it ends its word.
     fn next_vowel(&self, codes: &[PhonemeCode], n: usize) -> (u8, u8, bool) {
         let real = &self.real;
-        let mut from = real[n];
+        let Some(&start) = real.get(n) else {
+            return (0, NO_STRESS_LEVEL, false);
+        };
+        let mut from = start;
         for (k, &at) in real.iter().enumerate().skip(n + 1) {
             if crosses_word(codes, from, at) {
                 break;
             }
-            let c = codes[at].code;
+            let c = code_at(codes, at);
             if is_vowel_code(self.phdata, c) {
                 let word_end = real
                     .get(k + 1)
                     .is_none_or(|&after| crosses_word(codes, at, after));
-                return (c, self.level[at], word_end);
+                return (c, stress_at(&self.level, at), word_end);
             }
             from = at;
         }
@@ -18421,18 +19252,20 @@ impl VirtualScan<'_> {
     /// `prevVowel` is the word's previous vowel (`worddata->prev_vowel`).
     fn prev_vowel(&self, codes: &[PhonemeCode], deleted: &[usize], n: usize) -> (u8, u8) {
         let real = &self.real;
-        let mut from = real[n];
-        for k in (0..n).rev() {
-            let at = real[k];
+        let Some(&start) = real.get(n) else {
+            return (0, NO_STRESS_LEVEL);
+        };
+        let mut from = start;
+        for &at in real.iter().take(n).rev() {
             if deleted.contains(&at) {
                 continue;
             }
             if crosses_word(codes, at, from) {
                 break;
             }
-            let c = codes[at].code;
+            let c = code_at(codes, at);
             if is_vowel_code(self.phdata, c) {
-                return (c, self.level[at]);
+                return (c, stress_at(&self.level, at));
             }
             from = at;
         }
@@ -18504,15 +19337,20 @@ const SOURCE_IX_MASK: i32 = 0x7ff;
 /// [`word_source`] with the index masked by `mask`; plain text passes `i32::MAX` to keep the
 /// whole-message index.
 pub(crate) fn word_source_masked(charix: &[i32], start: usize, mask: i32) -> Option<SourceIx> {
-    let first = (start..charix.len()).find(|&j| charix[j] > 0)?;
-    let len = charix[first..]
+    let (first, &first_ix) = charix
         .iter()
+        .enumerate()
+        .skip(start)
+        .find(|&(_, &c)| c > 0)?;
+    let len = charix
+        .iter()
+        .skip(first)
         .take_while(|&&c| c != 0)
         .filter(|&&c| c != -1)
         .count();
     Some(SourceIx {
-        ix: (charix[first] & mask) as u32,
-        len: len.min(31) as u8,
+        ix: (first_ix & mask).unsigned_abs(),
+        len: u8::try_from(len.min(31)).unwrap_or(31),
     })
 }
 
@@ -18554,6 +19392,11 @@ pub enum CodeMarker {
     /// A line C prints to the phoneme trace while it translates the clause
     /// (`replace_trace`); no synthesis step reads it.
     Replaced(String),
+    /// A syllabic marker followed the vowel before it, and the vowel's stress mark
+    /// was dropped with it. C's `MakePhonemeList` lowers that vowel, but the
+    /// consonants after it keep the stress the vowel had: this one, or the vowel's
+    /// own when it had no mark.
+    SyllabicAfterVowel(Option<u8>),
 }
 
 fn push_replaced(codes: &mut Vec<PhonemeCode>, lines: &[String]) {
@@ -19365,7 +20208,7 @@ mod tests {
         // Each ideograph is its own word *and* is separated like a
         // whitespace-delimited one — upstream breaks words between ideographs,
         // which is what puts the `_|` gap between syllables in `-x`.
-        let tokens = tokenize("你好世界");
+        let tokens = tokenize_opts("你好世界", &NumberGrammar::for_lang("zh"));
         assert_eq!(
             tokens,
             vec![
@@ -19381,8 +20224,26 @@ mod tests {
     }
 
     #[test]
+    fn dotted_letters_reject_digits_and_punctuation() {
+        for word in ["1.a", "x.1", "7.e", "?.a", "a.?"] {
+            assert!(!is_dotted_letters(word), "{word}");
+        }
+        for word in ["e.g", "a.b.c", "文.e", "ελλάδαe.g"] {
+            assert!(is_dotted_letters(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn tokenize_default_grammar_keeps_ideographs_in_one_word() {
+        assert_eq!(
+            tokenize("你好世界"),
+            vec![Token::Word("你好世界".to_string())]
+        );
+    }
+
+    #[test]
     fn tokenize_cjk_with_spaces() {
-        let tokens = tokenize("你好 世界");
+        let tokens = tokenize_opts("你好 世界", &NumberGrammar::for_lang("zh"));
         assert_eq!(
             tokens,
             vec![
@@ -19399,7 +20260,7 @@ mod tests {
 
     #[test]
     fn tokenize_mixed_cjk_and_latin() {
-        let tokens = tokenize("Hello你好World世界");
+        let tokens = tokenize_opts("Hello你好World世界", &NumberGrammar::for_lang("zh"));
         assert_eq!(
             tokens,
             vec![
@@ -19423,7 +20284,7 @@ mod tests {
 
     #[test]
     fn tokenize_cjk_with_punctuation() {
-        let tokens = tokenize("你好，世界！");
+        let tokens = tokenize_opts("你好，世界！", &NumberGrammar::for_lang("zh"));
         assert!(tokens.contains(&Token::Word("你".to_string())));
         assert!(tokens.contains(&Token::Word("好".to_string())));
         assert!(tokens.contains(&Token::Word("世".to_string())));

@@ -20,7 +20,6 @@
 //! let codepoints = dec.collect_codepoints();
 //! assert_eq!(codepoints[0], 'h' as u32);
 //! ```
-
 pub mod codepages;
 
 use crate::error::{Error, Result};
@@ -205,7 +204,9 @@ pub const REPLACEMENT_CHAR: u32 = 0xFFFD;
 pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
     debug_assert!(!buf.is_empty(), "utf8_decode_one called on empty buffer");
 
-    let lead = buf[0];
+    let Some(&lead) = buf.first() else {
+        return (REPLACEMENT_CHAR, 0);
+    };
     let len = sequence_len(lead);
     if len == 1 {
         let cp = if lead < 0x80 {
@@ -218,7 +219,7 @@ pub fn utf8_decode_one(buf: &[u8]) -> (u32, usize) {
     if buf.len() < len {
         return (REPLACEMENT_CHAR, buf.len());
     }
-    let tail = &buf[1..len];
+    let tail = buf.get(1..len).unwrap_or_default();
     if let Some(good) = tail.iter().position(|&b| b & 0xC0 != 0x80) {
         return (REPLACEMENT_CHAR, good + 1);
     }
@@ -344,7 +345,7 @@ impl<'a> TextDecoder<'a> {
 
     /// Remaining bytes (useful for slicing the original buffer).
     pub fn remaining(&self) -> &[u8] {
-        &self.buf[self.pos..]
+        self.buf.get(self.pos..).unwrap_or_default()
     }
 
     /// Peek at the next codepoint without advancing the position.
@@ -417,7 +418,9 @@ impl<'a> TextDecoder<'a> {
     }
 
     fn decode_ascii(&mut self) -> u32 {
-        let b = self.buf[self.pos];
+        let Some(&b) = self.buf.get(self.pos) else {
+            return REPLACEMENT_CHAR;
+        };
         self.pos += 1;
         if b < 0x80 {
             b as u32
@@ -430,8 +433,11 @@ impl<'a> TextDecoder<'a> {
     /// that reaches the end of its buffer as truncated, even when complete,
     /// unless a NUL follows it.
     fn next_utf8(&self) -> (u32, usize) {
-        let rest = &self.buf[self.pos..];
-        let len = sequence_len(rest[0]);
+        let rest = self.remaining();
+        let Some(&lead) = rest.first() else {
+            return (REPLACEMENT_CHAR, 0);
+        };
+        let len = sequence_len(lead);
         if len > 1 && rest.len() + usize::from(self.nul_follows) <= len {
             return (REPLACEMENT_CHAR, rest.len());
         }
@@ -445,14 +451,17 @@ impl<'a> TextDecoder<'a> {
     }
 
     fn decode_codepage(&mut self) -> u32 {
-        let b = self.buf[self.pos];
+        let Some(&b) = self.buf.get(self.pos) else {
+            return REPLACEMENT_CHAR;
+        };
         self.pos += 1;
         if b < 0x80 {
             b as u32
-        } else if let Some(table) = self.encoding.codepage() {
-            table[(b - 0x80) as usize] as u32
         } else {
-            REPLACEMENT_CHAR
+            self.encoding
+                .codepage()
+                .and_then(|table| table.get(usize::from(b - 0x80)))
+                .map_or(REPLACEMENT_CHAR, |&c| u32::from(c))
         }
     }
 
@@ -471,14 +480,12 @@ impl<'a> TextDecoder<'a> {
     }
 
     fn decode_ucs2(&mut self) -> u32 {
-        if self.pos + 1 >= self.buf.len() {
+        let (Some(&lo), Some(&hi)) = (self.buf.get(self.pos), self.buf.get(self.pos + 1)) else {
             self.pos = self.buf.len();
             return REPLACEMENT_CHAR;
-        }
-        let lo = self.buf[self.pos] as u32;
-        let hi = self.buf[self.pos + 1] as u32;
+        };
         self.pos += 2;
-        lo | (hi << 8)
+        u32::from(lo) | (u32::from(hi) << 8)
     }
 }
 

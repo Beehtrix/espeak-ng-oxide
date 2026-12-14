@@ -68,6 +68,46 @@ fn one_by_one_texts_end_with_a_single_terminated_event_on_the_final_chunk() {
     assert_eq!(finals.iter().filter(|&&f| f).count(), 1);
 }
 
+fn second_input_words_and_boundary(engine: &EspeakNg) -> (Vec<u64>, u64) {
+    let mut played: u64 = 0;
+    let mut boundary = None;
+    let mut words = Vec::new();
+    engine
+        .synth_streaming_inputs_with_events(["One two.", "Three four."], |pcm, fin, ev| {
+            played += pcm.len() as u64;
+            assert!(ev
+                .iter()
+                .filter(|e| matches!(e.kind, EventKind::MsgTerminated))
+                .all(|e| (e.sample, e.audio_position_ms) == (0, 0)));
+            if boundary.is_some() {
+                words.extend(
+                    ev.iter()
+                        .filter(|e| matches!(e.kind, EventKind::Word(_)))
+                        .map(|e| e.sample),
+                );
+            }
+            if fin && boundary.is_none() {
+                boundary = Some(played);
+            }
+            false
+        })
+        .expect("synth");
+    (words, boundary.expect("first input ended"))
+}
+
+#[test]
+fn inputs_count_event_offsets_from_the_first_input_with_and_without_the_post_pass() {
+    for e in [engine(), engine().with_post_tempo(1.5)] {
+        let (words, boundary) = second_input_words_and_boundary(&e);
+        assert!(boundary > 0);
+        assert_eq!(words.len(), 2);
+        assert!(
+            words.iter().all(|&s| s >= boundary),
+            "{words:?} before {boundary}"
+        );
+    }
+}
+
 #[test]
 fn sample_rate_event_comes_once_per_voice_change() {
     let e = engine();

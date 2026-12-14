@@ -36,5 +36,4 @@ declarations (cbindgen cannot reproduce upstream's typedef and union layout).
   the engine clamps when it uses them.
 - `espeak_ng_SetOutputHooks`, `SetConstF0`, `SetRandSeed` and every
   `espeak_ng_Compile*` function except `CompileDictionary` return `ENS_NOT_SUPPORTED`.
-- With `espeak_SetPhonemeTrace` bit 3 set, SSML requests print no `Replace:` lines.
 - Invalid pointers are not detected; null pointers return error codes.

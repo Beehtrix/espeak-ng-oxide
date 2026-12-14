@@ -14,8 +14,8 @@ use std::path::Path;
 
 use super::transpose::TransposeConfig;
 use super::{
-    N_HASH_DICT, N_LETTER_GROUPS, N_RULE_GROUP2, RULE_GROUP_END, RULE_GROUP_START, RULE_LETTERGP2,
-    RULE_REPLACEMENTS,
+    LETTERGP_A, LETTERGP_B, LETTERGP_C, LETTERGP_F, LETTERGP_Y, N_HASH_DICT, N_LETTER_GROUPS,
+    N_RULE_GROUP2, RULE_GROUP_END, RULE_GROUP_START, RULE_LETTERGP2, RULE_REPLACEMENTS,
 };
 use crate::Error;
 
@@ -224,8 +224,16 @@ impl Dictionary {
             )));
         }
 
-        let pw0 = u32::from_le_bytes(data[0..4].try_into().unwrap()) as usize;
-        let pw1 = u32::from_le_bytes(data[4..8].try_into().unwrap()) as usize;
+        let (words, _) = data.as_chunks::<4>();
+        let [w0, w1, ..] = words else {
+            return Err(Error::InvalidData(format!(
+                "dict '{}': file too short ({} bytes)",
+                lang,
+                data.len()
+            )));
+        };
+        let pw0 = u32::from_le_bytes(*w0) as usize;
+        let pw1 = u32::from_le_bytes(*w1) as usize;
 
         if pw0 != N_HASH_DICT {
             return Err(Error::InvalidData(format!(
@@ -250,13 +258,13 @@ impl Dictionary {
                 *slot = pos;
                 // Skip entries in this bucket (each starts with its total length).
                 loop {
-                    if pos >= data.len() {
+                    let Some(&entry_len) = data.get(pos) else {
                         return Err(Error::InvalidData(format!(
                             "dict '{}': hash table overran file at bucket {}",
                             lang, hash
                         )));
-                    }
-                    let entry_len = data[pos] as usize;
+                    };
+                    let entry_len = usize::from(entry_len);
                     if entry_len == 0 {
                         break;
                     }
@@ -318,13 +326,12 @@ impl Dictionary {
         let mut out = String::with_capacity(word.len());
         let mut i = 0;
         let mut changed = false;
-        while i < chars.len() {
+        while let Some(&ch) = chars.get(i) {
             let mut matched = false;
             for (from, to) in &self.replace_pairs {
-                if from.len() > chars.len() - i {
+                let Some(here) = chars.get(i..i + from.len()) else {
                     continue;
-                }
-                let here = &chars[i..i + from.len()];
+                };
                 // C's `SubstituteChar` folds the character before the lookup and
                 // re-applies the case to the replacement, so a capitalised word
                 // transliterates like a lower-case one (`mk "Dzidarski"` →
@@ -335,7 +342,7 @@ impl Dictionary {
                 // Icelandic has such keys, and matching them both ways inserted
                 // a stray phoneme in `öxi`.
                 let folded = !exact
-                    && here[0].is_uppercase()
+                    && ch.is_uppercase()
                     && here
                         .iter()
                         .zip(from.iter())
@@ -358,7 +365,7 @@ impl Dictionary {
                 break;
             }
             if !matched {
-                out.push(chars[i]);
+                out.push(ch);
                 i += 1;
             }
         }
@@ -368,7 +375,7 @@ impl Dictionary {
     /// Return the slice containing all translation rules.
     #[inline]
     pub fn rules(&self) -> &[u8] {
-        &self.data[self.rules_offset..]
+        self.data.get(self.rules_offset..).unwrap_or_default()
     }
 
     #[cfg(test)]
@@ -380,46 +387,55 @@ impl Dictionary {
     /// as a slice starting at the first rule.
     #[inline]
     pub fn group1(&self, c: u8) -> Option<&[u8]> {
-        self.groups.groups1[c as usize].map(|off| &self.data[off..])
+        self.rules_at(self.groups.groups1.get(usize::from(c)))
+    }
+
+    fn rules_at(&self, offset: Option<&Option<usize>>) -> Option<&[u8]> {
+        offset
+            .copied()
+            .flatten()
+            .and_then(|off| self.data.get(off..))
     }
 
     /// Same for the two-byte chain.
     /// Returns `(matching_slice, advance_bytes)` for the best-matching group2 entry.
     #[inline]
     pub fn group2_entries_for(&self, c: u8) -> impl Iterator<Item = &Group2Entry> {
-        let start = self.groups.groups2_start[c as usize] as usize;
-        let count = self.groups.groups2_count[c as usize] as usize;
-        if start >= self.groups.groups2.len() || count == 0 {
-            self.groups.groups2[0..0].iter()
-        } else {
-            let end = (start + count).min(self.groups.groups2.len());
-            self.groups.groups2[start..end].iter()
-        }
+        let ix = usize::from(c);
+        let start = self
+            .groups
+            .groups2_start
+            .get(ix)
+            .map_or(usize::MAX, |&s| usize::from(s));
+        let count = self
+            .groups
+            .groups2_count
+            .get(ix)
+            .map_or(0, |&n| usize::from(n));
+        self.groups
+            .groups2
+            .get(start..)
+            .unwrap_or_default()
+            .iter()
+            .take(count)
     }
 
     /// Rule slice for a groups2 entry.
     #[inline]
     pub fn group2_rules(&self, e: &Group2Entry) -> &[u8] {
-        &self.data[e.offset..]
+        self.data.get(e.offset..).unwrap_or_default()
     }
 
     /// Rule slice for a groups3 entry.
     #[inline]
     pub fn group3(&self, c2: u8) -> Option<&[u8]> {
-        let idx = c2.wrapping_sub(1) as usize;
-        if idx >= 128 {
-            return None;
-        }
-        self.groups.groups3[idx].map(|off| &self.data[off..])
+        self.rules_at(self.groups.groups3.get(usize::from(c2.wrapping_sub(1))))
     }
 
     /// Letter-group string list for `letterGroups[ix]`.
     #[inline]
     pub fn letter_group(&self, ix: usize) -> Option<&[u8]> {
-        if ix >= N_LETTER_GROUPS {
-            return None;
-        }
-        self.groups.letter_groups[ix].map(|off| &self.data[off..])
+        self.rules_at(self.groups.letter_groups.get(ix))
     }
 }
 
@@ -431,20 +447,18 @@ impl Dictionary {
 /// i.e. at an empty `from`.
 fn decode_replace_table(data: &[u8], offset: usize) -> Vec<(Vec<char>, String)> {
     let read_cstr = |pos: &mut usize| -> &[u8] {
-        let start = *pos;
-        while *pos < data.len() && data[*pos] != 0 {
-            *pos += 1;
-        }
-        let s = &data[start..*pos];
-        if *pos < data.len() {
-            *pos += 1; // skip the terminating NUL
-        }
-        s
+        let rest = data.get(*pos..).unwrap_or_default();
+        let len = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
+        *pos += len + usize::from(len < rest.len());
+        rest.get(..len).unwrap_or_default()
     };
 
     let mut pairs = Vec::new();
     let mut pos = offset;
-    while pos + 4 <= data.len() && data[pos..pos + 4].iter().any(|&b| b != 0) {
+    while data
+        .get(pos..pos + 4)
+        .is_some_and(|word| word.iter().any(|&b| b != 0))
+    {
         let from = String::from_utf8_lossy(read_cstr(&mut pos)).into_owned();
         let to = String::from_utf8_lossy(read_cstr(&mut pos)).into_owned();
         if from.is_empty() {
@@ -463,16 +477,16 @@ fn build_groups(data: &[u8], rules_offset: usize) -> Result<Groups, Error> {
     let mut g = Groups::default();
     let mut n_groups2 = 0usize;
 
-    let rules = &data[rules_offset..];
+    let rules = data.get(rules_offset..).unwrap_or_default();
     let mut pos = 0usize; // offset into `rules` (relative to rules_offset)
 
     // If there are no rules at all, the file just starts with RULE_GROUP_END.
-    if rules.is_empty() || rules[pos] == RULE_GROUP_END {
+    if matches!(rules.first(), None | Some(&RULE_GROUP_END)) {
         return Ok(g);
     }
 
-    while pos < rules.len() && rules[pos] != 0 {
-        if rules[pos] != RULE_GROUP_START {
+    while rules.get(pos).is_some_and(|&b| b != 0) {
+        if rules.get(pos) != Some(&RULE_GROUP_START) {
             return Err(Error::InvalidData(format!(
                 "bad rules data: expected RULE_GROUP_START at offset {}",
                 rules_offset + pos
@@ -499,7 +513,7 @@ fn build_groups(data: &[u8], rules_offset: usize) -> Result<Groups, Error> {
             g.replace_chars = Some(aligned);
             // skip forward until RULE_GROUP_END
             pos = aligned - rules_offset;
-            while pos < rules.len() && rules[pos] != RULE_GROUP_END {
+            while rules.get(pos).is_some_and(|&b| b != RULE_GROUP_END) {
                 pos += 1;
             }
             pos += 1; // skip RULE_GROUP_END
@@ -521,13 +535,13 @@ fn build_groups(data: &[u8], rules_offset: usize) -> Result<Groups, Error> {
                 (idx_byte - b'A') as usize
             };
             pos += 2;
-            if ix < N_LETTER_GROUPS {
-                g.letter_groups[ix] = Some(rules_offset + pos);
+            if let Some(slot) = g.letter_groups.get_mut(ix) {
+                *slot = Some(rules_offset + pos);
             }
         } else {
             // Regular group: name string followed by \0
             let name_start = pos;
-            while pos < rules.len() && rules[pos] != 0 {
+            while rules.get(pos).is_some_and(|&b| b != 0) {
                 pos += 1;
             }
             if pos >= rules.len() {
@@ -536,38 +550,35 @@ fn build_groups(data: &[u8], rules_offset: usize) -> Result<Groups, Error> {
                     rules_offset + name_start
                 )));
             }
-            let name_len = pos - name_start;
-            let c = rules[name_start]; // first byte of group name
-            let c2 = if name_len >= 2 {
-                rules[name_start + 1]
-            } else {
-                0
-            };
+            let name = rules.get(name_start..pos).unwrap_or_default();
+            let c = name.first().copied().unwrap_or(0);
+            let c2 = name.get(1).copied().unwrap_or(0);
             pos += 1; // skip the \0
 
             // abs offset of first rule for this group
             let rule_abs = rules_offset + pos;
 
-            match name_len {
-                0 => {
-                    g.groups1[0] = Some(rule_abs);
-                }
-                1 => {
-                    g.groups1[c as usize] = Some(rule_abs);
+            match name.len() {
+                0 | 1 => {
+                    if let Some(slot) = g.groups1.get_mut(usize::from(c)) {
+                        *slot = Some(rule_abs);
+                    }
                 }
                 _ if c == 1 => {
                     // groups3 indexed by c2-1
-                    let idx = c2.wrapping_sub(1) as usize;
-                    if idx < 128 {
-                        g.groups3[idx] = Some(rule_abs);
+                    if let Some(slot) = g.groups3.get_mut(usize::from(c2.wrapping_sub(1))) {
+                        *slot = Some(rule_abs);
                     }
                 }
                 _ => {
                     // Two-letter group
-                    if g.groups2_start[c as usize] == 255 {
-                        g.groups2_start[c as usize] = n_groups2 as u8;
+                    let ix = usize::from(c);
+                    if let Some(start) = g.groups2_start.get_mut(ix).filter(|s| **s == 255) {
+                        *start = u8::try_from(n_groups2).unwrap_or(u8::MAX);
                     }
-                    g.groups2_count[c as usize] = g.groups2_count[c as usize].saturating_add(1);
+                    if let Some(count) = g.groups2_count.get_mut(ix) {
+                        *count = count.saturating_add(1);
+                    }
                     let key = (c as u16) | ((c2 as u16) << 8);
                     if n_groups2 < N_RULE_GROUP2 {
                         g.groups2.push(Group2Entry {
@@ -582,8 +593,8 @@ fn build_groups(data: &[u8], rules_offset: usize) -> Result<Groups, Error> {
 
         // Skip over all rules in this group until RULE_GROUP_END
         // Each rule is a null-terminated string.
-        while pos < rules.len() && rules[pos] != RULE_GROUP_END {
-            while pos < rules.len() && rules[pos] != 0 {
+        while rules.get(pos).is_some_and(|&b| b != RULE_GROUP_END) {
+            while rules.get(pos).is_some_and(|&b| b != 0) {
                 pos += 1;
             }
             pos += 1; // skip the \0 terminator of this rule
@@ -656,9 +667,7 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
 
             fn set_bits(bits: &mut [u8; 256], indices: &[usize], group: u8) {
                 for &idx in indices {
-                    if idx < 256 {
-                        bits[idx] |= 1 << group;
-                    }
+                    or_bits(bits, idx, 1 << group);
                 }
             }
 
@@ -701,13 +710,13 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
             // group "κόκκινη" read `k'okin,i` instead of `k'ocin,i`.
             fn set(bits: &mut [u8; 256], offsets: &[usize], group: u8) {
                 for &idx in offsets {
-                    bits[idx] |= 1 << group;
+                    or_bits(bits, idx, 1 << group);
                 }
                 // The rules match lower-case text, but accept the capitals too:
                 // in Greek they sit 0x20 below their lower-case form.
                 for &idx in offsets {
-                    if idx >= 0x20 {
-                        bits[idx - 0x20] |= 1 << group;
+                    if let Some(capital) = idx.checked_sub(0x20) {
+                        or_bits(bits, capital, 1 << group);
                     }
                 }
             }
@@ -738,10 +747,10 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
                 0x51, 0x52, 0x53, 0x54, 0x56,
             ];
             for &ix in KA_VOWELS {
-                bits[ix] |= 0x81;
+                or_bits(&mut bits, ix, 0x81);
             }
             for &ix in KA_CONSONANTS {
-                bits[ix] |= 1 << 2;
+                or_bits(&mut bits, ix, 1 << 2);
             }
         }
         "hy" => {
@@ -754,36 +763,17 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
                 0x54, 0x56,
             ];
             for &ix in VOWELS {
-                bits[ix] |= (1 << 0) | (1 << 7);
+                or_bits(&mut bits, ix, (1 << 0) | (1 << 7));
             }
             for &ix in CONSONANTS {
-                bits[ix] |= (1 << 1) | (1 << 2);
+                or_bits(&mut bits, ix, (1 << 1) | (1 << 2));
             }
-            bits[0x45] |= 1 << 2;
+            or_bits(&mut bits, 0x45, 1 << 2);
         }
         "hi" | "mr" | "ne" | "bn" | "as" | "bpy" | "pa" | "gu" | "or" | "ta" | "te" | "kn"
         | "ml" => {
-            // Indic scripts share the ISCII-derived layout, so the built-in
-            // groups apply at the same *offset-relative* positions regardless of
-            // script.  Groups (from the espeak `*_rules`): A = vowel letters +
-            // signs, B = signs + virama, C = consonants, Y = vowels + signs.
-            // Group **B** is the key — a consonant followed by group B drops its
-            // inherent vowel, which makes conjuncts (`स्त`) collapse correctly.
-            // The table is indexed by `(codepoint - offset) & 0x7f`, and all
-            // Indic offsets are the block start, so index = position within block.
-            let set = |bits: &mut [u8; 256], lo: usize, hi: usize, group: u8| {
-                for b in &mut bits[lo..=hi] {
-                    *b |= 1 << group;
-                }
-            };
-            set(&mut bits, 0x15, 0x39, 2); // consonants → C
-            set(&mut bits, 0x58, 0x5F, 2); // nukta consonant forms → C
-            set(&mut bits, 0x05, 0x14, 0); // independent vowels → A
-            set(&mut bits, 0x05, 0x14, 6); //                       + Y
-            set(&mut bits, 0x3E, 0x4C, 0); // dependent vowel signs → A
-            set(&mut bits, 0x3E, 0x4C, 1); //                        + B
-            set(&mut bits, 0x3E, 0x4C, 6); //                        + Y
-            bits[0x4D] |= 1 << 1; // virama → B (suppresses inherent vowel)
+            set_indic_letters(&mut bits);
+            add_indic_language_letters(&mut bits, lang);
         }
         "si" => {
             // Sinhala (own block, offset 0x0D80).  Same abugida mechanism as the
@@ -791,37 +781,38 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
             // vowel sign or the virama/al-lakuna) drops its inherent vowel; the
             // si_rules key the drop on group B (`ක (B → k`).  Layout differs
             // from ISCII, so the positions are Sinhala-specific.
-            let set = |bits: &mut [u8; 256], lo: usize, hi: usize, group: u8| {
-                for b in &mut bits[lo..=hi] {
-                    *b |= 1 << group;
-                }
-            };
-            set(&mut bits, 0x1A, 0x46, 2); // consonants ක–ෆ → C
-            set(&mut bits, 0x05, 0x16, 0); // independent vowels අ–ඖ → A
-            set(&mut bits, 0x4F, 0x5F, 1); // dependent vowel signs → B
-            set(&mut bits, 0x4F, 0x5F, 0); //                        + A
-            set(&mut bits, 0x72, 0x73, 1); // vocalic rr/ll signs → B
-            bits[0x4A] |= 1 << 1; // virama (al-lakuna) → B
+            set_letter_bits_range(&mut bits, LETTERGP_C, 0x1A, 0x46); // consonants ක–ෆ
+            set_letter_bits_range(&mut bits, LETTERGP_A, 0x05, 0x16); // independent vowels අ–ඖ
+            set_letter_bits_range(&mut bits, LETTERGP_B, 0x4F, 0x5F); // dependent vowel signs
+            set_letter_bits_range(&mut bits, LETTERGP_A, 0x4F, 0x5F);
+            set_letter_bits_range(&mut bits, LETTERGP_B, 0x72, 0x73); // vocalic rr/ll signs
+            or_bits(&mut bits, 0x4A, 1 << LETTERGP_B); // virama (al-lakuna)
         }
         _ => {
             // Latin/default: use the English letter bits
             let en = crate::translate::english_letter_bits();
             bits.copy_from_slice(en.as_slice());
             if letter_bits_offset_for(lang) > 0 {
-                bits[usize::from(b'A')..=usize::from(b'Z')].fill(0);
+                bits.iter_mut()
+                    .take(usize::from(b'Z') + 1)
+                    .skip(usize::from(b'A'))
+                    .for_each(|b| *b = 0);
             }
             if lang == "en" {
                 for &c in b"aeiouy" {
-                    bits[c as usize] |= 1 << 6;
-                    bits[c.to_ascii_uppercase() as usize] |= 1 << 6;
+                    or_bits(&mut bits, usize::from(c), 1 << 6);
+                    or_bits(&mut bits, usize::from(c.to_ascii_uppercase()), 1 << 6);
                 }
             }
             latin_vowel_letters(lang)
                 .iter()
                 .for_each(|&c| set_letter_vowel(&mut bits, c));
             if lang.split(['-', '_']).next() == Some("sl") {
-                bits[usize::from(b'r')] |= 0x80;
+                or_bits(&mut bits, usize::from(b'r'), 0x80);
             }
+            latin_group_overrides(lang)
+                .iter()
+                .for_each(|&(group, letters)| override_letter_group(&mut bits, group, letters));
         }
     }
 
@@ -829,6 +820,50 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
 }
 
 /// Letters promoted to vowels for lang (see set_letter_vowel); empty for languages with none.
+fn set_letter_bits_range(bits: &mut [u8; 256], group: usize, first: usize, last: usize) {
+    bits.iter_mut()
+        .take(last + 1)
+        .skip(first)
+        .for_each(|b| *b |= 1 << group);
+}
+
+fn set_letter_bits(bits: &mut [u8; 256], group: usize, letters: &[usize]) {
+    letters
+        .iter()
+        .for_each(|&ix| set_letter_bits_range(bits, group, ix, ix));
+}
+
+/// Port of `SetIndicLetters()` in `tr_languages.c`.
+fn set_indic_letters(bits: &mut [u8; 256]) {
+    const CONSONANTS2: &[usize] = &[
+        0x02, 0x03, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x7b, 0x7c, 0x7e, 0x7f,
+    ];
+    const VOWELS2: &[usize] = &[0x60, 0x61, 0x55, 0x56, 0x57, 0x62, 0x63];
+    set_letter_bits_range(bits, LETTERGP_A, 0x04, 0x14);
+    set_letter_bits_range(bits, LETTERGP_A, 0x3e, 0x4d);
+    set_letter_bits(bits, LETTERGP_A, VOWELS2);
+    set_letter_bits_range(bits, LETTERGP_B, 0x3e, 0x4d);
+    set_letter_bits(bits, LETTERGP_B, VOWELS2);
+    set_letter_bits_range(bits, LETTERGP_C, 0x15, 0x39);
+    set_letter_bits(bits, LETTERGP_C, CONSONANTS2);
+    set_letter_bits_range(bits, LETTERGP_Y, 0x04, 0x14);
+    set_letter_bits_range(bits, LETTERGP_Y, 0x3e, 0x4c);
+    set_letter_bits(bits, LETTERGP_Y, VOWELS2);
+}
+
+/// The groups `SelectTranslator()` adds after `SetIndicLetters()`.
+fn add_indic_language_letters(bits: &mut [u8; 256], lang: &str) {
+    match lang {
+        "bn" | "as" | "bpy" => {
+            set_letter_bits_range(bits, LETTERGP_B, 0x01, 0x01);
+            set_letter_bits_range(bits, LETTERGP_F, 0x3e, 0x4c);
+            set_letter_bits(bits, LETTERGP_C, &[0x70, 0x71]);
+        }
+        "ta" | "kn" | "ml" | "te" => set_letter_bits_range(bits, LETTERGP_B, 0x4e, 0x4e),
+        _ => {}
+    }
+}
+
 fn latin_vowel_letters(lang: &str) -> &'static [u8] {
     let primary = lang.split(['-', '_']).next().unwrap_or(lang);
     match primary {
@@ -840,12 +875,40 @@ fn latin_vowel_letters(lang: &str) -> &'static [u8] {
     }
 }
 
+/// The letter groups that C `SetupTranslator` replaces for lang after setting the default Latin
+/// ones (`ResetLetterBits`, then `SetLetterBits`).
+fn latin_group_overrides(lang: &str) -> &'static [(u8, &'static [u8])] {
+    match lang.split(['-', '_']).next().unwrap_or(lang) {
+        "cs" | "sk" => &[(5, b"bdgjlmnrvwzaeiouy")],
+        "is" => &[(4, b"kpst"), (3, b"jvr")],
+        "pt" => &[(1, b"bcdfgjkmnpqstvxz")],
+        _ => &[],
+    }
+}
+
+/// Clears group from every letter, then sets it for letters only.
+fn override_letter_group(bits: &mut [u8; 256], group: u8, letters: &[u8]) {
+    bits.iter_mut().for_each(|b| *b &= !(1 << group));
+    for &c in letters {
+        if let Some(b) = bits.get_mut(usize::from(c)) {
+            *b |= 1 << group;
+        }
+    }
+}
+
 /// Makes c (either case) a vowel: sets groups A and VOWEL2, clears all other groups, keeps front-vowel group Y.
 fn set_letter_vowel(bits: &mut [u8; 256], c: u8) {
     [c, c.to_ascii_uppercase()].iter().for_each(|&ch| {
-        let slot = &mut bits[usize::from(ch)];
-        *slot = (*slot & 0x40) | 0x81;
+        if let Some(slot) = bits.get_mut(usize::from(ch)) {
+            *slot = (*slot & 0x40) | 0x81;
+        }
     });
+}
+
+fn or_bits(bits: &mut [u8; 256], ix: usize, mask: u8) {
+    if let Some(b) = bits.get_mut(ix) {
+        *b |= mask;
+    }
 }
 
 #[cfg(test)]

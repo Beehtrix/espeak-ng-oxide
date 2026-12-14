@@ -220,6 +220,7 @@ mod tests {
             markup: Some(MarkupReport {
                 lines: Vec::new(),
                 uri_calls: Vec::new(),
+                replaced: Vec::new(),
                 tone_flags: None,
                 clause_tone_flags: vec![None; switched.len()],
                 voice_switched: switched.iter().any(|&s| s),

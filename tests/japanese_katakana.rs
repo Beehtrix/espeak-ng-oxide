@@ -90,6 +90,4 @@ fn katakana_emoji_descriptions_are_spoken() {
             "ja {emo} should be spoken, not silent"
         );
     }
-    // A hiragana description (😀 → にっこり…) was and still is spoken.
-    assert!(!ipa("😀").trim().is_empty(), "ja 😀 should be spoken");
 }

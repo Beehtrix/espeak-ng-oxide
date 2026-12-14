@@ -31,6 +31,8 @@ const VOICES: &[(&str, &str)] = &[
     ("ps2", "name kwps2\nlanguage en\npitch 100 160\nspeed 120\nintonation 2\n"),
     ("clar1", "name kwclar1\nlanguage en\nclarity -1\n"),
     ("clar2", "name kwclar2\nlanguage en\nclarity -2\n"),
+    ("echo", "name kwecho\nlanguage en\necho 250 30\n"),
+    ("echo2", "name kwecho2\nlanguage en\necho 300 80\n"),
 ];
 
 const TEXT: &str = "The quick brown fox jumps over the lazy dog.";
@@ -42,6 +44,8 @@ const CASES: &[(&str, usize, u64)] = &[
     ("kw/fx", 61855, 0x9e54753aab2657b3),
     ("kw/br", 61402, 0x18fe0842c16f2688),
     ("kw/ps2", 51240, 0x07aa1a0aafb9bc5c),
+    ("kw/echo", 62228, 0x1166682a7ac09358),
+    ("kw/echo2", 62228, 0x07fa774e7e7d9e5f),
 ];
 
 fn link_entries(from: &Path, to: &Path, skip: &str) {

@@ -20,8 +20,8 @@
 //! This replaces the port's earlier approximation — a single falling
 //! declination across the whole utterance with a rising tail for questions —
 //! which had no notion of syllables, stress or tunes.
-
 use super::envelopes::ENVELOPE_DATA;
+use crate::cast::sat;
 
 /// Stress levels, as `intonation.c` uses them.
 const SECONDARY: u8 = 3;
@@ -40,7 +40,10 @@ const MIN_DROP: [i32; 8] = [6, 7, 9, 9, 20, 20, 20, 25];
 const DROPS_0: [i32; 8] = [9, 9, 16, 16, 16, 23, 55, 32];
 
 fn drop_for(stress: u8) -> i32 {
-    DROPS_0[usize::from(stress).min(DROPS_0.len() - 1)]
+    DROPS_0
+        .get(usize::from(stress).min(DROPS_0.len() - 1))
+        .copied()
+        .unwrap_or(0)
 }
 
 // Overflow tables: 64ths of the body pitch range.
@@ -400,7 +403,7 @@ pub fn parse_tunes(data: &[u8]) -> Vec<Tune> {
                 .take_while(|&&b| b != 0)
                 .map(|&b| b as char)
                 .collect(),
-            head_extend: std::array::from_fn(|i| t[16 + i] as i8),
+            head_extend: std::array::from_fn(|i| t.get(16 + i).map_or(0, |&b| b as i8)),
             prehead_start: t[24],
             prehead_end: t[25],
             stressed_env: t[26],
@@ -411,8 +414,8 @@ pub fn parse_tunes(data: &[u8]) -> Vec<Tune> {
             head_last: t[33],
             head_max_steps: t[34] as i32,
             n_head_extend: t[35] as usize,
-            unstr_start: std::array::from_fn(|i| t[36 + i] as i8),
-            unstr_end: std::array::from_fn(|i| t[39 + i] as i8),
+            unstr_start: std::array::from_fn(|i| t.get(36 + i).map_or(0, |&b| b as i8)),
+            unstr_end: std::array::from_fn(|i| t.get(39 + i).map_or(0, |&b| b as i8)),
             nucleus0_env: t[42],
             nucleus0_max: t[43] as i32,
             nucleus0_min: t[44] as i32,
@@ -453,9 +456,11 @@ impl Syllable {
     /// of the span and 255 the top — `env_fall` therefore starts at 255 and ends
     /// at 0, giving a falling contour.
     pub fn pitch_at(&self, t: f64) -> f64 {
-        let env = ENVELOPE_DATA[(self.env as usize).min(ENVELOPE_DATA.len() - 1)];
-        let ix = ((t.clamp(0.0, 1.0) * 127.0).round() as usize).min(127);
-        let frac = env[ix] as f64 / 255.0;
+        let ix = sat::<f64, usize>((t.clamp(0.0, 1.0) * 127.0).round()).min(127);
+        let frac = ENVELOPE_DATA
+            .get((self.env as usize).min(ENVELOPE_DATA.len() - 1))
+            .and_then(|env| env.get(ix))
+            .map_or(0.0, |&e| f64::from(e) / 255.0);
         let lo = self.pitch1.min(self.pitch2) as f64;
         let hi = self.pitch1.max(self.pitch2) as f64;
         lo + (hi - lo) * frac
@@ -542,10 +547,12 @@ pub(crate) fn count_pitch_vowels(
         tone_posn2 = end;
     } else if let Some(lp) = last_primary {
         if end == clause_end {
-            syls[lp].stress = PRIMARY_LAST;
+            if let Some(syl) = syls.get_mut(lp) {
+                syl.stress = PRIMARY_LAST;
+            }
         }
-    } else if tone_posn < syls.len() {
-        syls[tone_posn].stress = PRIMARY_LAST;
+    } else if let Some(syl) = syls.get_mut(tone_posn) {
+        syl.stress = PRIMARY_LAST;
     }
 
     Layout {
@@ -557,11 +564,9 @@ pub(crate) fn count_pitch_vowels(
 }
 
 /// `count_increments()` — primary stresses up to the tonic syllable.
-fn count_increments(syls: &[Syllable], mut ix: usize, end_ix: usize, min_stress: u8) -> i32 {
+fn count_increments(syls: &[Syllable], ix: usize, end_ix: usize, min_stress: u8) -> i32 {
     let mut count = 0;
-    while ix < end_ix {
-        let stress = syls[ix].stress;
-        ix += 1;
+    for stress in syls.iter().take(end_ix).skip(ix).map(|s| s.stress) {
         if stress >= PRIMARY_LAST {
             break;
         }
@@ -574,14 +579,12 @@ fn count_increments(syls: &[Syllable], mut ix: usize, end_ix: usize, min_stress:
 
 /// `CountUnstressed()`.
 fn count_unstressed(syls: &[Syllable], start: usize, end: usize, limit: u8) -> i32 {
-    let mut ix = start;
-    while ix <= end && ix < syls.len() {
-        if syls[ix].stress >= limit {
-            break;
-        }
-        ix += 1;
-    }
-    (ix - start) as i32
+    sat(syls
+        .iter()
+        .take(end.saturating_add(1))
+        .skip(start)
+        .take_while(|s| s.stress < limit)
+        .count())
 }
 
 /// `SetPitchGradient()` — a linear pitch change over a run of syllables, used
@@ -593,7 +596,7 @@ fn set_pitch_gradient(
     start_pitch: i32,
     end_pitch: i32,
 ) {
-    let n_increments = end_ix as i32 - start_ix as i32;
+    let n_increments = sat::<usize, i32>(end_ix) - sat::<usize, i32>(start_ix);
     if n_increments <= 0 {
         return;
     }
@@ -603,21 +606,22 @@ fn set_pitch_gradient(
     }
     let mut pitch = start_pitch * 256;
 
-    for ix in start_ix..end_ix.min(syls.len()) {
-        let stress = syls[ix].stress as usize;
+    for syl in syls.iter_mut().take(end_ix).skip(start_ix) {
+        let stress = syl.stress as usize;
         if increment > 0 {
-            set_pitch(&mut syls[ix], pitch / 256, -(increment / 256));
+            set_pitch(syl, pitch / 256, -(increment / 256));
             pitch += increment;
         } else {
             let mut drop = -(increment / 256);
-            if drop < MIN_DROP[stress.min(7)] {
-                drop = MIN_DROP[stress.min(7)];
+            let min_drop = MIN_DROP.get(stress.min(7)).copied().unwrap_or(0);
+            if drop < min_drop {
+                drop = min_drop;
             }
             pitch += increment;
             if drop > 18 {
                 drop = 18;
             }
-            set_pitch(&mut syls[ix], pitch / 256, drop);
+            set_pitch(syl, pitch / 256, drop);
         }
     }
 }
@@ -633,8 +637,10 @@ fn set_head_intonation(
     let head_final = head_final_index(syls, tune, syl_ix, end_ix);
     let mut head = HeadState::new(tune, end_ix);
 
-    while syl_ix < end_ix && syl_ix < syls.len() {
-        let stress = syls[syl_ix].stress;
+    while syl_ix < end_ix {
+        let Some(stress) = syls.get(syl_ix).map(|s| s.stress) else {
+            break;
+        };
         if head.initial || stress >= 4 {
             head.step_pitch(syls, tune, syl_ix, head_final, stress);
         }
@@ -652,7 +658,7 @@ fn head_final_index(syls: &[Syllable], tune: &Tune, syl_ix: usize, end_ix: usize
     }
     (syl_ix..end_ix)
         .rev()
-        .find(|&ix| syls[ix].stress >= 4)
+        .find(|&ix| syls.get(ix).is_some_and(|s| s.stress >= 4))
         .unwrap_or(end_ix)
 }
 
@@ -738,7 +744,10 @@ impl HeadState {
     }
 
     fn overflow_pitch(&mut self, tune: &Tune) {
-        let extend = tune.head_extend[self.overflow_ix.min(7)] as i32;
+        let extend = tune
+            .head_extend
+            .get(self.overflow_ix.min(7))
+            .map_or(0, |&e| i32::from(e));
         self.pitch = (tune.head_end as i32 * 256) + (self.pitch_range_abs * extend) / 64;
         self.overflow_ix += 1;
         if tune.n_head_extend == 0 || self.overflow_ix >= tune.n_head_extend {
@@ -753,25 +762,31 @@ impl HeadState {
         syl_ix: usize,
         stress: u8,
     ) {
+        if stress >= HEAD_SECONDARY {
+            self.restart_unstressed_run(syls, syl_ix);
+        }
+        let Some(syl) = syls.get_mut(syl_ix) else {
+            return;
+        };
         if stress >= PRIMARY {
-            self.restart_unstressed_run(syls, syl_ix);
-            syls[syl_ix].stress = PRIMARY_STRESSED;
-            syls[syl_ix].env = tune.stressed_env;
-            set_pitch(&mut syls[syl_ix], self.pitch / 256, tune.stressed_drop);
+            syl.stress = PRIMARY_STRESSED;
+            syl.env = tune.stressed_env;
+            set_pitch(syl, self.pitch / 256, tune.stressed_drop);
         } else if stress >= HEAD_SECONDARY {
-            self.restart_unstressed_run(syls, syl_ix);
-            set_pitch(&mut syls[syl_ix], self.pitch / 256, drop_for(stress));
+            set_pitch(syl, self.pitch / 256, drop_for(stress));
         } else {
+            let unstr_start = tune
+                .unstr_start
+                .get(self.stage)
+                .map_or(0, |&v| i32::from(v));
+            let unstr_end = tune.unstr_end.get(self.stage).map_or(0, |&v| i32::from(v));
             let unstressed_inc = if self.n_unstressed > 1 {
-                (tune.unstr_end[self.stage] as i32 - tune.unstr_start[self.stage] as i32)
-                    / (self.n_unstressed - 1)
+                (unstr_end - unstr_start) / (self.n_unstressed - 1)
             } else {
                 0
             };
-            let base = self.pitch / 256
-                + tune.unstr_start[self.stage] as i32
-                + unstressed_inc * self.unstressed_ix;
-            set_pitch(&mut syls[syl_ix], base, drop_for(stress));
+            let base = self.pitch / 256 + unstr_start + unstressed_inc * self.unstressed_ix;
+            set_pitch(syl, base, drop_for(stress));
             self.unstressed_ix += 1;
         }
     }
@@ -808,8 +823,10 @@ fn calc_pitch_segment(
         (true, th.n_overflow, th.overflow)
     };
 
-    while ix < end_ix && ix < syls.len() {
-        let stress = syls[ix].stress;
+    while ix < end_ix {
+        let Some(stress) = syls.get(ix).map(|s| s.stress) else {
+            break;
+        };
 
         if initial || stress >= min_stress {
             if initial || stress == 5 {
@@ -829,7 +846,11 @@ fn calc_pitch_segment(
                 pitch += increment;
             } else {
                 pitch = (th.body_end as i32 * 256)
-                    + (pitch_range_abs * overflow_tab[overflow.min(4)] as i32) / 64;
+                    + (pitch_range_abs
+                        * overflow_tab
+                            .get(overflow.min(4))
+                            .map_or(0, |&o| i32::from(o)))
+                        / 64;
                 overflow += 1;
                 if overflow >= n_overflow {
                     overflow = 0;
@@ -839,16 +860,22 @@ fn calc_pitch_segment(
             n_steps -= 1;
         }
 
+        let prev_stressed = ix
+            .checked_sub(1)
+            .and_then(|p| syls.get(p))
+            .is_some_and(|s| (s.stress & 0x3f) >= SECONDARY);
+        let Some(syl) = syls.get_mut(ix) else {
+            break;
+        };
         if stress >= PRIMARY {
-            syls[ix].stress = PRIMARY_STRESSED;
-            set_pitch(&mut syls[ix], pitch / 256, drop_for(stress));
+            syl.stress = PRIMARY_STRESSED;
+            set_pitch(syl, pitch / 256, drop_for(stress));
         } else if stress >= SECONDARY {
-            set_pitch(&mut syls[ix], pitch / 256, drop_for(stress));
+            set_pitch(syl, pitch / 256, drop_for(stress));
         } else {
             // unstressed: drop the pitch if the previous syllable was stressed
-            let prev_stressed = ix > 0 && (syls[ix - 1].stress & 0x3f) >= SECONDARY;
             let base = pitch / 256 - if prev_stressed { th.body_lower_u } else { 0 };
-            set_pitch(&mut syls[ix], base, drop_for(stress));
+            set_pitch(syl, base, drop_for(stress));
         }
 
         ix += 1;
@@ -882,23 +909,23 @@ pub(crate) fn calc_pitches_tune(
 
     let tone_pitch_env = if layout.number_tail == 0 {
         let drop = tune.nucleus0_max - tune.nucleus0_min;
-        if ix < syls.len() {
-            set_pitch(&mut syls[ix], tune.nucleus0_min, drop);
+        if let Some(syl) = syls.get_mut(ix) {
+            set_pitch(syl, tune.nucleus0_min, drop);
         }
         tune.nucleus0_env
     } else {
         let drop = tune.nucleus1_max - tune.nucleus1_min;
-        if ix < syls.len() {
-            set_pitch(&mut syls[ix], tune.nucleus1_min, drop);
+        if let Some(syl) = syls.get_mut(ix) {
+            set_pitch(syl, tune.nucleus1_min, drop);
         }
         tune.nucleus1_env
     };
     ix += 1;
 
-    if layout.tone_posn < syls.len() {
-        syls[layout.tone_posn].env = tone_pitch_env;
-        if syls[layout.tone_posn].stress == PRIMARY {
-            syls[layout.tone_posn].stress = PRIMARY_STRESSED;
+    if let Some(syl) = syls.get_mut(layout.tone_posn) {
+        syl.env = tone_pitch_env;
+        if syl.stress == PRIMARY {
+            syl.stress = PRIMARY_STRESSED;
         }
     }
 
@@ -915,8 +942,14 @@ pub(crate) fn calc_pitches_table(
     layout: &Layout,
     no_tonic: bool,
 ) -> u8 {
-    let th = &TONE_HEAD_TABLE[tune_number.min(TONE_HEAD_TABLE.len() - 1)];
-    let tn = &TONE_NUCLEUS_TABLE[tune_number.min(TONE_NUCLEUS_TABLE.len() - 1)];
+    let (Some(th), Some(tn)) = (
+        TONE_HEAD_TABLE.get(tune_number).or(TONE_HEAD_TABLE.last()),
+        TONE_NUCLEUS_TABLE
+            .get(tune_number)
+            .or(TONE_NUCLEUS_TABLE.last()),
+    ) else {
+        return 0;
+    };
     let continuing = start > 0;
 
     let mut ix = start;
@@ -934,27 +967,29 @@ pub(crate) fn calc_pitches_table(
         return 0;
     }
 
-    if tn.flags & T_EMPH != 0 && ix < syls.len() {
-        syls[ix].flags |= SYL_EMPHASIS;
+    if tn.flags & T_EMPH != 0 {
+        if let Some(syl) = syls.get_mut(ix) {
+            syl.flags |= SYL_EMPHASIS;
+        }
     }
 
     let tone_pitch_env = if layout.number_tail == 0 {
-        if ix < syls.len() {
-            set_pitch(&mut syls[ix], tn.tonic_min0, tn.tonic_max0 - tn.tonic_min0);
+        if let Some(syl) = syls.get_mut(ix) {
+            set_pitch(syl, tn.tonic_min0, tn.tonic_max0 - tn.tonic_min0);
         }
         tn.pitch_env0
     } else {
-        if ix < syls.len() {
-            set_pitch(&mut syls[ix], tn.tonic_min1, tn.tonic_max1 - tn.tonic_min1);
+        if let Some(syl) = syls.get_mut(ix) {
+            set_pitch(syl, tn.tonic_min1, tn.tonic_max1 - tn.tonic_min1);
         }
         tn.pitch_env1
     };
     ix += 1;
 
-    if layout.tone_posn < syls.len() {
-        syls[layout.tone_posn].env = tone_pitch_env;
-        if syls[layout.tone_posn].stress == PRIMARY {
-            syls[layout.tone_posn].stress = PRIMARY_STRESSED;
+    if let Some(syl) = syls.get_mut(layout.tone_posn) {
+        syl.env = tone_pitch_env;
+        if syl.stress == PRIMARY {
+            syl.stress = PRIMARY_STRESSED;
         }
     }
 
@@ -1006,7 +1041,10 @@ pub fn tone_for_clause(intonation_group: usize, clause_type: usize) -> usize {
     } else {
         intonation_group
     };
-    PUNCT_TO_TONE[group][clause_type.min(5)] as usize
+    PUNCT_TO_TONE
+        .get(group)
+        .and_then(|row| row.get(clause_type.min(5)))
+        .map_or(0, |&t| usize::from(t))
 }
 
 /// `pitch_adjust_tab[]` — how the user's pitch parameter (0–100, default 50)
@@ -1034,7 +1072,8 @@ pub fn pitch_to_hz(value: f64, voice_pitch_base_hz: f64, voice_pitch_range: f64)
 /// <pitch2>` line (default `82 118` → 73 Hz), scaled by `pitch_adjust_tab`.
 pub fn base_pitch_hz(voice_pitch1: f64, user_pitch: u32) -> f64 {
     let ix = (user_pitch as usize).min(PITCH_ADJUST_TAB.len() - 1);
-    (voice_pitch1 - 9.0) * PITCH_ADJUST_TAB[ix] as f64 / 128.0
+    let adjust = PITCH_ADJUST_TAB.get(ix).map_or(128.0, |&a| f64::from(a));
+    (voice_pitch1 - 9.0) * adjust / 128.0
 }
 
 #[cfg(test)]

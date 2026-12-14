@@ -1,5 +1,4 @@
 //! `SetSpeed` from `setlengths.c` (without libsonic).
-
 use super::voice::WVoice;
 
 const RATE_MIN: i32 = 80;
@@ -62,10 +61,17 @@ impl Default for Speed {
     }
 }
 
+fn table_at(table: &[u8], ix: i32) -> i32 {
+    usize::try_from(ix)
+        .ok()
+        .and_then(|ix| table.get(ix))
+        .map_or(0, |&v| i32::from(v))
+}
+
 fn speed_multiplier(wpm: i32) -> (i32, i32) {
     let wpm = wpm.min(RATE_MAX);
     let wpm2 = wpm.clamp(RATE_MIN, 359);
-    let mut x = SPEED_LOOKUP[(wpm2 - RATE_MIN) as usize] as i32;
+    let mut x = table_at(&SPEED_LOOKUP, wpm2 - RATE_MIN);
     if wpm >= 380 {
         x = 7;
     }
@@ -122,7 +128,7 @@ impl Speed {
             128 + (128 * s1) / 130
         };
         if wpm >= 350 {
-            self.wav_factor = WAV_FACTOR_350[(wpm - 350) as usize] as i32;
+            self.wav_factor = table_at(&WAV_FACTOR_350, wpm - 350);
         }
         if wpm >= 390 {
             self.min_sample_len = RATE_MAX - (wpm - 400) / 2;
@@ -142,7 +148,7 @@ impl Speed {
         } else if wpm > 374 {
             self.pause_factor = 14;
         } else if wpm > 350 {
-            self.pause_factor = PAUSE_FACTOR_350[(wpm - 350) as usize] as i32;
+            self.pause_factor = table_at(&PAUSE_FACTOR_350, wpm - 350);
         }
         self.clause_pause_factor = self.pause_factor.max(16);
     }

@@ -2,7 +2,6 @@
 //! one-letter words is a run of dotted initials, which C copies without the dots into the first
 //! word and spells (`a . b` is `ab`).  C tries it only when no multi-word list entry matched the
 //! first letter.
-
 use super::Token;
 
 /// C copies the letters into `word_buf[80]` and gives up on a run that does not fit.
@@ -83,8 +82,9 @@ pub(super) fn clause_words(tokens: &[Token], from: usize) -> Vec<(usize, &str)> 
 /// A dot right behind a word, with at most embedded commands between, that C's clause text
 /// keeps as a word of its own (the dot after a command is not blanked, translate.c:1513).
 fn follows_word(tokens: &[Token], dot: usize) -> bool {
-    tokens[..dot]
+    tokens
         .iter()
+        .take(dot)
         .rev()
         .find(|t| !matches!(t, Token::Embedded(_)))
         .is_some_and(|t| matches!(t, Token::Word(_)))

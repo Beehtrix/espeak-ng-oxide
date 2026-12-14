@@ -2,6 +2,7 @@
 //! `synthesize.c` / `synthdata.c`: the clause phoneme list becomes a queue of
 //! wavegen commands.
 
+use crate::cast::{sat, wrap_i16, wrap_u8};
 use std::collections::HashMap;
 
 use super::phlist::ClauseCounters;
@@ -38,7 +39,8 @@ fn stress_mark(stress: u8, ipa: bool) -> Option<char> {
     Some(match (ipa, stress > STRESS_IS_SECONDARY) {
         (true, true) => '\u{2c8}',
         (true, false) => '\u{2cc}',
-        (false, _) => ['=', '=', ',', ',', '\'', '\''][usize::from(stress)],
+        (false, false) => ',',
+        (false, true) => '\'',
     })
 }
 
@@ -412,11 +414,11 @@ impl<'a> Generator<'a> {
     ) -> i32 {
         let index = (index & 0x7f_ffff) as usize;
         let pd = &self.phdata.phondata;
-        let Some(head) = pd.get(index..index + 4) else {
+        let Some(&[lo, hi, scale, _]) = pd.get(index..index + 4) else {
             return 0;
         };
-        let wav_scale = head[2] as i32;
-        let mut wav_length = head[1] as i32 * 256 + head[0] as i32;
+        let wav_scale = i32::from(scale);
+        let mut wav_length = i32::from(hi) * 256 + i32::from(lo);
         if wav_length == 0 {
             return 0;
         }
@@ -566,11 +568,18 @@ impl<'a> Generator<'a> {
         out
     }
 
+    fn frame_flags(&self, frame: usize) -> u16 {
+        self.frames.get(frame).map_or(0, |f| f.frflags)
+    }
+
     fn copy_frame(&mut self, frame: usize, copy: bool) -> usize {
-        if !copy && self.frames[frame].frflags & FRFLAG_COPIED != 0 {
+        let Some(src) = self.frames.get(frame) else {
+            return frame;
+        };
+        if !copy && src.frflags & FRFLAG_COPIED != 0 {
             return frame;
         }
-        let mut f = self.frames[frame].clone();
+        let mut f = src.clone();
         f.length = 0;
         f.frflags |= FRFLAG_COPIED;
         self.frames.push(f);
@@ -578,7 +587,9 @@ impl<'a> Generator<'a> {
     }
 
     fn set_frame_rms(&mut self, fr: usize, new_rms: i32) {
-        let f = &mut self.frames[fr];
+        let Some(f) = self.frames.get_mut(fr) else {
+            return;
+        };
         if self.voice.klatt != 0 {
             if new_rms == -1 {
                 f.klattp[0] = 50;
@@ -589,9 +600,12 @@ impl<'a> Generator<'a> {
             return;
         }
         let x = ((new_rms * 64) / f.rms as i32).min(199);
-        let x = SQRT_TAB[x.max(0) as usize] as i32;
+        let x = usize::try_from(x)
+            .ok()
+            .and_then(|ix| SQRT_TAB.get(ix))
+            .map_or(0, |&s| i32::from(s));
         for h in f.fheight.iter_mut() {
-            *h = ((*h as i32 * x) / 0x200) as u8;
+            *h = wrap_u8((i32::from(*h) * x) / 0x200);
         }
     }
 
@@ -608,17 +622,19 @@ impl<'a> Generator<'a> {
         flags: i32,
     ) {
         let target = target * self.voice.formant_factor / 256;
-        let f = &mut self.frames[fr];
+        let Some(f) = self.frames.get_mut(fr) else {
+            return;
+        };
         let x = ((target - f.ffreq[2] as i32) / 2).min(max).max(min);
-        f.ffreq[2] = (f.ffreq[2] as i32 + x) as i16;
-        f.ffreq[3] = (f.ffreq[3] as i32 + f3_adj) as i16;
+        f.ffreq[2] = wrap_i16(f.ffreq[2] as i32 + x);
+        f.ffreq[3] = wrap_i16(f.ffreq[3] as i32 + f3_adj);
         let f3_adj = if flags & 0x20 != 0 { -f3_adj } else { f3_adj };
-        f.ffreq[4] = (f.ffreq[4] as i32 + f3_adj) as i16;
-        f.ffreq[5] = (f.ffreq[5] as i32 + f3_adj) as i16;
+        f.ffreq[4] = wrap_i16(f.ffreq[4] as i32 + f3_adj);
+        f.ffreq[5] = wrap_i16(f.ffreq[5] as i32 + f3_adj);
         let lower = |f: &mut SpectFrame, x: i32, both: bool| {
-            f.ffreq[1] = (f.ffreq[1] as i32 + x) as i16;
+            f.ffreq[1] = wrap_i16(f.ffreq[1] as i32 + x);
             if both {
-                f.ffreq[0] = (f.ffreq[0] as i32 + x) as i16;
+                f.ffreq[0] = wrap_i16(f.ffreq[0] as i32 + x);
             }
         };
         match f1_adj {
@@ -634,12 +650,15 @@ impl<'a> Generator<'a> {
             return;
         }
         for h in f.fheight.iter_mut().skip(2) {
-            *h = ((*h as i32 * hf_reduce) / 100) as u8;
+            *h = wrap_u8((i32::from(*h) * hf_reduce) / 100);
         }
     }
 
     fn vowel_closeness(&self, fr: usize) -> i32 {
-        match self.frames[fr].ffreq[1] {
+        let Some(f) = self.frames.get(fr) else {
+            return 0;
+        };
+        match f.ffreq[1] {
             f if f < 300 => 3,
             f if f < 400 => 2,
             f if f < 500 => 1,
@@ -670,16 +689,16 @@ impl<'a> Generator<'a> {
             vcolour: (data2 >> 29) as i32,
         };
         let fr = if which == 1 {
-            Some(self.transition_in(seq, len, rms, flags, &t))
+            self.transition_in(seq, len, rms, flags, &t)
         } else {
             self.transition_out(seq, len, rms * 2, flags, &t)
         };
-        if let Some(fr) = fr {
+        if let Some(f) = fr.and_then(|fr| self.frames.get_mut(fr)) {
             if flags & 4 != 0 {
-                self.frames[fr].frflags |= FRFLAG_FORMANT_RATE;
+                f.frflags |= FRFLAG_FORMANT_RATE;
             }
             if flags & 2 != 0 {
-                self.frames[fr].frflags |= FRFLAG_BREAK;
+                f.frflags |= FRFLAG_BREAK;
             }
         }
         if flags & 0x40 != 0 {
@@ -699,15 +718,22 @@ impl<'a> Generator<'a> {
         rms: i32,
         flags: i32,
         t: &Transition,
-    ) -> usize {
-        let fr = self.copy_frame(seq[0].frame, false);
-        seq[0].frame = fr;
-        seq[0].length = if len > 0 { len } else { VOWEL_FRONT_LENGTH };
-        seq[0].frflags |= FRFLAG_LEN_MOD2;
-        self.frames[fr].frflags |= FRFLAG_LEN_MOD2;
-        let next_rms = self.frames[seq[1].frame].rms as i32;
-        if self.voice.klatt != 0 {
-            self.frames[fr].klattp[0] = self.frames[seq[1].frame].klattp[0].wrapping_sub(4);
+    ) -> Option<usize> {
+        let second = seq.get(1)?.frame;
+        let first = seq.first_mut()?;
+        let fr = self.copy_frame(first.frame, false);
+        first.frame = fr;
+        first.length = if len > 0 { len } else { VOWEL_FRONT_LENGTH };
+        first.frflags |= FRFLAG_LEN_MOD2;
+        let (next_rms, next_k0) = self
+            .frames
+            .get(second)
+            .map_or((0, 0), |f| (i32::from(f.rms), f.klattp[0]));
+        if let Some(f) = self.frames.get_mut(fr) {
+            f.frflags |= FRFLAG_LEN_MOD2;
+            if self.voice.klatt != 0 {
+                f.klattp[0] = next_k0.wrapping_sub(4);
+            }
         }
         if t.f2 != 0 {
             if rms & 0x20 != 0 {
@@ -727,7 +753,7 @@ impl<'a> Generator<'a> {
         if flags & 8 != 0 {
             self.modn_flags = 0x800 + (self.vowel_closeness(fr) << 8);
         }
-        fr
+        Some(fr)
     }
 
     fn transition_out(
@@ -741,17 +767,17 @@ impl<'a> Generator<'a> {
         if t.f2 == 0 && flags == 0 {
             return None;
         }
-        let n = seq.len();
+        let last = seq.last_mut()?;
         let mut rms = rms;
         let fr = if flags & 8 != 0 {
-            let fr = self.copy_frame(seq[n - 1].frame, false);
-            seq[n - 1].frame = fr;
+            let fr = self.copy_frame(last.frame, false);
+            last.frame = fr;
             rms = RMS_GLOTTAL1;
             self.modn_flags = 0x400 + (self.vowel_closeness(fr) << 8);
             fr
         } else {
-            seq[n - 1].length = len;
-            let fr = self.copy_frame(seq[n - 1].frame, true);
+            last.length = len;
+            let fr = self.copy_frame(last.frame, true);
             seq.push(FrameRef {
                 frame: fr,
                 frflags: 0,
@@ -776,13 +802,17 @@ impl<'a> Generator<'a> {
 
     fn vowel_colour(&mut self, seq: &mut [FrameRef], vc: usize) {
         const VCOLOURING: [[i32; 5]; 2] = [[243, 272, 256, 256, 256], [256, 256, 240, 240, 240]];
+        let Some(colouring) = VCOLOURING.get(vc) else {
+            return;
+        };
         for r in seq.iter_mut() {
             let fr = self.copy_frame(r.frame, false);
             r.frame = fr;
-            let f = &mut self.frames[fr];
-            for formant in 1..=5 {
-                f.ffreq[formant] =
-                    ((f.ffreq[formant] as i32 * VCOLOURING[vc][formant - 1]) / 256) as i16;
+            let Some(f) = self.frames.get_mut(fr) else {
+                continue;
+            };
+            for (freq, &c) in f.ffreq.iter_mut().skip(1).zip(colouring) {
+                *freq = wrap_i16((i32::from(*freq) * c) / 256);
             }
         }
     }
@@ -799,7 +829,8 @@ impl<'a> Generator<'a> {
             .unwrap_or(0);
         let mut frames = if seq_break > 0 {
             if which == 1 {
-                all[..=seq_break].to_vec()
+                all.truncate(seq_break + 1);
+                all
             } else {
                 all.split_off(seq_break)
             }
@@ -810,13 +841,15 @@ impl<'a> Generator<'a> {
             let adj = self.formant_transition(&mut frames, fmt.transition0, fmt.transition1, which);
             self.seq_len_adjust += adj;
         }
-        let nf1 = frames.len() - 1;
-        let length1: i32 = frames[..nf1].iter().map(|f| f.length).sum();
+        let nf1 = frames.len().saturating_sub(1);
+        let length1: i32 = frames.iter().take(nf1).map(|f| f.length).sum();
         if fmt.fmt2_addr != 0 {
             self.append_seq2(&mut frames, fmt.fmt2_addr);
         }
         if length1 > 0 {
-            self.scale_lengths(&mut frames[..nf1], length1, which, this, fmt);
+            if let Some(head) = frames.get_mut(..nf1) {
+                self.scale_lengths(head, length1, which, this, fmt);
+            }
         }
         frames
     }
@@ -831,10 +864,13 @@ impl<'a> Generator<'a> {
                     length: f.length,
                 });
             }
-            frames[nf].length = f.length;
+            let Some(slot) = frames.get_mut(nf) else {
+                continue;
+            };
+            slot.length = f.length;
             if ix > 0 {
-                frames[nf].frame = f.frame;
-                frames[nf].frflags = f.frflags;
+                slot.frame = f.frame;
+                slot.frflags = f.frflags;
             }
         }
     }
@@ -860,7 +896,9 @@ impl<'a> Generator<'a> {
         } else {
             if which == 1 {
                 if fmt.fmt_control == 1 && fmt.std_length < 130 {
-                    frames[0].length = (frames[0].length * fmt.std_length) / 130;
+                    if let Some(first) = frames.first_mut() {
+                        first.length = (first.length * fmt.std_length) / 130;
+                    }
                 }
             } else if fmt.std_length > 0 {
                 self.seq_len_adjust += fmt.std_length - length1;
@@ -886,7 +924,9 @@ impl<'a> Generator<'a> {
         if fmt.fmt_addr == 0 {
             return 0;
         }
-        let this = &list[ix];
+        let Some(this) = list.get(ix) else {
+            return 0;
+        };
         let mut length_mod = if this.length == 0 { 256 } else { this.length };
         let mut length_min = SAMPLERATE / 70;
         if which == 2 {
@@ -901,16 +941,15 @@ impl<'a> Generator<'a> {
         }
         if which == 1
             && (this.typ == PH_LIQUID
-                || list[ix - 1].typ == PH_LIQUID
-                || list[ix - 1].typ == PH_NASAL)
+                || prev_of(list, ix).is_some_and(|q| matches!(q.typ, PH_LIQUID | PH_NASAL)))
         {
             length_mod = length_mod.max(self.tr.sonorant_min);
         }
         self.modn_flags = 0;
         let frames = self.lookup_spect(this, which, fmt);
-        if frames.is_empty() {
+        let Some(frame1) = frames.first().map(|f| f.frame) else {
             return 0;
-        }
+        };
         if fmt.fmt_amp != self.fmt_amplitude {
             self.fmt_amplitude = fmt.fmt_amp;
             self.push(Wcmd::FmtAmplitude(fmt.fmt_amp));
@@ -920,7 +959,7 @@ impl<'a> Generator<'a> {
             spect2 = true;
             self.wave_flag = false;
         }
-        self.link_last_frame(frames[0].frame);
+        self.link_last_frame(frame1);
         if this.typ == PH_VOWEL && which == 2 {
             self.smooth_spect();
             self.syllable_centre = Some(self.tail());
@@ -933,7 +972,9 @@ impl<'a> Generator<'a> {
         let (Some(last), Some(lq)) = (self.last_frame, self.last_wcmdq) else {
             return;
         };
-        let lf = &self.frames[last];
+        let Some(lf) = self.frames.get(last) else {
+            return;
+        };
         if !((lf.length < 2 || lf.frflags & FRFLAG_VOWEL_CENTRE != 0)
             && lf.frflags & FRFLAG_BREAK == 0)
         {
@@ -941,14 +982,15 @@ impl<'a> Generator<'a> {
         }
         let mut target = frame1;
         if lf.frflags & FRFLAG_BREAK_LF != 0 {
+            let src = lf.clone();
             let fr = self.copy_frame(frame1, true);
-            let src = self.frames[last].clone();
-            let f = &mut self.frames[fr];
-            for i in 3..8 {
-                if i < 7 {
-                    f.ffreq[i] = src.ffreq[i];
+            if let Some(f) = self.frames.get_mut(fr) {
+                for (dst, &s) in f.ffreq.iter_mut().zip(&src.ffreq).skip(3) {
+                    *dst = s;
                 }
-                f.fheight[i] = src.fheight[i];
+                for (dst, &s) in f.fheight.iter_mut().zip(&src.fheight).skip(3) {
+                    *dst = s;
+                }
             }
             target = fr;
         }
@@ -960,8 +1002,7 @@ impl<'a> Generator<'a> {
     fn frame_lengths(&self, frames: &[FrameRef], length_mod: i32, length_min: i32) -> Vec<i32> {
         let mut lengths = vec![0i32; frames.len()];
         let mut sum = 0;
-        for i in 1..frames.len() {
-            let f = frames[i - 1];
+        for (slot, f) in lengths.iter_mut().skip(1).zip(frames) {
             let factor = if f.frflags & FRFLAG_LEN_MOD != 0 {
                 (length_mod * (256 - self.speed.lenmod_factor) + 256 * self.speed.lenmod_factor)
                     / 256
@@ -973,7 +1014,7 @@ impl<'a> Generator<'a> {
             };
             let len = (f.length * SAMPLERATE / 1000) * factor / 256;
             sum += len;
-            lengths[i] = len;
+            *slot = len;
         }
         if sum > 0 && sum < length_min {
             lengths.iter_mut().for_each(|l| *l = *l * length_min / sum);
@@ -990,13 +1031,15 @@ impl<'a> Generator<'a> {
         modulation: i32,
         spect2: bool,
     ) -> i32 {
-        let mut frame1 = frames[0].frame;
+        let Some(mut frame1) = frames.first().map(|f| f.frame) else {
+            return 0;
+        };
         let mut modulation = modulation;
         let mut total = 0;
         let n = frames.len();
-        for frameix in 1..n {
-            let frame2 = frames[frameix].frame;
-            if fmt.wav_addr != 0 && self.frames[frame1].frflags & FRFLAG_DEFER_WAV == 0 {
+        for (frameix, (fref, &len)) in frames.iter().zip(lengths).enumerate().skip(1) {
+            let frame2 = fref.frame;
+            if fmt.wav_addr != 0 && self.frame_flags(frame1) & FRFLAG_DEFER_WAV == 0 {
                 self.seq_len_adjust = 0;
                 let amp = if fmt.wav_amp == 0 {
                     32
@@ -1008,14 +1051,13 @@ impl<'a> Generator<'a> {
                 fmt.wav_addr = 0;
             }
             if modulation >= 0 {
-                if self.frames[frame1].frflags & FRFLAG_MODULATE != 0 {
+                if self.frame_flags(frame1) & FRFLAG_MODULATE != 0 {
                     modulation = 6;
                 }
                 if frameix == n - 1 && self.modn_flags & 0xf00 != 0 {
                     modulation |= self.modn_flags;
                 }
             }
-            let len = lengths[frameix];
             self.pitch_length += len;
             self.amp_length += len;
             if len == 0 {
@@ -1073,8 +1115,11 @@ impl<'a> Generator<'a> {
             if skip_lf && pk < 3 {
                 continue;
             }
-            let f1 = self.frames[frame1].ffreq[pk] as i32;
-            let f2 = self.frames[frame].ffreq[pk] as i32;
+            let formant = |fr: usize| self.frames.get(fr).and_then(|f| f.ffreq.get(pk)).copied();
+            let (Some(f1), Some(f2)) = (formant(frame1), formant(frame)) else {
+                continue;
+            };
+            let (f1, f2) = (i32::from(f1), i32::from(f2));
             let diff = f2 - f1;
             let base = if diff > 0 { f1 * 2 + f2 } else { f1 + f2 * 2 };
             let allowed = (base * rate) / 3000;
@@ -1086,7 +1131,9 @@ impl<'a> Generator<'a> {
                 } else {
                     f1 - allowed
                 };
-                self.frames[c].ffreq[pk] = v as i16;
+                if let Some(slot) = self.frames.get_mut(c).and_then(|f| f.ffreq.get_mut(pk)) {
+                    *slot = wrap_i16(v);
+                }
             }
         }
         copy
@@ -1098,7 +1145,9 @@ impl<'a> Generator<'a> {
         let mut ix = centre;
         while ix > 0 {
             ix -= 1;
-            let cmd = self.queue[ix].clone();
+            let Some(cmd) = self.queue.get(ix).cloned() else {
+                break;
+            };
             match cmd {
                 Wcmd::Pause(_) | Wcmd::Wave { .. } => break,
                 Wcmd::Spect { len, fr1, fr2, .. } => {
@@ -1109,7 +1158,7 @@ impl<'a> Generator<'a> {
                     let frame1 = frame2;
                     frame = fr1;
                     frame2 = fr1;
-                    let flags = self.frames[frame].frflags;
+                    let flags = self.frame_flags(frame);
                     if flags & FRFLAG_BREAK != 0 {
                         break;
                     }
@@ -1137,8 +1186,7 @@ impl<'a> Generator<'a> {
         let mut frame: Option<usize> = None;
         let mut frame2 = 0usize;
         let mut ix = centre;
-        while ix < self.queue.len() {
-            let cmd = self.queue[ix].clone();
+        while let Some(cmd) = self.queue.get(ix).cloned() {
             match cmd {
                 Wcmd::Pause(_) | Wcmd::Wave { .. } => break,
                 Wcmd::Spect { len, fr1, fr2, .. } => {
@@ -1152,7 +1200,7 @@ impl<'a> Generator<'a> {
                     }
                     frame = Some(fr2);
                     frame2 = fr2;
-                    let flags = self.frames[frame1].frflags;
+                    let flags = self.frame_flags(frame1);
                     if flags & FRFLAG_BREAK != 0 {
                         break;
                     }
@@ -1199,13 +1247,12 @@ impl<'a> Generator<'a> {
     }
 
     fn interp_ctl(&self, list: &[Ph], ix: usize, pre_voicing: bool) -> PhData {
-        let p = &list[ix];
+        let std_length = list.get(ix).map_or(0, |p| i32::from(p.ph.std_length));
         let e = self.run_program(list, ix, pre_voicing);
         PhData {
             sound_addr: e.sound_addr,
             sound_param: e.sound_param,
-            set_length: e.set_length.map_or(p.ph.std_length as i32, |v| v as i32)
-                + e.add_length as i32,
+            set_length: e.set_length.map_or(std_length, |v| v as i32) + e.add_length as i32,
             pause_before: e.pause_before_ms as i32,
             pd_control: if e.pd_fornextph { PD_FORNEXTPH } else { 0 },
             vowel_transition: e.vowel_transition,
@@ -1214,7 +1261,9 @@ impl<'a> Generator<'a> {
 
     /// The phoneme's program run against its neighbours in the clause list.
     fn run_program(&self, list: &[Ph], ix: usize, pre_voicing: bool) -> bytecode::PhonemeExtract {
-        let p = &list[ix];
+        let Some(p) = list.get(ix) else {
+            return bytecode::PhonemeExtract::default();
+        };
         let get = |i: usize| list.get(i);
         let code = |i: Option<&Ph>| i.map_or(0, |q| q.code());
         let stress = |i: Option<&Ph>| i.map_or(0, |q| q.stresslevel & 7);
@@ -1248,9 +1297,9 @@ impl<'a> Generator<'a> {
                     .is_some_and(|q| q.newword != 0),
             ..word_vowels(list, ix)
         };
-        let window: Vec<&Ph> = (ix.saturating_sub(2)..(ix + 4).min(list.len()))
-            .map(|i| &list[i])
-            .collect();
+        let window = list
+            .get(ix.saturating_sub(2)..(ix + 4).min(list.len()))
+            .unwrap_or_default();
         let lookup = |c: u8| {
             window
                 .iter()
@@ -1265,7 +1314,9 @@ impl<'a> Generator<'a> {
 
     /// C `WritePhMnemonicWithStress(..., use_ipa)` for the list entry at `ix`.
     fn phoneme_name(&self, list: &[Ph], ix: usize) -> String {
-        let p = &list[ix];
+        let Some(p) = list.get(ix) else {
+            return String::new();
+        };
         let stress = if p.synthflags & SFLAG_SYLLABLE != 0 {
             stress_mark(p.stresslevel, self.use_ipa())
         } else {
@@ -1277,7 +1328,9 @@ impl<'a> Generator<'a> {
 
     /// C `WritePhMnemonic`.
     fn mnemonic(&self, list: &[Ph], ix: usize) -> String {
-        let p = &list[ix];
+        let Some(p) = list.get(ix) else {
+            return String::new();
+        };
         if p.code() == PHON_END_WORD {
             return String::new();
         }
@@ -1300,8 +1353,9 @@ impl<'a> Generator<'a> {
     fn phoneme_marker(&mut self, list: &[Ph], ix: usize) {
         let mut name = [0u8; 8];
         let full = self.phoneme_name(list, ix);
-        let n = full.len().min(name.len());
-        name[..n].copy_from_slice(&full.as_bytes()[..n]);
+        for (dst, &src) in name.iter_mut().zip(full.as_bytes()) {
+            *dst = src;
+        }
         let marker = Marker {
             pos: self.sourceix,
             name,
@@ -1312,9 +1366,11 @@ impl<'a> Generator<'a> {
 
     /// The `option_phoneme_events` test of `Generate`, before the phoneme's own sound is queued.
     fn early_phoneme_marker(&mut self, list: &[Ph], ix: usize) {
-        let p = &list[ix];
-        let after_liquid_or_nasal =
-            p.typ == PH_VOWEL && matches!(list[ix - 1].typ, PH_LIQUID | PH_NASAL);
+        let Some(p) = list.get(ix) else {
+            return;
+        };
+        let after_liquid_or_nasal = p.typ == PH_VOWEL
+            && prev_of(list, ix).is_some_and(|q| matches!(q.typ, PH_LIQUID | PH_NASAL));
         if self.phoneme_events != 0 && p.code() != PHON_END_WORD && !after_liquid_or_nasal {
             self.phoneme_marker(list, ix);
         }
@@ -1328,9 +1384,12 @@ impl<'a> Generator<'a> {
         self.syllable_end = self.tail();
         self.do_pause(0, 0);
         for ix in 1..list.len() {
-            if !list[ix].embedded.is_empty() {
-                let cmds = list[ix].embedded.clone();
-                self.do_embedded(&cmds, list[ix].source);
+            let embedded = list
+                .get(ix)
+                .filter(|p| !p.embedded.is_empty())
+                .map(|p| (p.embedded.clone(), p.source));
+            if let Some((cmds, source)) = embedded {
+                self.do_embedded(&cmds, source);
             }
             self.phoneme(list, ix);
         }
@@ -1378,7 +1437,7 @@ impl<'a> Generator<'a> {
             }
             self.do_pause(10, 0);
             self.push(Wcmd::Embedded {
-                cmd: code as i32 + sign,
+                cmd: sat::<usize, i32>(code) + sign,
                 value: c.value.max(0),
             });
         }
@@ -1425,7 +1484,9 @@ impl<'a> Generator<'a> {
     }
 
     fn phoneme(&mut self, list: &mut [Ph], ix: usize) {
-        let p = list[ix].clone();
+        let Some(p) = list.get(ix).cloned() else {
+            return;
+        };
         if p.newword != 0 {
             let merge = p.typ == PH_VOWEL && self.tr.word_merge & 1 != 0;
             if !(merge || p.ph.phflags & PH_NOPAUSE != 0) {
@@ -1468,12 +1529,16 @@ impl<'a> Generator<'a> {
     }
 
     fn stop(&mut self, list: &mut [Ph], ix: usize) {
-        let next = list[ix + 1].clone();
+        let Some(next) = list.get(ix + 1).cloned() else {
+            return;
+        };
         let released = next.typ == PH_VOWEL || (next.newword == 0 && next.typ == PH_LIQUID);
         if !released {
-            list[ix].synthflags |= SFLAG_NEXT_PAUSE;
+            set_next_pause(list, ix);
         }
-        let p = list[ix].clone();
+        let Some(p) = list.get(ix).cloned() else {
+            return;
+        };
         if p.ph.phflags & PH_PREVOICE != 0 {
             let d = self.interp_ctl(list, ix, true);
             let mut fmt = Self::fmt_from(&d);
@@ -1494,7 +1559,9 @@ impl<'a> Generator<'a> {
     }
 
     fn vstop(&mut self, list: &mut [Ph], ix: usize) {
-        let (prev, p, next) = (list[ix - 1].clone(), list[ix].clone(), list[ix + 1].clone());
+        let Some((prev, p, next)) = around(list, ix) else {
+            return;
+        };
         let next2_newword = list.get(ix + 2).map_or(0, |q| q.newword);
         let mut pre_voiced = false;
         if next.typ == PH_VOWEL {
@@ -1524,7 +1591,7 @@ impl<'a> Generator<'a> {
         if pre_voiced {
             self.start_syllable();
         } else {
-            list[ix].synthflags |= SFLAG_NEXT_PAUSE;
+            set_next_pause(list, ix);
         }
         let d = self.interp(list, ix);
         let mut fmt = Fmt {
@@ -1545,7 +1612,9 @@ impl<'a> Generator<'a> {
     }
 
     fn vfricative(&mut self, list: &mut [Ph], ix: usize) {
-        let (p, next) = (list[ix].clone(), list[ix + 1].clone());
+        let Some((_, p, next)) = around(list, ix) else {
+            return;
+        };
         if next.typ == PH_VOWEL {
             self.pitch_from(&p, &p);
         } else if next.typ == PH_LIQUID {
@@ -1556,7 +1625,7 @@ impl<'a> Generator<'a> {
         if next.typ == PH_VOWEL || (next.typ == PH_LIQUID && next.newword == 0) {
             self.start_syllable();
         } else {
-            list[ix].synthflags |= SFLAG_NEXT_PAUSE;
+            set_next_pause(list, ix);
         }
         let d = self.interp(list, ix);
         let mut fmt = Fmt {
@@ -1572,7 +1641,9 @@ impl<'a> Generator<'a> {
     }
 
     fn nasal(&mut self, list: &mut [Ph], ix: usize) {
-        let (prev, p, next) = (list[ix - 1].clone(), list[ix].clone(), list[ix + 1].clone());
+        let Some((prev, p, next)) = around(list, ix) else {
+            return;
+        };
         if p.synthflags & SFLAG_SEQCONTINUE == 0 {
             self.pitch_from(&p, &p);
         }
@@ -1597,7 +1668,9 @@ impl<'a> Generator<'a> {
     }
 
     fn liquid(&mut self, list: &mut [Ph], ix: usize) {
-        let (prev, p, next) = (list[ix - 1].clone(), list[ix].clone(), list[ix + 1].clone());
+        let Some((prev, p, next)) = around(list, ix) else {
+            return;
+        };
         let modulation = if p.ph.phflags & PH_TRILL != 0 { 5 } else { 0 };
         if p.synthflags & SFLAG_SEQCONTINUE == 0 {
             self.pitch_from(&p, &p);
@@ -1623,12 +1696,12 @@ impl<'a> Generator<'a> {
     }
 
     fn vowel_start(&self, list: &[Ph], ix: usize, d: &PhData, fmt: &mut Fmt) -> bool {
-        let prev = &list[ix - 1];
+        let prev_voiced = prev_of(list, ix).is_some_and(|q| q.typ != PH_PAUSE);
         let mut vowelstart_prev = false;
         fmt.fmt_addr = d.sound_addr[PD_VWLSTART];
         if fmt.fmt_addr != 0 && d.pd_control & PD_FORNEXTPH == 0 {
             fmt.fmt_length = d.sound_param[PD_VWLSTART];
-        } else if prev.typ != PH_PAUSE {
+        } else if prev_voiced {
             let dp = self.interp(list, ix - 1);
             fmt.fmt_addr = dp.sound_addr[PD_VWLSTART];
             if fmt.fmt_addr != 0 && dp.pd_control & PD_FORNEXTPH != 0 {
@@ -1647,7 +1720,9 @@ impl<'a> Generator<'a> {
     }
 
     fn vowel(&mut self, list: &mut [Ph], ix: usize) {
-        let (prev, p, next) = (list[ix - 1].clone(), list[ix].clone(), list[ix + 1].clone());
+        let Some((prev, p, next)) = around(list, ix) else {
+            return;
+        };
         let stress = (p.stresslevel & 0xf) as i32;
         let d = self.interp(list, ix);
         let mut fmt = Fmt {
@@ -1728,27 +1803,49 @@ fn tone_envs(p: &Ph) -> (Env, Option<Env>) {
 /// The word-scoped vowel context `InterpretCondition` reads (`nextVowel`,
 /// `prevVowel`, `isFirstVowel`, `isAfterStress`).
 fn word_vowels(list: &[Ph], ix: usize) -> Neighbours {
-    let start = (1..=ix).rev().find(|&i| list[i].newword != 0).unwrap_or(1);
-    let end = (ix + 1..list.len())
-        .find(|&i| list[i].newword != 0)
-        .unwrap_or(list.len());
-    let is_v = |i: usize| list[i].typ == PH_VOWEL;
-    let next = (ix + 1..end).find(|&i| is_v(i));
-    let prev = (start..ix).rev().find(|&i| is_v(i));
-    let position = (start..=ix).filter(|&i| is_v(i)).count();
+    let newword = |i: &usize| list.get(*i).is_some_and(|q| q.newword != 0);
+    let start = (1..=ix).rev().find(newword).unwrap_or(1);
+    let end = (ix + 1..list.len()).find(newword).unwrap_or(list.len());
+    let is_v = |i: &usize| list.get(*i).is_some_and(|q| q.typ == PH_VOWEL);
+    let next = (ix + 1..end).find(is_v);
+    let prev = (start..ix).rev().find(is_v);
+    let position = (start..=ix).filter(is_v).count();
+    let (next_ph, prev_ph) = (
+        next.and_then(|i| list.get(i)),
+        prev.and_then(|i| list.get(i)),
+    );
     Neighbours {
-        next_vowel: next.map_or(0, |i| list[i].code()),
-        next_vowel_stress: next.map_or(bytecode::STRESS_UNKNOWN, |i| list[i].stresslevel & 7),
+        next_vowel: next_ph.map_or(0, Ph::code),
+        next_vowel_stress: next_ph.map_or(bytecode::STRESS_UNKNOWN, |q| q.stresslevel & 7),
         next_vowel_word_end: next.is_some_and(|i| {
             list.get(i + 1)
                 .is_none_or(|p| p.newword != 0 || p.typ == PH_PAUSE)
         }),
-        prev_vowel: prev.map_or(0, |i| list[i].code()),
-        prev_vowel_stress: prev.map_or(bytecode::STRESS_UNKNOWN, |i| list[i].stresslevel & 7),
-        vowel_position: position.min(255) as u8,
+        prev_vowel: prev_ph.map_or(0, Ph::code),
+        prev_vowel_stress: prev_ph.map_or(bytecode::STRESS_UNKNOWN, |q| q.stresslevel & 7),
+        vowel_position: sat(position),
         vowels_tracked: true,
-        after_stress: (start..ix).any(|i| list[i].stresslevel & 7 >= 4),
+        after_stress: list
+            .get(start..ix)
+            .unwrap_or_default()
+            .iter()
+            .any(|q| q.stresslevel & 7 >= 4),
         ..Default::default()
+    }
+}
+
+fn prev_of(list: &[Ph], ix: usize) -> Option<&Ph> {
+    list.get(ix.checked_sub(1)?)
+}
+
+fn around(list: &[Ph], ix: usize) -> Option<(Ph, Ph, Ph)> {
+    let prev = prev_of(list, ix)?.clone();
+    Some((prev, list.get(ix)?.clone(), list.get(ix + 1)?.clone()))
+}
+
+fn set_next_pause(list: &mut [Ph], ix: usize) {
+    if let Some(p) = list.get_mut(ix) {
+        p.synthflags |= SFLAG_NEXT_PAUSE;
     }
 }
 

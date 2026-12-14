@@ -3,6 +3,7 @@
 use super::iface::{ReaderFlags, TagProcessor};
 use super::ssml_tag::{process_ssml_tag, SsmlEnv, SsmlState, P_SILENCE};
 use super::Terminator;
+use crate::cast::wrap_u8;
 
 pub struct SsmlTags<'a> {
     pub state: SsmlState,
@@ -35,7 +36,7 @@ impl<'a> SsmlTags<'a> {
         flags.sayas_mode = st.sayas_mode as u32;
         flags.sayas_start = st.sayas_start;
         flags.clear_skipping_text = st.clear_skipping_text;
-        flags.punctuation = st.option_punctuation as u8;
+        flags.punctuation = wrap_u8(st.option_punctuation);
         flags.capitals = st.option_capitals as u32;
         flags.silence = st.speech_parameters[P_SILENCE] == 1;
     }

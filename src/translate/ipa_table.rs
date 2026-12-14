@@ -34,6 +34,8 @@
 //   27 PAUSE_CLAUSE
 //   28..33         = vowel type marks
 
+use crate::cast::wrap_u8;
+
 /// The Kirshenbaum-to-IPA array from dictionary.c, indexed by `char - 0x20`.
 /// Entries are Unicode codepoints (u32).
 pub const IPA1: [u32; 96] = [
@@ -54,11 +56,10 @@ pub const IPA1: [u32; 96] = [
 /// Convert an ASCII character (0x20..=0x7f) using the ipa1 table.
 /// Returns the Unicode codepoint.
 pub fn ipa1_char(c: u8) -> u32 {
-    if (0x20..0x80).contains(&c) {
-        IPA1[(c - 0x20) as usize]
-    } else {
-        c as u32
-    }
+    c.checked_sub(0x20)
+        .and_then(|i| IPA1.get(usize::from(i)))
+        .copied()
+        .unwrap_or(u32::from(c))
 }
 
 /// Encode a Unicode codepoint as UTF-8 bytes (up to 4 bytes).
@@ -67,16 +68,16 @@ pub fn encode_utf8(cp: u32, buf: &mut Vec<u8>) {
         return;
     }
     if cp < 0x80 {
-        buf.push(cp as u8);
+        buf.push(wrap_u8(cp));
     } else if cp < 0x800 {
-        buf.push(0xc0 | (cp >> 6) as u8);
+        buf.push(0xc0 | wrap_u8(cp >> 6));
         buf.push(0x80 | (cp & 0x3f) as u8);
     } else if cp < 0x10000 {
-        buf.push(0xe0 | (cp >> 12) as u8);
+        buf.push(0xe0 | wrap_u8(cp >> 12));
         buf.push(0x80 | ((cp >> 6) & 0x3f) as u8);
         buf.push(0x80 | (cp & 0x3f) as u8);
     } else {
-        buf.push(0xf0 | (cp >> 18) as u8);
+        buf.push(0xf0 | wrap_u8(cp >> 18));
         buf.push(0x80 | ((cp >> 12) & 0x3f) as u8);
         buf.push(0x80 | ((cp >> 6) & 0x3f) as u8);
         buf.push(0x80 | (cp & 0x3f) as u8);

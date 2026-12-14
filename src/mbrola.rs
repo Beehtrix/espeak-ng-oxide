@@ -23,7 +23,7 @@
 //! locally; [`synthesize`] returns [`Error::MbrolaNotFound`] when the binary is
 //! absent.  Everything up to the `.pho` text is testable, and is checked
 //! against the shipped `*_phtrans` tables byte-for-byte.  See GAPS §1.4.
-
+use crate::cast::sat;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 
@@ -130,30 +130,30 @@ impl MbrolaTable {
             }
 
             let f: Vec<&str> = line.split_whitespace().collect();
-            if f.len() < 5 {
+            let [control, name, next, percent, mbr, more @ ..] = f.as_slice() else {
                 continue;
-            }
-            let control = match f[0].parse::<i32>() {
+            };
+            let control = match control.parse::<i32>() {
                 Ok(c) => c as u32,
                 Err(_) => continue,
             };
-            let percent = match f[3].parse::<i32>() {
+            let percent = match percent.parse::<i32>() {
                 Ok(p) => p,
                 Err(_) => continue,
             };
             table.entries.push(MbrolaEntry {
-                name: string_to_word(f[1]),
-                next_phoneme: match f[2] {
+                name: string_to_word(name),
+                next_phoneme: match *next {
                     "NULL" => 0,
                     "VWL" => NEXT_ANY_VOWEL,
                     other => string_to_word(other),
                 },
-                mbr_name: if f[4] == "NULL" {
+                mbr_name: if *mbr == "NULL" {
                     0
                 } else {
-                    string_to_word(f[4])
+                    string_to_word(mbr)
                 },
-                mbr_name2: f.get(5).map(|s| string_to_word(s)).unwrap_or(0),
+                mbr_name2: more.first().map(|s| string_to_word(s)).unwrap_or(0),
                 percent,
                 control,
             });
@@ -164,31 +164,28 @@ impl MbrolaTable {
     /// Parse a binary `<db>_phtrans`: a 4-byte volume, then 24-byte records
     /// (all little-endian), terminated by a record whose `name` is 0.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        if bytes.len() < 4 {
+        let (words, _) = bytes.as_chunks::<4>();
+        let [volume, records @ ..] = words else {
             return Err(Error::InvalidData("mbrola phtrans: file too short".into()));
-        }
-        let rd = |o: usize| -> u32 {
-            u32::from_le_bytes([bytes[o], bytes[o + 1], bytes[o + 2], bytes[o + 3]])
         };
         let mut table = MbrolaTable {
-            volume: rd(0),
+            volume: u32::from_le_bytes(*volume),
             entries: Vec::new(),
         };
-        let mut o = 4;
-        while o + 24 <= bytes.len() {
-            let name = rd(o);
+        let (records, _) = records.as_chunks::<6>();
+        for record in records {
+            let [name, next, mbr, mbr2, percent, control] = record.map(u32::from_le_bytes);
             if name == 0 {
-                break; // list terminator
+                break;
             }
             table.entries.push(MbrolaEntry {
                 name,
-                next_phoneme: rd(o + 4),
-                mbr_name: rd(o + 8),
-                mbr_name2: rd(o + 12),
-                percent: rd(o + 16) as i32,
-                control: rd(o + 20),
+                next_phoneme: next,
+                mbr_name: mbr,
+                mbr_name2: mbr2,
+                percent: percent as i32,
+                control,
             });
-            o += 24;
         }
         Ok(table)
     }
@@ -509,7 +506,12 @@ pub fn write_pitch(p: &MbrPhoneme, split: i32, final_only: bool) -> Vec<(i32, i3
     // Apply the pitch change only over this proportion of the phoneme.
     const ENV100: i32 = 80;
 
-    let env = ENVELOPE_DATA[(p.env as usize).min(ENVELOPE_DATA.len() - 1)];
+    let Some(&env) = ENVELOPE_DATA
+        .get(usize::from(p.env))
+        .or(ENVELOPE_DATA.last())
+    else {
+        return Vec::new();
+    };
     let (base, range) = set_pitch2(p.voice_pitch_base, p.voice_pitch_range, p.pitch1, p.pitch2);
 
     let p_end = ((env[127] as i32 * range) >> 8) + base;
@@ -557,13 +559,14 @@ pub fn write_pitch(p: &MbrPhoneme, split: i32, final_only: bool) -> Vec<(i32, i3
     // A linear rise or fall needs no intermediate points.
     if p.env > 1 {
         for &yi in &y[1..4] {
-            let p2 = ((env[yi] as i32 * range) >> 8) + base;
+            let p2 = ((env.get(yi).map_or(0, |&v| i32::from(v)) * range) >> 8) + base;
+            let yi: i32 = sat(yi);
             let y2 = if split > 0 {
-                yi as i32 * ENV100 / env_split.max(1)
+                yi * ENV100 / env_split.max(1)
             } else if split < 0 {
-                (yi as i32 - env_split) * ENV100 / env_split.max(1)
+                (yi - env_split) * ENV100 / env_split.max(1)
             } else {
-                yi as i32 * ENV100 / 128
+                yi * ENV100 / 128
             };
             if y2 > 0 && y2 <= ENV100 {
                 out.push((y2, p2 / 4096));

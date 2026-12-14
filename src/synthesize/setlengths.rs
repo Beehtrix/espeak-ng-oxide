@@ -1,5 +1,4 @@
 //! Phoneme duration calculation — simplified port of `setlengths.c`.
-
 // src/synthesize/setlengths.rs
 //
 // Simplified port of setlengths.c — computes phoneme durations.
@@ -14,6 +13,8 @@
 // ---------------------------------------------------------------------------
 // English default stress parameters  (tr_languages.c, NewTranslator)
 // ---------------------------------------------------------------------------
+
+use crate::cast::sat;
 
 /// `speed_lookup` — words-per-minute (80–359) to eSpeak's internal speed
 /// factor, transcribed from `setlengths.c`.  A *larger* value means *longer*
@@ -54,7 +55,7 @@ pub fn speed_multiplier(wpm: u32) -> u32 {
     const MIN: u32 = 80;
     let wpm = wpm.min(450);
     let ix = wpm.clamp(MIN, 359) - MIN;
-    let mut x = SPEED_LOOKUP[ix as usize] as u32;
+    let mut x = SPEED_LOOKUP.get(ix as usize).map_or(0, |&v| u32::from(v));
     if wpm >= 380 {
         x = 7;
     }
@@ -195,10 +196,14 @@ pub fn calc_vowel_length_mod(
     };
     let n2 = (next2_lm as usize).min(9);
     let n1 = (next_lm as usize).min(9);
-    let base_mod = table[n2 * 10 + n1] as u32;
+    let base_mod = table.get(n2 * 10 + n1).map_or(0, |&v| u32::from(v));
 
     // Apply stress-length factor
-    let stress_len = stress_lengths.unwrap_or(&STRESS_LENGTHS_EN)[stress];
+    let stress_len = stress_lengths
+        .unwrap_or(&STRESS_LENGTHS_EN)
+        .get(stress)
+        .copied()
+        .unwrap_or(0);
     let mut length_mod = base_mod * stress_len / 128;
 
     // Tonic syllable: add constant component (lengthen_tonic)
@@ -233,7 +238,7 @@ pub fn length_mod_to_samples(length_mod: u32, samplerate: u32, speed_factor: f64
         * samplerate as f64
         * (length_mod as f64 / 256.0)
         * speed_factor;
-    total.round() as usize
+    sat(total.round())
 }
 
 // ---------------------------------------------------------------------------

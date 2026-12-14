@@ -1,0 +1,128 @@
+Found: 'das' [das]  
+Found: 'ist' [Ist]  $u
+Replace: ∑   Summenzeichen 
+Translate 'summenzeichen'
+ 21	s (A     [z]
+ 85	summe    [zUm@]
+  1	s        [s]
+
+  1	n        [n]
+
+  1	z        [ts]
+
+ 22	ei       [aI]
+  1	e        [e:]
+
+ 36	ch       [C]
+  1	c        [k]
+
+ 62	@) en (  [@n]
+  1	e        [e:]
+
+Translate 'summenzeich'
+ 21	s (A     [z]
+ 85	summe    [zUm@]
+  1	s        [s]
+
+  1	n        [n]
+
+  1	z        [ts]
+
+ 22	ei       [aI]
+  1	e        [e:]
+
+ 36	ch       [C]
+  1	c        [k]
+
+Found: 'und' [Unt]  $u+ $pause $strend
+Translate 'äpfel'
+ 68	ä (CC   [E]
+ 36	ä       [E:]
+
+  1	p        [p]
+
+  1	f        [f]
+
+ 62	&) el (  [@l]
+  1	e        [e:]
+
+Replace: §   Paragraf 
+Translate 'paragraf'
+  1	p        [p]
+ 87	_) para  [p,ara]
+
+  1	g        [g]
+
+  1	r        [r]
+
+ 35	a (C_    [A:]
+  1	a        [A]
+
+  1	f        [f]
+
+Found: '_3o' [dr'It@]  
+das _|Ist z'Um@nts,aIC@n_:_: _|Unt _!'Epf@l p,aRagr'A:f dr'It@
+cb 0 samples=1324 wav=data
+  ev type=8 uid=0 pos=0 len=0 apos=0 ud=(null)
+  ev type=2 uid=0 pos=8 len=0 apos=0 num=1 ud=(null)
+  ev type=1 uid=0 pos=8 len=3 apos=0 num=1 ud=(null)
+cb 1 samples=1324 wav=data
+cb 2 samples=1324 wav=data
+  ev type=1 uid=0 pos=12 len=3 apos=178 num=2 ud=(null)
+cb 3 samples=1324 wav=data
+cb 4 samples=1324 wav=data
+cb 5 samples=1324 wav=data
+  ev type=1 uid=0 pos=16 len=1 apos=359 num=3 ud=(null)
+cb 6 samples=1324 wav=data
+cb 7 samples=1324 wav=data
+cb 8 samples=1324 wav=data
+cb 9 samples=1324 wav=data
+cb 10 samples=1324 wav=data
+cb 11 samples=1324 wav=data
+cb 12 samples=1324 wav=data
+cb 13 samples=1324 wav=data
+cb 14 samples=1324 wav=data
+cb 15 samples=1324 wav=data
+cb 16 samples=1324 wav=data
+cb 17 samples=1324 wav=data
+cb 18 samples=1324 wav=data
+cb 19 samples=1324 wav=data
+  ev type=1 uid=0 pos=18 len=3 apos=1150 num=4 ud=(null)
+cb 20 samples=1324 wav=data
+cb 21 samples=1324 wav=data
+cb 22 samples=1324 wav=data
+  ev type=1 uid=0 pos=22 len=5 apos=1344 num=5 ud=(null)
+cb 23 samples=1324 wav=data
+cb 24 samples=1324 wav=data
+cb 25 samples=1324 wav=data
+cb 26 samples=1324 wav=data
+cb 27 samples=1324 wav=data
+cb 28 samples=1324 wav=data
+  ev type=1 uid=0 pos=28 len=1 apos=1722 num=6 ud=(null)
+cb 29 samples=1324 wav=data
+cb 30 samples=1324 wav=data
+cb 31 samples=1324 wav=data
+cb 32 samples=1324 wav=data
+cb 33 samples=1324 wav=data
+cb 34 samples=1324 wav=data
+cb 35 samples=1324 wav=data
+cb 36 samples=1324 wav=data
+cb 37 samples=1324 wav=data
+  ev type=1 uid=0 pos=30 len=2 apos=2277 num=7 ud=(null)
+cb 38 samples=1324 wav=data
+cb 39 samples=1324 wav=data
+cb 40 samples=1324 wav=data
+cb 41 samples=1324 wav=data
+cb 42 samples=1324 wav=data
+cb 43 samples=1324 wav=data
+cb 44 samples=1324 wav=data
+cb 45 samples=1324 wav=data
+cb 46 samples=1324 wav=data
+cb 47 samples=1324 wav=data
+cb 48 samples=868 wav=data
+  ev type=5 uid=0 pos=38 len=0 apos=2921 ud=(null)
+
+cb 49 samples=154 wav=data
+  ev type=5 uid=0 pos=39 len=0 apos=2928 ud=(null)
+cb 50 samples=-1 wav=null
+samples=64574

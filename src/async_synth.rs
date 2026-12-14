@@ -12,7 +12,6 @@
 //! first audio of a long utterance is available after its first clause rather
 //! than after its last.  Cancellation is checked between chunks, so it takes
 //! effect part-way through as well.
-
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
@@ -177,16 +176,19 @@ fn worker_loop(
     loop {
         let cmd = {
             let mut st = shared.lock();
-            while st.queue.is_empty() && !st.stop {
+            let cmd = loop {
+                if st.stop {
+                    return;
+                }
+                if let Some(cmd) = st.queue.pop_front() {
+                    break cmd;
+                }
                 shared.became_idle.notify_all();
                 st = shared.wait(&shared.work_available, st);
-            }
-            if st.stop {
-                return;
-            }
+            };
             st.cancel = false;
             st.busy = true;
-            st.queue.pop_front().unwrap()
+            cmd
         };
 
         let _ = catch_unwind(AssertUnwindSafe(|| match cmd {
@@ -264,21 +266,19 @@ fn stream_chunk(
         }
         return false;
     }
-    let mut off = 0;
-    while off < n {
+    let mut chunks = samples.chunks(CHUNK_SAMPLES).peekable();
+    while let Some(chunk) = chunks.next() {
         if shared.lock().cancel {
             return true;
         }
-        let end = (off + CHUNK_SAMPLES).min(n);
-        let is_final = last && end == n;
+        let is_final = last && chunks.peek().is_none();
         let stop = callback(AsyncChunk {
             text,
-            samples: &samples[off..end],
+            samples: chunk,
             sample_rate,
             is_final,
             events: if is_final { events } else { &[] },
         });
-        off = end;
         if stop {
             // Callback asked to stop: drop the rest of the queue too.
             shared.lock().queue.clear();

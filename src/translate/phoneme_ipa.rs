@@ -14,7 +14,6 @@
 //! plain `i` rather than the `iʲ` its mnemonic would suggest.  Only when the
 //! program reaches no `ipa` instruction does C fall back to mapping the
 //! mnemonic's characters through `ipa1[]`.
-
 use std::path::Path;
 
 use crate::phoneme::{
@@ -194,7 +193,9 @@ pub fn codes_to_ipa_opts(
     // phoneme's neighbours without rescanning.
     let mut rank = vec![usize::MAX; codes.len()];
     for (n, &i) in real.iter().enumerate() {
-        rank[i] = n;
+        if let Some(slot) = rank.get_mut(i) {
+            *slot = n;
+        }
     }
     let starts = super::word_starts(codes, &real);
 
@@ -341,7 +342,8 @@ pub fn codes_to_ipa_opts(
                         continue;
                     }
                 }
-                let nb = neighbours_at(codes, &real, &starts, rank[i], phdata);
+                let n = rank.get(i).copied().unwrap_or(usize::MAX);
+                let nb = neighbours_at(codes, &real, &starts, n, phdata);
                 // C marks the first phoneme of each word as a word start and
                 // writes a space before every one but the clause's first.  A
                 // silent pause at the clause start is that first phoneme, so a
@@ -449,49 +451,53 @@ fn neighbours_at(
     n: usize,
     phdata: &PhonemeData,
 ) -> Neighbours {
-    if n == usize::MAX {
+    let Some((i, this)) = real
+        .get(n)
+        .and_then(|&i| codes.get(i).map(|this| (i, this)))
+    else {
         return Neighbours::default();
-    }
-    let i = real[n];
-    let at = |k: Option<&usize>| k.map(|&k| codes[k].code).unwrap_or(0);
-    let next_wordstart = real.get(n + 1).is_some_and(|&k| {
-        codes[i + 1..k]
-            .iter()
-            .any(|c| c.is_boundary || c.code == PHON_END_WORD)
-    });
+    };
+    let at = |k: Option<&usize>| k.map_or(0, |&k| code_at(codes, k));
+    let next_wordstart = real
+        .get(n + 1)
+        .is_some_and(|&k| word_break_between(codes, i, k));
     // Stress level of the syllable this phoneme belongs to, for programs that
     // condition on it.
     let stress = syllable_stress(codes, i, phdata);
     // C keeps a lengthen mark as a flag on the vowel, so no phoneme sees one as
     // its neighbour (`;` after `i:` still follows the `i`).
-    let skip_mark = codes[i].code != PHON_LENGTHEN;
+    let skip_mark = this.code != PHON_LENGTHEN;
     let toned_table = phdata
         .get(super::PHON_DEFAULT_TONE)
         .is_some_and(|ph| ph.typ == 1);
     let is_tone =
         |c: &PhonemeCode| c.voice_table || (toned_table && super::is_tone_phoneme(c.code, phdata));
-    let skip_tone = !is_tone(&codes[i]);
+    let skip_tone = !is_tone(this);
     let sound = |k: &&usize| {
-        let c = &codes[**k];
-        (!skip_mark || c.code != PHON_LENGTHEN) && (!skip_tone || !is_tone(c))
+        codes
+            .get(**k)
+            .is_some_and(|c| (!skip_mark || c.code != PHON_LENGTHEN) && (!skip_tone || !is_tone(c)))
     };
-    let prev_ix = real[..n].iter().rev().find(sound);
-    let mut after = real[n + 1..].iter().filter(sound);
+    let prev_ix = real.iter().take(n).rev().find(sound);
+    let mut after = real.iter().skip(n + 1).filter(sound);
     Neighbours {
         prev: at(prev_ix),
-        this: codes[i].code,
+        this: this.code,
         next: at(after.next()),
         next2: at(after.next()),
         stress,
         prev_stress: prev_ix.map_or(bytecode::STRESS_UNKNOWN, |&k| {
             syllable_stress(codes, k, phdata)
         }),
-        this_wordstart: starts[n],
-        prev_wordstart: n.checked_sub(1).is_some_and(|k| starts[k]),
+        this_wordstart: starts.get(n).copied().unwrap_or_default(),
+        prev_wordstart: n
+            .checked_sub(1)
+            .and_then(|k| starts.get(k))
+            .is_some_and(|&s| s),
         next_wordstart,
         next2_wordstart: next_wordstart
             || matches!((real.get(n + 1), real.get(n + 2)), (Some(&a), Some(&b)) if
-                codes[a + 1..b].iter().any(|c| c.is_boundary || c.code == PHON_END_WORD)),
+                word_break_between(codes, a, b)),
         next_vowel_word_end: next_vowel_ends_word(codes, real, n, phdata),
         ..next_vowel_at(codes, real, n, phdata)
     }
@@ -506,24 +512,23 @@ fn next_vowel_at(
     n: usize,
     phdata: &PhonemeData,
 ) -> Neighbours {
-    let starts_word = |a: usize, b: usize| {
-        codes[a + 1..b]
-            .iter()
-            .any(|c| c.is_boundary || c.code == PHON_END_WORD)
+    let Some(&first) = real.get(n) else {
+        return Neighbours::default();
     };
-    let mut from = real[n];
-    let vowel = real[n + 1..]
+    let mut from = first;
+    let vowel = real
         .iter()
+        .skip(n + 1)
         .copied()
         .take_while(|&at| {
-            let crossed = starts_word(from, at);
+            let crossed = word_break_between(codes, from, at);
             from = at;
             !crossed
         })
-        .find(|&at| phdata.get(codes[at].code).is_some_and(|p| p.typ == 2));
+        .find(|&at| is_vowel_at(codes, at, phdata));
     Neighbours {
         vowels_tracked: true,
-        next_vowel: vowel.map_or(0, |at| codes[at].code),
+        next_vowel: vowel.map_or(0, |at| code_at(codes, at)),
         next_vowel_stress: vowel.map_or(bytecode::STRESS_UNKNOWN, |at| {
             syllable_stress(codes, at, phdata)
         }),
@@ -531,9 +536,29 @@ fn next_vowel_at(
     }
 }
 
-fn syllable_stress(codes: &[PhonemeCode], i: usize, phdata: &PhonemeData) -> u8 {
-    codes[..i]
+fn code_at(codes: &[PhonemeCode], at: usize) -> u8 {
+    codes.get(at).map_or(0, |c| c.code)
+}
+
+fn is_vowel_at(codes: &[PhonemeCode], at: usize, phdata: &PhonemeData) -> bool {
+    codes
+        .get(at)
+        .and_then(|c| phdata.get(c.code))
+        .is_some_and(|p| p.typ == 2)
+}
+
+fn word_break_between(codes: &[PhonemeCode], a: usize, b: usize) -> bool {
+    codes
+        .get(a + 1..b)
+        .unwrap_or_default()
         .iter()
+        .any(|c| c.is_boundary || c.code == PHON_END_WORD)
+}
+
+fn syllable_stress(codes: &[PhonemeCode], i: usize, phdata: &PhonemeData) -> u8 {
+    codes
+        .iter()
+        .take(i)
         .rev()
         .take_while(|c| !c.is_boundary)
         .find_map(|c| match c.code {
@@ -553,18 +578,18 @@ fn next_vowel_ends_word(
     n: usize,
     phdata: &PhonemeData,
 ) -> bool {
-    let crosses = |a: usize, b: usize| {
-        codes[a + 1..b]
-            .iter()
-            .any(|c| c.is_boundary || c.code == PHON_END_WORD)
+    let Some(&first) = real.get(n) else {
+        return false;
     };
-    let mut from = real[n];
+    let mut from = first;
     for (k, &at) in real.iter().enumerate().skip(n + 1) {
-        if crosses(from, at) {
+        if word_break_between(codes, from, at) {
             return false;
         }
-        if phdata.get(codes[at].code).is_some_and(|p| p.typ == 2) {
-            return real.get(k + 1).is_none_or(|&after| crosses(at, after));
+        if is_vowel_at(codes, at, phdata) {
+            return real
+                .get(k + 1)
+                .is_none_or(|&after| word_break_between(codes, at, after));
         }
         from = at;
     }

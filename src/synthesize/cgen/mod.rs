@@ -16,6 +16,7 @@ pub mod voice;
 pub mod voicefile;
 pub mod wavegen;
 
+use crate::cast::sat;
 use std::path::Path;
 
 use crate::phoneme::PhonemeData;
@@ -76,7 +77,7 @@ impl Marker {
             .iter()
             .position(|&b| b == 0)
             .unwrap_or(self.name.len());
-        String::from_utf8_lossy(&self.name[..end]).into_owned()
+        String::from_utf8_lossy(self.name.get(..end).unwrap_or_default()).into_owned()
     }
 }
 
@@ -191,9 +192,9 @@ pub fn lang_synth(data_dir: &Path, voice: &VoiceParams, tunes: &[Tune]) -> LangS
     if let Some(l) = voice.stress_lengths {
         t.stress_lengths = l.map(|v| v as i32);
     }
-    for (i, &a) in voice.stress_amps.iter().enumerate() {
+    for (slot, &a) in t.stress_amps.iter_mut().zip(&voice.stress_amps) {
         if a > 0 {
-            t.stress_amps[i] = a;
+            *slot = a;
         }
     }
     if let Some(g) = crate::voices::voice_intonation(data_dir, lang) {
@@ -201,9 +202,9 @@ pub fn lang_synth(data_dir: &Path, voice: &VoiceParams, tunes: &[Tune]) -> LangS
     }
     if let Some(names) = read_tunes_line(data_dir, lang) {
         t.intonation_group = 0;
-        for (ix, n) in names.iter().take(6).enumerate() {
+        for (slot, n) in t.tunes.iter_mut().zip(&names) {
             if let Some(k) = tunes.iter().position(|tu| &tu.name == n) {
-                t.tunes[ix] = k;
+                *slot = k;
             }
         }
     }
@@ -222,12 +223,12 @@ pub fn wvoice(voice: &VoiceParams) -> WVoice {
     if let Some((p1, p2)) = voice.voice_pitch {
         v.set_pitch(p1, p2);
     }
-    for i in 0..7 {
-        let (f, h, w) = (
-            voice.formant_freq_pct[i],
-            voice.formant_height_pct[i],
-            voice.formant_width_pct[i],
-        );
+    let pcts = voice
+        .formant_freq_pct
+        .iter()
+        .zip(&voice.formant_height_pct)
+        .zip(&voice.formant_width_pct);
+    for (i, ((&f, &h), &w)) in pcts.enumerate() {
         if (f, h, w) != (100, 100, 100) {
             v.set_formant(i, f, h, w, 0);
         }
@@ -598,7 +599,7 @@ impl<'a> Renderer<'a> {
             .map(|c| {
                 let clip = generate::IconClip {
                     offset,
-                    len: c.len() as i32,
+                    len: sat(c.len()),
                 };
                 offset += c.len() * 2;
                 clip
@@ -677,15 +678,19 @@ impl<'a> Renderer<'a> {
         );
         if let Some(k) = clause.counters {
             let end = c.list.len().saturating_sub(2);
-            c.list[end].source = Some(crate::translate::SourceIx {
-                ix: u32::from(k.end_ix),
-                len: 0,
-            });
+            if let Some(ph) = c.list.get_mut(end) {
+                ph.source = Some(crate::translate::SourceIx {
+                    ix: u32::from(k.end_ix),
+                    len: 0,
+                });
+            }
         }
         Self::inherit_closing_pauses(&self.globals.lock().slots, &mut c.list);
         pitches::calc_pitches(&mut c.list, &self.tr, &self.tunes, clause_type, phdata);
         let speeds = speeds_along(&c.list, &mut self.wpm_s, &self.voice);
-        lengths::calc_lengths(&mut c.list, &self.tr, &|i| speeds[i.min(speeds.len() - 1)]);
+        lengths::calc_lengths(&mut c.list, &self.tr, &|i| {
+            speeds.get(i).or(speeds.last()).copied().unwrap_or_default()
+        });
         c
     }
 
@@ -803,6 +808,17 @@ fn switched_tables(
     own: &str,
 ) -> std::collections::HashMap<String, PhonemeData> {
     let mut out = std::collections::HashMap::new();
+    load_switched_tables(codes, data_dir, own, &mut out);
+    out
+}
+
+/// Adds to `out` the tables of the languages `codes` switch to that it lacks.
+fn load_switched_tables(
+    codes: &[PhonemeCode],
+    data_dir: &Path,
+    own: &str,
+    out: &mut std::collections::HashMap<String, PhonemeData>,
+) {
     for c in codes {
         let Some(crate::translate::CodeMarker::LangSwitch(lang)) = &c.marker else {
             continue;
@@ -817,7 +833,6 @@ fn switched_tables(
             out.insert(lang.clone(), pd);
         }
     }
-    out
 }
 
 /// What `render_clauses` needs besides the clauses: the voices a clause can switch to, the
@@ -864,22 +879,108 @@ pub fn render_clauses(
         .flat_map(|c| c.codes.iter().cloned())
         .collect();
     r.switched = switched_tables(&all, data_dir, &params.lang);
-    let mut start_sentence = true;
+    let mut session = ClauseSession {
+        r,
+        start_sentence: true,
+        unspoken: 0,
+    };
     for (ix, c) in clauses.iter().enumerate() {
         let stopping = stop.filter(|(at, _)| *at == ix);
         if let Some((_, Some(samples))) = stopping {
-            r.stop_in_next_clause(samples);
+            session.r.stop_in_next_clause(samples);
         }
-        let opens_sentence = c.counters.map_or(start_sentence, |k| k.new_sentence);
-        let next = c.voice_after.as_ref().and_then(|id| voices.get(id));
-        let pcm = r.next_clause(c, opens_sentence, ix < unspoken, next);
-        start_sentence = c.terminator.is_sentence();
+        let pcm = session.step(c, ix < unspoken, voices);
         let last = stopping.is_some() || ix + 1 == clauses.len();
         if sink(&pcm, last) || stopping.is_some() {
             break;
         }
     }
-    r.store_globals()
+    session.finish()
+}
+
+/// [`render_clauses`] fed one batch at a time, as C's `SpeakNextClause` runs on across
+/// `espeak_Synth` calls: the renderer and the sentence start carry from each batch into the
+/// next, so the batches sound as one slice of all their clauses would.
+pub struct ClauseSession<'a> {
+    r: Renderer<'a>,
+    start_sentence: bool,
+    unspoken: usize,
+}
+
+impl<'a> ClauseSession<'a> {
+    pub fn new(
+        phdata: &'a PhonemeData,
+        data_dir: &Path,
+        params: &VoiceParams,
+        globals: &SynthGlobals,
+        icon_budget: IconBudget,
+    ) -> Self {
+        let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
+        r.icon_budget = icon_budget;
+        ClauseSession {
+            r,
+            start_sentence: true,
+            unspoken: 0,
+        }
+    }
+
+    /// Does not generate the next `clauses` clauses of the session, across batches; each
+    /// still yields an empty chunk.
+    #[must_use]
+    pub fn with_unspoken(mut self, clauses: usize) -> Self {
+        self.unspoken = clauses;
+        self
+    }
+
+    /// Replaces the sound-icon table with `icons`, which holds every icon loaded so far.
+    pub fn set_icons(&mut self, icons: &[Vec<i16>]) {
+        self.r.set_icons(icons);
+    }
+
+    /// Renders `clauses`, handing `sink` each clause's audio and whether it ends the batch;
+    /// `true` from `sink` stops the session there and is returned.
+    pub fn render(
+        &mut self,
+        clauses: &[ClauseCodes],
+        voices: &std::collections::HashMap<String, VoiceParams>,
+        sink: &mut dyn FnMut(&[i16], bool) -> bool,
+    ) -> bool {
+        clauses.iter().enumerate().any(|(ix, c)| {
+            let skipped = self.unspoken > 0;
+            self.unspoken = self.unspoken.saturating_sub(1);
+            let pcm = self.step(c, skipped, voices);
+            sink(&pcm, ix + 1 == clauses.len())
+        })
+    }
+
+    /// The events of the clauses rendered since the last call.
+    pub fn take_events(&mut self) -> Vec<RawEvent> {
+        std::mem::take(&mut self.r.events)
+    }
+
+    /// Hands the generator back for the next call and returns the events not yet taken.
+    pub fn finish(self) -> Vec<RawEvent> {
+        self.r.store_globals()
+    }
+
+    fn step(
+        &mut self,
+        c: &ClauseCodes,
+        unspoken: bool,
+        voices: &std::collections::HashMap<String, VoiceParams>,
+    ) -> Vec<i16> {
+        self.load_switched(&c.codes);
+        let opens_sentence = c.counters.map_or(self.start_sentence, |k| k.new_sentence);
+        let next = c.voice_after.as_ref().and_then(|id| voices.get(id));
+        let pcm = self.r.next_clause(c, opens_sentence, unspoken, next);
+        self.start_sentence = c.terminator.is_sentence();
+        pcm
+    }
+
+    fn load_switched(&mut self, codes: &[PhonemeCode]) {
+        let r = &mut self.r;
+        load_switched_tables(codes, &r.data_dir, &r.base_lang, &mut r.switched);
+    }
 }
 
 /// Synthesize a whole code stream; `sink` is that of [`render_clauses`].
@@ -991,6 +1092,55 @@ mod tests {
                 .sourceix,
             7
         );
+    }
+
+    fn session_chunks(
+        synth: &Synthesizer,
+        phdata: &PhonemeData,
+        clauses: &[ClauseCodes],
+        batch: usize,
+    ) -> Vec<Vec<i16>> {
+        let voices = std::collections::HashMap::new();
+        let mut session = synth.clause_session(phdata).expect("data directory");
+        let mut chunks = Vec::new();
+        for part in clauses.chunks(batch) {
+            session.render(part, &voices, &mut |pcm, _| {
+                chunks.push(pcm.to_vec());
+                false
+            });
+        }
+        chunks
+    }
+
+    fn skipped_session_chunks(dir: &Path) -> crate::Result<[Vec<Vec<i16>>; 3]> {
+        let tr = crate::translate::Translator::new("en", Some(dir))?;
+        let mut phdata = PhonemeData::load(dir)?;
+        crate::translate::select_phoneme_table(&mut phdata, dir, "en")?;
+        let mut clauses = phlist::split_clauses(&tr.translate_to_codes("hello")?);
+        clauses.extend(phlist::split_clauses(&tr.translate_to_codes("world")?));
+        let params = VoiceParams {
+            lang: "en".into(),
+            data_dir: Some(dir.to_path_buf()),
+            ..VoiceParams::default()
+        };
+        let speaking = Synthesizer::new(params.clone());
+        let skipping = Synthesizer::new(params).with_unspoken(1);
+        Ok([
+            session_chunks(&speaking, &phdata, &clauses, 2),
+            session_chunks(&skipping, &phdata, &clauses, 2),
+            session_chunks(&skipping, &phdata, &clauses, 1),
+        ])
+    }
+
+    #[test]
+    fn a_clause_session_skips_the_unspoken_clauses_across_batches() {
+        let Some([speaking, one_batch, two_batches]) = test_data::load(skipped_session_chunks)
+        else {
+            return;
+        };
+        assert!(speaking[0].len() > 1 && !speaking[1].is_empty());
+        assert!(one_batch[0].is_empty() && !one_batch[1].is_empty());
+        assert_eq!(two_batches, one_batch);
     }
 
     #[test]

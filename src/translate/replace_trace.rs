@@ -12,11 +12,23 @@ thread_local! {
 }
 
 /// Runs `f` with the lines recorded, so the clause codes it makes carry them.
-fn tracing<T>(f: impl FnOnce() -> T) -> T {
-    let was = ACTIVE.replace(true);
-    let out = f();
-    ACTIVE.set(was);
-    out
+pub(crate) fn tracing<T>(f: impl FnOnce() -> T) -> T {
+    let _restore = Restore(ACTIVE.replace(true));
+    f()
+}
+
+/// Runs `f` with no lines recorded, even inside [`tracing`], such as a render started by a URI hook.
+pub(crate) fn untraced<T>(f: impl FnOnce() -> T) -> T {
+    let _restore = Restore(ACTIVE.replace(false));
+    f()
+}
+
+struct Restore(bool);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        ACTIVE.set(self.0);
+    }
 }
 
 impl super::Translator {
@@ -67,4 +79,25 @@ pub(crate) fn take() -> Vec<String> {
         .into_iter()
         .map(|(word, replacement)| format!("Replace: {word}  {replacement}"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_panic_inside_tracing_turns_tracing_off() {
+        let caught = std::panic::catch_unwind(|| super::tracing(|| panic!("translation failed")));
+        assert!(caught.is_err());
+        assert!(!super::active());
+    }
+
+    #[test]
+    fn an_untraced_call_inside_tracing_records_nothing() {
+        super::take();
+        super::tracing(|| {
+            super::untraced(|| super::note("word", "replacement"));
+            assert!(super::active());
+        });
+        assert!(super::take().is_empty());
+        assert!(!super::active());
+    }
 }

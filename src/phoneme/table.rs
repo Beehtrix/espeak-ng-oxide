@@ -84,15 +84,11 @@ impl PhonemeTab {
 
     /// Parse a single `PhonemeTab` from 16 raw bytes (little-endian).
     pub fn from_bytes(bytes: &[u8; 16]) -> Self {
-        let mnemonic = u32::from_le_bytes(bytes[0..4].try_into().unwrap());
-        let phflags = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-        let program = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
-        let code = bytes[10];
-        let typ = bytes[11];
-        let start_type = bytes[12];
-        let end_type = bytes[13];
-        let std_length = bytes[14];
-        let length_mod = bytes[15];
+        let &[m0, m1, m2, m3, f0, f1, f2, f3, p0, p1, code, typ, start_type, end_type, std_length, length_mod] =
+            bytes;
+        let mnemonic = u32::from_le_bytes([m0, m1, m2, m3]);
+        let phflags = u32::from_le_bytes([f0, f1, f2, f3]);
+        let program = u16::from_le_bytes([p0, p1]);
         Self {
             mnemonic,
             phflags,
@@ -151,9 +147,9 @@ pub fn compile_phontab(tables: &[PhonemeTabList]) -> crate::Result<Vec<u8>> {
         out.extend_from_slice(&[0, 0]); // table-header padding
 
         let mut name = [0u8; N_PHONEME_TAB_NAME];
-        let nb = t.name.as_bytes();
-        let n = nb.len().min(N_PHONEME_TAB_NAME);
-        name[..n].copy_from_slice(&nb[..n]);
+        for (slot, &b) in name.iter_mut().zip(t.name.as_bytes()) {
+            *slot = b;
+        }
         out.extend_from_slice(&name);
 
         for ph in &t.phonemes {
@@ -184,11 +180,8 @@ pub struct PhonemeTabList {
 impl PhonemeTabList {
     /// Parse the table name from a 32-byte null-padded buffer.
     pub fn parse_name(buf: &[u8; N_PHONEME_TAB_NAME]) -> String {
-        let end = buf
-            .iter()
-            .position(|&b| b == 0)
-            .unwrap_or(N_PHONEME_TAB_NAME);
-        String::from_utf8_lossy(&buf[..end]).into_owned()
+        let name = buf.split(|&b| b == 0).next().unwrap_or_default();
+        String::from_utf8_lossy(name).into_owned()
     }
 }
 

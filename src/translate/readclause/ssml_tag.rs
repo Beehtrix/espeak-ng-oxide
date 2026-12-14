@@ -3,6 +3,7 @@
 //!
 //! Terminators are the raw `u32` C values (`translate.h`); 0 means "no clause
 //! end, keep reading".
+use crate::cast::{sat, wrap_u8};
 
 use super::attrs::{
     attr_copy, attr_eq, attr_lookup, attr_number, get_ssml_attribute, is_space, prosody_value,
@@ -192,7 +193,7 @@ impl NameData {
     pub fn get(&self, ix: usize) -> Option<&str> {
         let tail = self.bytes.get(ix..)?;
         let end = tail.iter().position(|&b| b == 0)?;
-        std::str::from_utf8(&tail[..end]).ok()
+        std::str::from_utf8(tail.get(..end)?).ok()
     }
 }
 
@@ -244,7 +245,9 @@ impl SsmlState {
             parameter: [-1; N_SPEECH_PARAM],
         };
         let mut param_stack = vec![blank; N_PARAM_STACK];
-        param_stack[0].parameter = defaults;
+        if let Some(base) = param_stack.first_mut() {
+            base.parameter = defaults;
+        }
         SsmlState {
             voice: VoiceStack::new(base, base_variant),
             param_stack,
@@ -271,16 +274,47 @@ impl SsmlState {
         if self.n_param_stack < N_PARAM_STACK - 1 {
             self.n_param_stack += 1;
         }
-        self.param_stack[ix] = ParamFrame {
-            tag_type,
-            parameter: [-1; N_SPEECH_PARAM],
-        };
+        if let Some(frame) = self.param_stack.get_mut(ix) {
+            *frame = ParamFrame {
+                tag_type,
+                parameter: [-1; N_SPEECH_PARAM],
+            };
+        }
         ix
+    }
+
+    fn set_param(&mut self, sp: usize, param: usize, value: i32) {
+        if let Some(slot) = self
+            .param_stack
+            .get_mut(sp)
+            .and_then(|frame| frame.parameter.get_mut(param))
+        {
+            *slot = value;
+        }
+    }
+
+    fn base_param(&self, param: usize) -> i32 {
+        self.param_stack
+            .first()
+            .and_then(|frame| frame.parameter.get(param))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn speech_param(&self, param: usize) -> i32 {
+        self.speech_parameters
+            .get(param)
+            .copied()
+            .unwrap_or_default()
     }
 
     fn pop_param(&mut self, tag_type: u32, out: &mut String) {
         let tag_type = tag_type & !TAG_CLOSE;
-        let top = (0..self.n_param_stack).rfind(|&ix| self.param_stack[ix].tag_type == tag_type);
+        let top = self
+            .param_stack
+            .iter()
+            .take(self.n_param_stack)
+            .rposition(|frame| frame.tag_type == tag_type);
         if let Some(top) = top.filter(|&t| t > 0) {
             self.n_param_stack = top;
         }
@@ -289,17 +323,19 @@ impl SsmlState {
 
     fn process_params(&mut self, out: &mut String) {
         let mut new = [-1; N_SPEECH_PARAM];
-        for frame in &self.param_stack[..self.n_param_stack] {
+        for frame in self.param_stack.iter().take(self.n_param_stack) {
             for (slot, &v) in new.iter_mut().zip(&frame.parameter) {
                 if v >= 0 {
                     *slot = v;
                 }
             }
         }
-        for param in 0..N_SPEECH_PARAM {
-            if new[param] != self.speech_parameters[param] {
-                self.apply_param(param, new[param], out);
-                self.speech_parameters[param] = new[param];
+        for (param, value) in new.into_iter().enumerate() {
+            if value != self.speech_param(param) {
+                self.apply_param(param, value, out);
+                if let Some(slot) = self.speech_parameters.get_mut(param) {
+                    *slot = value;
+                }
             }
         }
     }
@@ -327,24 +363,24 @@ impl SsmlState {
         };
         let value = attr_lookup(Some(attr), table, -1);
         if value >= 0 {
-            self.param_stack[sp].parameter[param] =
-                percent_of(self.param_stack[0].parameter[param], value);
+            self.set_param(sp, param, percent_of(self.base_param(param), value));
             return;
         }
         let (sign, value) = prosody_value(param == P_RATE, attr);
-        let current = self.speech_parameters[param];
-        self.param_stack[sp].parameter[param] = match sign {
+        let current = self.speech_param(param);
+        let value = match sign {
             0 => value,
             2 => percent_of(current, value),
             _ => current.saturating_add(value.saturating_mul(sign)),
         };
+        self.set_param(sp, param, value);
     }
 }
 
 /// `percent` percent of `base`, saturating at the `i32` limits.
 fn percent_of(base: i32, percent: i32) -> i32 {
     let scaled = i64::from(base) * i64::from(percent) / 100;
-    scaled.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+    sat(scaled)
 }
 
 type AttrFn<'a> = dyn Fn(&str) -> Option<AttrVal<'a>> + 'a;
@@ -361,7 +397,7 @@ fn tag_name_of(tag: &[char]) -> (Vec<u8>, usize) {
         if c == '\0' || is_space(c) {
             break;
         }
-        name.push((c as u32 as u8).to_ascii_lowercase());
+        name.push(wrap_u8(u32::from(c)).to_ascii_lowercase());
     }
     let ix = name.len();
     (name, ix)
@@ -377,7 +413,11 @@ pub fn process_ssml_tag(st: &mut SsmlState, env: &SsmlEnv, tag: &[char], out: &m
     }
     let (name, px) = tag_name_of(&buf);
     let closing = name.first() == Some(&b'/');
-    let base = lookup_tag(if closing { &name[1..] } else { &name });
+    let base = lookup_tag(if closing {
+        name.get(1..).unwrap_or_default()
+    } else {
+        &name
+    });
     if base != HTML_NOSPACE {
         out.push(' ');
     }
@@ -439,9 +479,17 @@ fn style_open(st: &mut SsmlState, attr: &AttrFn<'_>, out: &mut String) {
     let sp = st.push_param(SSML_STYLE);
     let (field, mode) = (attr("field"), attr("mode"));
     if attr_eq(field.as_ref(), "punctuation") {
-        st.param_stack[sp].parameter[P_PUNCTUATION] = attr_lookup(mode.as_ref(), &MNEM_PUNCT, -1);
+        st.set_param(
+            sp,
+            P_PUNCTUATION,
+            attr_lookup(mode.as_ref(), &MNEM_PUNCT, -1),
+        );
     } else if attr_eq(field.as_ref(), "capital_letters") {
-        st.param_stack[sp].parameter[P_CAPITALS] = attr_lookup(mode.as_ref(), &MNEM_CAPITALS, -1);
+        st.set_param(
+            sp,
+            P_CAPITALS,
+            attr_lookup(mode.as_ref(), &MNEM_CAPITALS, -1),
+        );
     }
     st.process_params(out);
 }
@@ -465,13 +513,13 @@ fn emphasis_open(st: &mut SsmlState, env: &SsmlEnv, attr: &AttrFn<'_>, out: &mut
     let sp = st.push_param(SSML_EMPHASIS);
     let level = attr("level").map_or(3, |a| attr_lookup(Some(&a), &MNEM_EMPHASIS, -1));
     let level = if level < 0 { 3 } else { level as usize };
-    let frame = &mut st.param_stack[sp].parameter;
+    let at = |table: &[i32]| table.get(level).copied().unwrap_or(-1);
     if env.tone_language {
-        frame[P_RANGE] = EMPHASIS_RANGE[level];
-        frame[P_VOLUME] = EMPHASIS_VOLUME_TONE[level];
+        st.set_param(sp, P_RANGE, at(&EMPHASIS_RANGE));
+        st.set_param(sp, P_VOLUME, at(&EMPHASIS_VOLUME_TONE));
     } else {
-        frame[P_VOLUME] = EMPHASIS_VOLUME[level];
-        frame[P_EMPHASIS] = level as i32;
+        st.set_param(sp, P_VOLUME, at(&EMPHASIS_VOLUME));
+        st.set_param(sp, P_EMPHASIS, sat(level));
     }
     st.process_params(out);
 }
@@ -576,7 +624,7 @@ fn audio_source(st: &mut SsmlState, env: &SsmlEnv, sp: usize, src: &str, out: &m
             };
             if let Some(ix) = (env.load_sound)(&path).filter(|&ix| ix >= 0) {
                 out.push_str(&format!("\u{1}{ix}I"));
-                st.param_stack[sp].parameter[P_SILENCE] = 1;
+                st.set_param(sp, P_SILENCE, 1);
             }
         }
         Some(callback) => {
@@ -584,7 +632,7 @@ fn audio_source(st: &mut SsmlState, env: &SsmlEnv, sp: usize, src: &str, out: &m
             st.uri_clauses.push(st.reading_clause);
             if callback(src, st.xmlbase.as_deref()) == 0 {
                 out.push_str(&format!("\u{1}{ix}U"));
-                st.param_stack[sp].parameter[P_SILENCE] = 1;
+                st.set_param(sp, P_SILENCE, 1);
             }
         }
     }
@@ -600,7 +648,7 @@ fn break_tag(st: &mut SsmlState, env: &SsmlEnv, attr: &AttrFn<'_>, out: &mut Str
             out.push_str(&format!("\u{1}{level}B"));
             terminator = 0;
         }
-        value = BREAK_VALUE[level as usize];
+        value = BREAK_VALUE.get(level as usize).copied().unwrap_or(value);
     }
     if let Some(time) = attr("time") {
         value = break_time(st, env, attr_number(Some(&time), 0, true));
@@ -622,7 +670,7 @@ fn break_tag(st: &mut SsmlState, env: &SsmlEnv, attr: &AttrFn<'_>, out: &mut Str
 fn break_time(st: &mut SsmlState, env: &SsmlEnv, ms: i32) -> i32 {
     let ms = ms.wrapping_mul(st.speech_parameters[P_SSML_BREAK_MUL]) / 100;
     let wpm = st.speech_parameters[P_RATE];
-    st.param_stack[0].parameter[P_RATE] = wpm;
+    st.set_param(0, P_RATE, wpm);
     let (pause, clause_pause) = (env.pause_factors)(wpm);
     let scaled = |factor: i32| {
         ms.wrapping_mul(256)

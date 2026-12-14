@@ -1,5 +1,4 @@
 //! Parser for spectral frame sequences in the espeak-ng `phondata` binary.
-
 // src/synthesize/phondata.rs
 //
 // Parse spectral frame sequences from the espeak-ng `phondata` binary file.
@@ -12,6 +11,8 @@
 // Which variant is used is determined by `frame[0].frflags & FRFLAG_KLATT`.
 //
 // References: synthesize.h (frame_t, SPECT_SEQ, SPECT_SEQK)
+
+use crate::cast::sat;
 
 /// Maximum frames in a spectral sequence (N_SEQ_FRAMES in synthesize.h)
 pub const N_SEQ_FRAMES: usize = 25;
@@ -31,6 +32,17 @@ pub const FRFLAG_FORMANT_RATE: u16 = 0x20;
 pub const FRAME_T2_SIZE: usize = 44;
 /// Size of the full Klatt frame_t struct in C (bytes)
 pub const FRAME_T_SIZE: usize = 64;
+
+fn bytes_at<const N: usize>(data: &[u8], start: usize) -> Option<[u8; N]> {
+    data.get(start..start.checked_add(N)?)?.try_into().ok()
+}
+
+fn frame_array<const N: usize>(bytes: Vec<u8>) -> crate::Result<[u8; N]> {
+    let len = bytes.len();
+    bytes.try_into().map_err(|_| {
+        crate::Error::InvalidData(format!("spectral frame is {len} bytes, expected {N}"))
+    })
+}
 
 // ---------------------------------------------------------------------------
 // SpectFrame — a single formant synthesis frame
@@ -76,26 +88,26 @@ impl SpectFrame {
         if data.len() < FRAME_T2_SIZE {
             return None;
         }
-        Some(Self::from_common_bytes(data))
+        Self::from_common_bytes(data)
     }
 
     /// Parse the 44 bytes shared by `frame_t2` and `frame_t`.
-    fn from_common_bytes(data: &[u8]) -> Self {
+    fn from_common_bytes(data: &[u8]) -> Option<Self> {
         let mut f = SpectFrame {
-            frflags: u16::from_le_bytes([data[0], data[1]]),
-            length: u16::from(data[16]),
-            rms: data[17],
+            frflags: u16::from_le_bytes(bytes_at(data, 0)?),
+            length: u16::from(*data.get(16)?),
+            rms: *data.get(17)?,
+            fheight: bytes_at(data, 18)?,
+            fwidth: bytes_at(data, 26)?,
+            fright: bytes_at(data, 32)?,
+            bw: bytes_at(data, 35)?,
+            klattp: bytes_at(data, 39)?,
             ..SpectFrame::default()
         };
         for (i, fq) in f.ffreq.iter_mut().enumerate() {
-            *fq = i16::from_le_bytes([data[2 + i * 2], data[3 + i * 2]]);
+            *fq = i16::from_le_bytes(bytes_at(data, 2 + i * 2)?);
         }
-        f.fheight.copy_from_slice(&data[18..26]);
-        f.fwidth.copy_from_slice(&data[26..32]);
-        f.fright.copy_from_slice(&data[32..35]);
-        f.bw.copy_from_slice(&data[35..39]);
-        f.klattp.copy_from_slice(&data[39..44]);
-        f
+        Some(f)
     }
 
     fn length_byte(&self) -> crate::Result<u8> {
@@ -111,19 +123,18 @@ impl SpectFrame {
     /// [`Error::InvalidData`](crate::Error::InvalidData) if `length` does not fit a byte.
     pub fn to_bytes_t2(&self) -> crate::Result<[u8; FRAME_T2_SIZE]> {
         let length = self.length_byte()?;
-        let mut d = [0u8; FRAME_T2_SIZE];
-        d[0..2].copy_from_slice(&self.frflags.to_le_bytes());
-        for i in 0..7 {
-            d[2 + i * 2..4 + i * 2].copy_from_slice(&self.ffreq[i].to_le_bytes());
+        let mut d = Vec::with_capacity(FRAME_T2_SIZE);
+        d.extend_from_slice(&self.frflags.to_le_bytes());
+        for freq in &self.ffreq {
+            d.extend_from_slice(&freq.to_le_bytes());
         }
-        d[16] = length;
-        d[17] = self.rms;
-        d[18..26].copy_from_slice(&self.fheight);
-        d[26..32].copy_from_slice(&self.fwidth);
-        d[32..35].copy_from_slice(&self.fright);
-        d[35..39].copy_from_slice(&self.bw);
-        d[39..44].copy_from_slice(&self.klattp);
-        Ok(d)
+        d.extend_from_slice(&[length, self.rms]);
+        d.extend_from_slice(&self.fheight);
+        d.extend_from_slice(&self.fwidth);
+        d.extend_from_slice(&self.fright);
+        d.extend_from_slice(&self.bw);
+        d.extend_from_slice(&self.klattp);
+        frame_array(d)
     }
 
     /// Serialize a Klatt `frame_t` to 64 bytes — the inverse of
@@ -133,13 +144,13 @@ impl SpectFrame {
     /// # Errors
     /// As [`to_bytes_t2`](Self::to_bytes_t2).
     pub fn to_bytes_t(&self) -> crate::Result<[u8; FRAME_T_SIZE]> {
-        let mut d = [0u8; FRAME_T_SIZE];
-        d[..FRAME_T2_SIZE].copy_from_slice(&self.to_bytes_t2()?);
-        d[44..49].copy_from_slice(&self.klattp2);
-        d[49..56].copy_from_slice(&self.klatt_ap);
-        d[56..63].copy_from_slice(&self.klatt_bp);
-        // d[63] = spare (0)
-        Ok(d)
+        let mut d = Vec::with_capacity(FRAME_T_SIZE);
+        d.extend_from_slice(&self.to_bytes_t2()?);
+        d.extend_from_slice(&self.klattp2);
+        d.extend_from_slice(&self.klatt_ap);
+        d.extend_from_slice(&self.klatt_bp);
+        d.push(0);
+        frame_array(d)
     }
 
     /// Parse a Klatt frame_t from 64 bytes.
@@ -147,12 +158,12 @@ impl SpectFrame {
         if data.len() < FRAME_T_SIZE {
             return None;
         }
-        let mut f = Self::from_common_bytes(data);
-        f.klattp2.copy_from_slice(&data[44..49]);
-        f.klatt_ap.copy_from_slice(&data[49..56]);
-        f.klatt_bp.copy_from_slice(&data[56..63]);
-        // data[63] = spare
-        Some(f)
+        Some(SpectFrame {
+            klattp2: bytes_at(data, 44)?,
+            klatt_ap: bytes_at(data, 49)?,
+            klatt_bp: bytes_at(data, 56)?,
+            ..Self::from_common_bytes(data)?
+        })
     }
 
     /// Return the F1 frequency in Hz (for synthesis).
@@ -177,7 +188,7 @@ impl SpectFrame {
     #[inline]
     pub fn dur_samples(&self, speed_factor: f64) -> usize {
         let base = (self.length as usize) * 64;
-        ((base as f64 * speed_factor) as usize).max(1)
+        sat::<f64, usize>(base as f64 * speed_factor).max(1)
     }
 }
 
@@ -248,17 +259,14 @@ impl SpectSeq {
         if offset.checked_add(4)? > phondata.len() {
             return None;
         }
-        let data = &phondata[offset..];
-        let n_frames = data[2] as usize;
+        let data = phondata.get(offset..)?;
+        let n_frames = usize::from(*data.get(2)?);
         if n_frames == 0 || n_frames > N_SEQ_FRAMES {
             return None;
         }
 
         // Determine Klatt vs non-Klatt from first frame's frflags
-        if data.len() < 4 + 2 {
-            return None;
-        } // need at least frflags of frame 0
-        let first_frflags = u16::from_le_bytes([data[4], data[5]]);
+        let first_frflags = u16::from_le_bytes(bytes_at(data, 4)?);
         let is_klatt = (first_frflags & FRFLAG_KLATT) != 0;
         let frame_size = if is_klatt {
             FRAME_T_SIZE
@@ -266,21 +274,17 @@ impl SpectSeq {
             FRAME_T2_SIZE
         };
 
-        if data.len() < 4 + n_frames * frame_size {
-            return None;
-        }
-
-        let mut frames = Vec::with_capacity(n_frames);
-        for i in 0..n_frames {
-            let base = 4 + i * frame_size;
-            let frame_data = &data[base..base + frame_size];
-            let frame = if is_klatt {
-                SpectFrame::from_bytes_t(frame_data)?
-            } else {
-                SpectFrame::from_bytes_t2(frame_data)?
-            };
-            frames.push(frame);
-        }
+        let frames = data
+            .get(4..4 + n_frames * frame_size)?
+            .chunks_exact(frame_size)
+            .map(|frame_data| {
+                if is_klatt {
+                    SpectFrame::from_bytes_t(frame_data)
+                } else {
+                    SpectFrame::from_bytes_t2(frame_data)
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
 
         Some(SpectSeq { frames, is_klatt })
     }

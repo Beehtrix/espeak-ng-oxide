@@ -1,7 +1,7 @@
 //! `LoadVoice` for the synthesis side: replays a voice file, then each
 //! variant file, over C's `voice_t` and `Translator`.
-
 use super::voice::{LangSynth, WVoice};
+use crate::cast::{sat, wrap_i32};
 use crate::synthesize::intonation::Tune;
 use crate::synthesize::wavegen::set_tone_adjust;
 
@@ -22,7 +22,7 @@ fn scan_int(s: &str) -> Option<(i32, &str)> {
     }
     let end = sign_len + digits;
     let value = s[..end].parse::<i64>().ok()?;
-    Some((value as i32, &s[end..]))
+    Some((wrap_i32(value), &s[end..]))
 }
 
 /// `sscanf(s, "%d %d ...")` with up to `max` conversions.
@@ -76,17 +76,17 @@ fn apply_langopt(tr: &mut LangSynth, key: &str, rest: &str, tunes: &[Tune]) {
 
 fn apply_tunes(tr: &mut LangSynth, rest: &str, tunes: &[Tune]) {
     tr.intonation_group = 0;
-    for (ix, name) in rest.split_whitespace().take(6).enumerate() {
+    for (slot, name) in tr.tunes.iter_mut().zip(rest.split_whitespace()) {
         if let Some(k) = tunes.iter().position(|t| t.name == name) {
-            tr.tunes[ix] = k;
+            *slot = k;
         }
     }
 }
 
 fn apply_formant(v: &mut WVoice, n: &[i32]) {
     let get = |i: usize, d: i32| n.get(i).copied().unwrap_or(d);
-    if n.len() >= 2 && (0..=8).contains(&n[0]) {
-        v.set_formant(n[0] as usize, n[1], get(2, 100), get(3, 100), get(4, 0));
+    if let [formant @ 0..=8, freq, ..] = *n {
+        v.set_formant(formant as usize, freq, get(2, 100), get(3, 100), get(4, 0));
     }
 }
 
@@ -111,7 +111,7 @@ fn apply_clarity(v: &mut WVoice, value: i32) {
 fn read8_after_count(dst: &mut [i32; 9], rest: &str) {
     let n = ints(rest, 8);
     *dst = [0; 9];
-    dst[0] = n.len() as i32;
+    dst[0] = sat(n.len());
     dst[1..].iter_mut().zip(&n).for_each(|(d, &x)| *d = x);
 }
 
@@ -130,7 +130,11 @@ fn apply_quality(v: &mut WVoice, key: &str, rest: &str) {
     let n = ints(rest, 12);
     let first = n.first().copied();
     match (key, first) {
-        ("pitch", _) if n.len() >= 2 => v.set_pitch(n[0], n[1]),
+        ("pitch", _) => {
+            if let Some(&[base, range]) = n.get(..2) {
+                v.set_pitch(base, range);
+            }
+        }
         ("formant", _) => apply_formant(v, &n),
         ("echo", _) => apply_echo(v, &n),
         ("flutter", Some(x)) => v.flutter = x * 32,

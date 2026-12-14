@@ -38,6 +38,7 @@ pub mod targets;
 pub mod tempo;
 pub mod wavegen;
 
+use crate::cast::{sat, wrap_i16, wrap_u16};
 use crate::error::{Error, Result};
 use crate::phoneme::{PH_PAUSE, PH_VOWEL};
 use crate::soundicon::IconBudget;
@@ -280,11 +281,14 @@ impl VoiceParams {
     /// path is unchanged — else `stress_amps[level] / STRESS_AMPS_EN[level]`.
     pub fn stress_amp_ratio(&self, level: u8) -> f64 {
         let i = (level as usize).min(7);
-        let base = setlengths::STRESS_AMPS_EN[i] as f64;
-        if self.stress_amps[i] <= 0 || base <= 0.0 {
+        let base = setlengths::STRESS_AMPS_EN
+            .get(i)
+            .map_or(0.0, |&b| f64::from(b));
+        let amp = self.stress_amps.get(i).copied().unwrap_or(0);
+        if amp <= 0 || base <= 0.0 {
             return 1.0;
         }
-        self.stress_amps[i] as f64 / base
+        f64::from(amp) / base
     }
 }
 
@@ -351,8 +355,13 @@ pub fn apply_echo(pcm: &mut [i16], delay: usize, amp: i32) {
         return;
     }
     for i in delay..pcm.len() {
-        let echo = (pcm[i - delay] as i32 * amp) >> 8;
-        pcm[i] = (pcm[i] as i32 + echo).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+        let Some(&delayed) = pcm.get(i - delay) else {
+            break;
+        };
+        let echo = (delayed as i32 * amp) >> 8;
+        if let Some(s) = pcm.get_mut(i) {
+            *s = sat(i32::from(*s) + echo);
+        }
     }
 }
 
@@ -603,6 +612,25 @@ impl Synthesizer {
         Ok((held, events))
     }
 
+    /// A session that renders batches of clauses on this synthesizer's voice and carried state,
+    /// each batch continuing from the one before; `None` without a data directory.
+    pub fn clause_session<'p>(
+        &self,
+        phdata: &'p crate::phoneme::PhonemeData,
+    ) -> Option<cgen::ClauseSession<'p>> {
+        let dir = self.voice.data_dir.as_deref()?;
+        Some(
+            cgen::ClauseSession::new(
+                phdata,
+                dir,
+                &self.voice,
+                &self.globals,
+                self.icon_budget.clone().unwrap_or_default(),
+            )
+            .with_unspoken(self.unspoken),
+        )
+    }
+
     /// As [`synthesize_clauses_with_events`](Self::synthesize_clauses_with_events), with the audio
     /// kept as one chunk per clause, the way C hands each clause's buffers to the callback.
     pub fn synthesize_clauses_chunked(
@@ -669,7 +697,7 @@ impl Synthesizer {
 
         let speed_factor = 100.0 / self.voice.speed_percent.max(1) as f64;
         let sr = self.voice.sample_rate as f64;
-        let ms = |samples: usize| -> u32 { (samples as f64 * 1000.0 / sr).round() as u32 };
+        let ms = |samples: usize| -> u32 { sat((samples as f64 * 1000.0 / sr).round()) };
 
         let annotated = annotate_codes(codes, phdata);
 
@@ -699,7 +727,7 @@ impl Synthesizer {
 
         // The voice's pitch base/range in the units `SetPitch2` works in (Hz << 12).
         let voice_pitch_base = (self.voice.pitch_hz as i32) << 12;
-        let voice_pitch_range = self.voice.pitch_range_units as i32;
+        let voice_pitch_range = sat(self.voice.pitch_range_units);
 
         let mut out: Vec<MbrPhoneme> = Vec::new();
         let mut syllable_idx = 0usize;
@@ -722,7 +750,7 @@ impl Synthesizer {
         for ann in &annotated {
             match ann {
                 AnnCode::Pause(d) | AnnCode::ClauseBoundary(d) => {
-                    push_pause(&mut out, (d * speed_factor).round() as u32);
+                    push_pause(&mut out, sat((d * speed_factor).round()));
                     newword = true;
                 }
                 AnnCode::PrepauseSamples(n) => {
@@ -733,12 +761,13 @@ impl Synthesizer {
                 AnnCode::Embedded(_) => {}
                 AnnCode::WordBoundary => {
                     // Close the word: every phoneme in it shares its top stress.
-                    let top = out[word_start..]
+                    let top = out
                         .iter()
+                        .skip(word_start)
                         .map(|p| p.stress_level)
                         .max()
                         .unwrap_or(0);
-                    for p in &mut out[word_start..] {
+                    for p in out.iter_mut().skip(word_start) {
                         p.word_stress = top;
                     }
                     word_start = out.len();
@@ -788,10 +817,10 @@ impl Synthesizer {
                         // duration in the `.pho` — fall back to C's pre-switch
                         // default, `(80 * speed.wav_factor) / 256`.
                         duration_ms: match ms(samples) {
-                            0 => (80.0 * speed_factor).round() as u32,
+                            0 => sat((80.0 * speed_factor).round()),
                             d => d,
                         },
-                        prepause_ms: ms(prepause) as u16,
+                        prepause_ms: wrap_u16(ms(prepause)),
                         env: syl.env,
                         pitch1: syl.pitch1,
                         pitch2: syl.pitch2,
@@ -802,12 +831,13 @@ impl Synthesizer {
                 }
             }
         }
-        let top = out[word_start..]
+        let top = out
             .iter()
+            .skip(word_start)
             .map(|p| p.stress_level)
             .max()
             .unwrap_or(0);
-        for p in &mut out[word_start..] {
+        for p in out.iter_mut().skip(word_start) {
             p.word_stress = top;
         }
 
@@ -815,7 +845,7 @@ impl Synthesizer {
         // pause phoneme; ours adds it at render time, so put it back here or
         // MBROLA would cut the last phoneme off abruptly.
         if !out.is_empty() && !self.voice.no_final_pause {
-            push_pause(&mut out, (END_SILENCE_MS * speed_factor).round() as u32);
+            push_pause(&mut out, sat((END_SILENCE_MS * speed_factor).round()));
         }
         out
     }
@@ -986,9 +1016,8 @@ impl Synthesizer {
         let mut carried_pitch = base_pitch;
 
         // Silences follow the rate too, including an inline `\x01<n>S` change.
-        let sil_samples = |ms: f64, embed: f64| -> usize {
-            ((ms / 1000.0) * 22050.0 * speed_factor * embed) as usize
-        };
+        let sil_samples =
+            |ms: f64, embed: f64| -> usize { sat((ms / 1000.0) * 22050.0 * speed_factor * embed) };
 
         const WORD_GAP_MS: f64 = 10.0;
         // Base lengths already match the lengthened final word, so shorten
@@ -1209,13 +1238,12 @@ impl Synthesizer {
                                 * embed_amp;
                             // A vowel is a syllable centre for SmoothSpect: anchor
                             // on its most stable (highest-RMS) frame.
-                            if is_vowel && !frames.is_empty() {
-                                let (rel, _) = frames
-                                    .iter()
-                                    .enumerate()
-                                    .max_by_key(|(_, f)| f.rms)
-                                    .unwrap();
-                                run_centres.push(run_frames.len() + rel);
+                            if is_vowel {
+                                if let Some((rel, _)) =
+                                    frames.iter().enumerate().max_by_key(|(_, f)| f.rms)
+                                {
+                                    run_centres.push(run_frames.len() + rel);
+                                }
                             }
                             run_amps.extend(std::iter::repeat_n(amp_factor, frames.len()));
                             match glide {
@@ -1453,8 +1481,6 @@ fn annotate_codes(
         }
         kept
     };
-    let n = flat.len();
-
     let mut i = 0;
     // Re-insert the embedded-command markers in order as the loop reaches the
     // codes they preceded.
@@ -1470,16 +1496,14 @@ fn annotate_codes(
     let mut word_start_pending = true; // clause start counts as a word start
     let mut prev_wordstart = false;
 
-    while i < n {
-        while pending_embedded
+    while let Some(&(code, is_boundary)) = flat.get(i) {
+        while let Some(&(_, cmd)) = pending_embedded
             .get(next_embedded)
-            .is_some_and(|(ix, _)| *ix <= i)
+            .filter(|(ix, _)| *ix <= i)
         {
-            let cmd = pending_embedded[next_embedded].1;
             next_embedded += 1;
             result.push(AnnCode::Embedded(cmd));
         }
-        let (code, is_boundary) = flat[i];
         i += 1;
 
         match code {
@@ -1528,8 +1552,7 @@ fn annotate_codes(
                 let mut next_is_boundary = false;
                 let mut next_wordstart = false;
                 let mut j = i;
-                while j < n {
-                    let (nc, nb) = flat[j];
+                while let Some(&(nc, nb)) = flat.get(j) {
                     j += 1;
                     if nb || nc == 9 {
                         next_wordstart = true;
@@ -1549,8 +1572,7 @@ fn annotate_codes(
                 // Find NEXT2 real phoneme
                 let mut next2_code = 0u8;
                 let mut next2_wordstart = false;
-                while j < n {
-                    let (nc, nb) = flat[j];
+                while let Some(&(nc, nb)) = flat.get(j) {
                     j += 1;
                     if nb || nc == 9 {
                         next2_wordstart = true;
@@ -1575,7 +1597,7 @@ fn annotate_codes(
                 let more_syllables = {
                     // Count vowels after this one before END_WORD / clause boundary
                     let mut has_more = false;
-                    for &(c2, b2) in &flat[i..n] {
+                    for &(c2, b2) in flat.iter().skip(i) {
                         if b2 {
                             break;
                         } // END_WORD or pause boundary
@@ -1641,7 +1663,7 @@ fn annotate_codes(
         }
     }
 
-    for &(_, cmd) in &pending_embedded[next_embedded..] {
+    for &(_, cmd) in pending_embedded.iter().skip(next_embedded) {
         result.push(AnnCode::Embedded(cmd));
     }
     result
@@ -1669,7 +1691,7 @@ fn compute_prepause(
         _ => 0.0,
     };
     if prepause_ms > 0.0 {
-        (prepause_ms / 1000.0 * 22050.0) as usize
+        sat(prepause_ms / 1000.0 * 22050.0)
     } else {
         0
     }
@@ -1721,7 +1743,7 @@ fn set_frame_rms(fr: &mut phondata::SpectFrame, new_rms: i32) {
     let old = fr.rms.max(1) as f64;
     let scale = ((new_rms as f64) / old).sqrt();
     for h in fr.fheight.iter_mut() {
-        *h = ((*h as f64 * scale).round() as i32).clamp(0, 255) as u8;
+        *h = sat((f64::from(*h) * scale).round());
     }
     fr.rms = new_rms.clamp(0, 255) as u8;
 }
@@ -1746,24 +1768,24 @@ fn adjust_formants(
     let target = target * formant_factor / 256;
     let mut x = (target - fr.ffreq[2] as i32) / 2;
     x = x.clamp(min, max);
-    fr.ffreq[2] = (fr.ffreq[2] as i32 + x).clamp(0, i16::MAX as i32) as i16;
-    fr.ffreq[3] = (fr.ffreq[3] as i32 + f3_adj).clamp(0, i16::MAX as i32) as i16;
+    fr.ffreq[2] = sat::<i32, i16>(fr.ffreq[2] as i32 + x).max(0);
+    fr.ffreq[3] = sat::<i32, i16>(fr.ffreq[3] as i32 + f3_adj).max(0);
     if flags & 0x20 != 0 {
         f3_adj = -f3_adj;
     }
-    fr.ffreq[4] = (fr.ffreq[4] as i32 + f3_adj).clamp(0, i16::MAX as i32) as i16;
-    fr.ffreq[5] = (fr.ffreq[5] as i32 + f3_adj).clamp(0, i16::MAX as i32) as i16;
+    fr.ffreq[4] = sat::<i32, i16>(fr.ffreq[4] as i32 + f3_adj).max(0);
+    fr.ffreq[5] = sat::<i32, i16>(fr.ffreq[5] as i32 + f3_adj).max(0);
     if f1_adj == 1 {
         let x = (235 - fr.ffreq[1] as i32).clamp(-100, -60);
-        fr.ffreq[1] = (fr.ffreq[1] as i32 + x).max(0) as i16;
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
     } else if f1_adj == 2 {
         let x = (235 - fr.ffreq[1] as i32).clamp(-300, -150);
-        fr.ffreq[1] = (fr.ffreq[1] as i32 + x).max(0) as i16;
-        fr.ffreq[0] = (fr.ffreq[0] as i32 + x).max(0) as i16;
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
+        fr.ffreq[0] = wrap_i16((fr.ffreq[0] as i32 + x).max(0));
     } else if f1_adj == 3 {
         let x = (100 - fr.ffreq[1] as i32).max(-400); // C clamps to -400
-        fr.ffreq[1] = (fr.ffreq[1] as i32 + x).max(0) as i16;
-        fr.ffreq[0] = (fr.ffreq[0] as i32 + x).max(0) as i16;
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
+        fr.ffreq[0] = wrap_i16((fr.ffreq[0] as i32 + x).max(0));
     }
     // formants_reduce_hf — only when a reduction is specified (guard against
     // f3_amp==0 zeroing the high formants).
@@ -1807,21 +1829,28 @@ fn smooth_spect(frames: &mut [phondata::SpectFrame], centre: usize) {
                  anchor: usize,
                  len: i32,
                  break_lf: bool| {
-        for (pk, rate) in FORMANT_RATE.iter().enumerate() {
+        let Some(reference) = frames.get(anchor).map(|f| f.ffreq) else {
+            return;
+        };
+        let Some(frame) = frames.get_mut(cur) else {
+            return;
+        };
+        let formants = reference.iter().zip(frame.ffreq.iter_mut());
+        for ((pk, rate), (&f1, slot)) in FORMANT_RATE.iter().enumerate().zip(formants) {
             if break_lf && pk < 3 {
                 continue;
             }
-            let f1 = frames[anchor].ffreq[pk] as i32; // reference (nearer centre)
-            let f2 = frames[cur].ffreq[pk] as i32;
+            let f1 = f1 as i32;
+            let f2 = *slot as i32;
             let diff = f2 - f1;
             let mut allowed = if diff > 0 { f1 * 2 + f2 } else { f1 + f2 * 2 };
             allowed = allowed * rate / 3000;
             let spread = i64::from(allowed) * i64::from(len) / 256;
             allowed = i32::try_from(spread).unwrap_or(i32::MAX);
             if diff > allowed {
-                frames[cur].ffreq[pk] = (f1 + allowed).clamp(0, i16::MAX as i32) as i16;
+                *slot = sat::<i32, i16>(f1 + allowed).max(0);
             } else if diff < -allowed {
-                frames[cur].ffreq[pk] = (f1 - allowed).clamp(0, i16::MAX as i32) as i16;
+                *slot = sat::<i32, i16>(f1 - allowed).max(0);
             }
         }
     };
@@ -1829,11 +1858,18 @@ fn smooth_spect(frames: &mut [phondata::SpectFrame], centre: usize) {
     // Backward from the centre toward the start; stop at a BREAK frame so
     // intended discontinuities (segment boundaries) are preserved.
     for i in (0..centre).rev() {
-        let fl = frames[i].frflags;
+        let Some(&phondata::SpectFrame {
+            frflags: fl,
+            length,
+            ..
+        }) = frames.get(i)
+        else {
+            break;
+        };
         if fl & phondata::FRFLAG_BREAK != 0 {
             break;
         }
-        let mut len = (frames[i].length as i32) * 64;
+        let mut len = (length as i32) * 64;
         if fl & phondata::FRFLAG_FORMANT_RATE != 0 {
             len = len * 12 / 10;
         }
@@ -1841,11 +1877,18 @@ fn smooth_spect(frames: &mut [phondata::SpectFrame], centre: usize) {
     }
     // Forward from the centre toward the end; stop at a BREAK frame.
     for i in (centre + 1)..n {
-        let fl = frames[i - 1].frflags;
+        let Some(&phondata::SpectFrame {
+            frflags: fl,
+            length,
+            ..
+        }) = frames.get(i - 1)
+        else {
+            break;
+        };
         if fl & phondata::FRFLAG_BREAK != 0 {
             break;
         }
-        let mut len = (frames[i - 1].length as i32) * 64;
+        let mut len = (length as i32) * 64;
         if fl & phondata::FRFLAG_FORMANT_RATE != 0 {
             len = len * 6 / 5;
         }
@@ -1864,14 +1907,14 @@ fn apply_vowel_transition(
     formant_factor: i32,
 ) {
     const RMS_START: i32 = 28;
-    if frames.len() < 2 {
+    let [first, second, ..] = frames.as_mut_slice() else {
         return;
-    }
+    };
     let t = unpack_transition(data1, data2);
     if which == 1 {
         // entry to vowel — modify the first frame
-        let next_rms = frames[1].rms as i32;
-        let fr = &mut frames[0];
+        let next_rms = second.rms as i32;
+        let fr = first;
         if t.f2 != 0 {
             if t.rms & 0x20 != 0 {
                 set_frame_rms(fr, next_rms * (t.rms & 0x1f) / 30);
@@ -1896,7 +1939,9 @@ fn apply_vowel_transition(
     } else {
         // exit from vowel — append a bent duplicate of the last frame
         if t.f2 != 0 || t.flags != 0 {
-            let mut fr = frames[frames.len() - 1].clone();
+            let Some(mut fr) = frames.last().cloned() else {
+                return;
+            };
             if t.f2 != 0 {
                 adjust_formants(
                     &mut fr,
@@ -1958,22 +2003,17 @@ fn flush_run(
     // run-wide pass flattens inter-syllable transitions.
     if !run_centres.is_empty() {
         let n = run_frames.len();
-        let k = run_centres.len();
         let mid = |a: usize, b: usize| (a + b) / 2;
-        for i in 0..k {
-            let seg_start = if i == 0 {
-                0
-            } else {
-                mid(run_centres[i - 1], run_centres[i])
-            };
-            let seg_end = if i == k - 1 {
-                n
-            } else {
-                mid(run_centres[i], run_centres[i + 1])
-            };
-            let c = run_centres[i];
+        for (i, &c) in run_centres.iter().enumerate() {
+            let seg_start = i
+                .checked_sub(1)
+                .and_then(|p| run_centres.get(p))
+                .map_or(0, |&prev| mid(prev, c));
+            let seg_end = run_centres.get(i + 1).map_or(n, |&next| mid(c, next));
             if seg_end > seg_start + 1 && c >= seg_start && c < seg_end {
-                smooth_spect(&mut run_frames[seg_start..seg_end], c - seg_start);
+                if let Some(segment) = run_frames.get_mut(seg_start..seg_end) {
+                    smooth_spect(segment, c - seg_start);
+                }
             }
         }
     }
@@ -2062,10 +2102,10 @@ fn synthesize_phoneme_info(
     // `PauseBefore`/`PauseAfter <ms>` from the phoneme's own program (C keeps
     // them in `phdata.pd_param[]` and `synthesize.c` adds them to the phoneme's
     // prepause): German inserts 15-30 ms of silence before /r/ after a stop.
-    let lead_silence =
-        (extract.pause_before_ms as f64 / 1000.0 * SAMPLERATE as f64 * speed_factor) as usize;
-    let trail_silence =
-        (extract.pause_after_ms as f64 / 1000.0 * SAMPLERATE as f64 * speed_factor) as usize;
+    let lead_silence: usize =
+        sat(extract.pause_before_ms as f64 / 1000.0 * SAMPLERATE as f64 * speed_factor);
+    let trail_silence: usize =
+        sat(extract.pause_after_ms as f64 / 1000.0 * SAMPLERATE as f64 * speed_factor);
 
     // phSTOP(4) and phFRICATIVE(6): use WAV noise sample
     // phVSTOP(5) and phVFRICATIVE(7): fall through to formant synthesis
@@ -2089,7 +2129,7 @@ fn synthesize_phoneme_info(
             }
         }
         // Fallback: short silence if no WAV data
-        let n = (50.0 / 1000.0 * SAMPLERATE as f64 * speed_factor) as usize;
+        let n: usize = sat(50.0 / 1000.0 * SAMPLERATE as f64 * speed_factor);
         return PhonemeRender::Pcm(vec![0i16; n]);
     }
 
@@ -2127,11 +2167,7 @@ fn synthesize_phoneme_info(
             .map(|(i, _)| i)
             .next_back()
             .unwrap_or(0);
-        let pre_centre: Vec<_> = if seq_break > 0 {
-            seq.frames[..seq_break].to_vec()
-        } else {
-            Vec::new()
-        };
+        let pre_centre: Vec<_> = seq.frames.iter().take(seq_break).cloned().collect();
         if seq_break > 0 {
             seq.frames.drain(..seq_break); // body = frames[seq_break..]
         }
@@ -2221,9 +2257,9 @@ fn synthesize_phoneme_info(
                 .or_else(|| next_extract.as_ref().and_then(|ne| ne.vwlending_addr));
             if let Some(ve_addr) = vwlend_addr {
                 if let Some(ve) = phondata::SpectSeq::parse(&phdata.phondata, ve_addr as usize) {
-                    if !ve.frames.is_empty() {
+                    if let Some(first_length) = ve.frames.first().map(|f| f.length) {
                         if let Some(last) = seq.frames.last_mut() {
-                            last.length = ve.frames[0].length; // fmt2[0] sets last-body length
+                            last.length = first_length; // fmt2[0] sets last-body length
                         }
                         let appended: Vec<_> = ve.frames.into_iter().skip(1).collect();
                         tail_count = appended.len();
@@ -2285,10 +2321,11 @@ fn synthesize_phoneme_info(
         // rather than being crushed into the vowel body's target length.
         if onset_count > 0 {
             let ms_to_stepsize = (SAMPLERATE as f64 / 1000.0) / 64.0;
-            let end = onset_count.min(seq.frames.len());
-            for fr in &mut seq.frames[..end] {
-                fr.length = ((fr.length as f64 * ms_to_stepsize * speed_factor).round() as usize)
-                    .clamp(1, 255) as u16;
+            for fr in seq.frames.iter_mut().take(onset_count) {
+                fr.length = sat::<usize, u16>(sat::<f64, usize>(
+                    (fr.length as f64 * ms_to_stepsize * speed_factor).round(),
+                ))
+                .clamp(1, 255);
             }
         }
 
@@ -2300,25 +2337,31 @@ fn synthesize_phoneme_info(
             let body_end = n.saturating_sub(tail_count);
             let body_start = onset_count.min(body_end.saturating_sub(1));
             if body_end > body_start + 1 {
-                let raw_sum: usize = seq.frames[body_start..body_end - 1]
+                let raw_sum: usize = seq
+                    .frames
+                    .get(body_start..body_end - 1)
+                    .unwrap_or_default()
                     .iter()
                     .map(|f| f.length as usize)
                     .sum::<usize>()
                     .max(1);
-                let scaled_sum = (raw_sum as f64 * 64.0 * speed_factor) as usize;
+                let scaled_sum: usize = sat(raw_sum as f64 * 64.0 * speed_factor);
                 if scaled_sum > 0 {
                     let scale256 = target_samples * 256 / scaled_sum.max(1);
-                    scale_lengths(&mut seq.frames[body_start..body_end - 1], scale256);
+                    if let Some(body) = seq.frames.get_mut(body_start..body_end - 1) {
+                        scale_lengths(body, scale256);
+                    }
                 }
             }
             // The VWLEND tail (and the last body frame whose length fmt2[0] set)
             // keep their own durations: convert ms→STEPSIZE like consonants.
             if tail_count > 0 && body_end >= 1 {
                 let ms_to_stepsize = (SAMPLERATE as f64 / 1000.0) / 64.0;
-                for fr in &mut seq.frames[body_end - 1..n] {
-                    fr.length = ((fr.length as f64 * ms_to_stepsize * speed_factor).round()
-                        as usize)
-                        .clamp(1, 255) as u16;
+                for fr in seq.frames.iter_mut().skip(body_end - 1) {
+                    fr.length = sat::<usize, u16>(sat::<f64, usize>(
+                        (fr.length as f64 * ms_to_stepsize * speed_factor).round(),
+                    ))
+                    .clamp(1, 255);
                 }
             }
         }
@@ -2328,17 +2371,17 @@ fn synthesize_phoneme_info(
         // (samplerate/1000) / 64 ≈ 0.345. Vowels use an explicit target above.
         let ms_to_stepsize = (SAMPLERATE as f64 / 1000.0) / 64.0;
         for fr in &mut seq.frames {
-            let new_len =
-                ((fr.length as f64 * ms_to_stepsize * speed_factor).round() as usize).max(1);
-            fr.length = new_len.min(255) as u16;
+            let new_len: usize = sat((fr.length as f64 * ms_to_stepsize * speed_factor).round());
+            fr.length = sat(new_len.clamp(1, 255));
         }
     }
 
     // Lengthen for consonants too (double middle frame)
     if info.lengthen && seq.frames.len() > 1 {
         let mid = seq.frames.len() / 2;
-        let extra = seq.frames[mid].clone();
-        seq.frames.insert(mid, extra);
+        if let Some(extra) = seq.frames.get(mid).cloned() {
+            seq.frames.insert(mid, extra);
+        }
     }
 
     // C wavegen.c: amplitude = stress_amp * general_amplitude / 16 (75 for primary
@@ -2388,9 +2431,9 @@ fn agc_clip(samples: &[i32]) -> Vec<i16> {
                 agc = ov.max(1);
             }
             let z2 = (z1 as i64 * agc) >> 8;
-            out.push(z2.clamp(-32767, 32767) as i16);
+            out.push(sat::<i64, i16>(z2).clamp(-32767, 32767));
         } else {
-            out.push(z.clamp(-32767, 32767) as i16);
+            out.push(sat::<i64, i16>(z).clamp(-32767, 32767));
         }
 
         // Gradually restore AGC (mirrors `if (agc < 256) agc++`)

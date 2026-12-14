@@ -13,6 +13,8 @@
 //! ```
 //! A rule string ends with `0x00`; `RULE_GROUP_END` marks the end of a group.
 
+use crate::cast::{sat, wrap_u8};
+
 use super::file::Dictionary;
 use super::{
     BITNUM_FLAG_ALT, DOLLAR_LIST, DOLLAR_NOPREFIX, DOLLAR_UNPR, FLAG_FIRST_UPPER, FLAG_HYPHEN,
@@ -60,7 +62,7 @@ pub fn is_letter(letter_bits: &[u8; 256], c: u32, group: usize) -> bool {
         return false;
     }
     let idx = (c as usize) & 0xff;
-    (letter_bits[idx] >> group) & 1 != 0
+    letter_bits.get(idx).is_some_and(|b| (b >> group) & 1 != 0)
 }
 
 /// `remove_accent` — a rough 7-bit ASCII equivalent for every accented letter
@@ -102,15 +104,16 @@ const REMOVE_ACCENT: [u8; 414] = [
 /// The unaccented base of a Latin letter (`í` → `i`), via C's `remove_accent`
 /// table.  Characters outside the table are returned unchanged.
 pub fn fold_accent(c: char) -> char {
-    let wc = c as u32;
-    if (0xc0..0xc0 + REMOVE_ACCENT.len() as u32).contains(&wc) {
-        match REMOVE_ACCENT[(wc - 0xc0) as usize] {
-            0 => c,
-            base => base as char,
-        }
-    } else {
-        c
+    match accent_base(c as u32) {
+        Some(base) if base != 0 => base as char,
+        _ => c,
     }
+}
+
+/// `remove_accent[wc - 0xc0]` for a character inside the table.
+fn accent_base(wc: u32) -> Option<u8> {
+    let ix = usize::try_from(wc.checked_sub(0xc0)?).ok()?;
+    REMOVE_ACCENT.get(ix).copied()
 }
 
 pub fn is_letter_wc(
@@ -128,10 +131,10 @@ pub fn is_letter_wc(
             return false;
         }
         ix as usize
-    } else if (0xc0..0xc0 + REMOVE_ACCENT.len() as u32).contains(&wc) {
+    } else if let Some(base) = accent_base(wc) {
         // An accented letter is tested through its unaccented base (C's
         // `IsLetter`), so `í` is a vowel wherever `i` is.
-        match REMOVE_ACCENT[(wc - 0xc0) as usize] {
+        match base {
             0 => return false,
             base => base as usize,
         }
@@ -145,7 +148,7 @@ pub fn is_letter_wc(
     if group >= 8 {
         return false;
     }
-    (letter_bits[idx] >> group) & 1 != 0
+    letter_bits.get(idx).is_some_and(|b| (b >> group) & 1 != 0)
 }
 
 /// C's `iswalpha`, which the C build maps to `ucd_isalpha`.
@@ -194,7 +197,9 @@ fn abandons_word(wc: u32, next: Option<&u8>, any_alpha: u32) -> bool {
 /// a character.  Returns `(codepoint, extra_bytes)`; skipped continuation
 /// bytes are not counted.
 fn utf8_in(buf: &[u8], pos: usize) -> (u32, usize) {
-    let start = buf[pos..]
+    let start = buf
+        .get(pos..)
+        .unwrap_or_default()
         .iter()
         .position(|b| b & 0xc0 != 0x80)
         .map_or(buf.len(), |i| pos + i);
@@ -207,7 +212,7 @@ fn utf8_in(buf: &[u8], pos: usize) -> (u32, usize) {
         b if b & 0xf8 == 0xf0 => (b & 0x07, 3),
         b => (b, 0),
     };
-    let tail = buf[start + 1..].iter().take(n).take_while(|&&b| b != 0);
+    let tail = buf.iter().skip(start + 1).take(n).take_while(|&&b| b != 0);
     tail.fold((lead as u32, 0), |(wc, k), &b| {
         ((wc << 6) + (b & 0x3f) as u32, k + 1)
     })
@@ -240,13 +245,9 @@ pub fn is_letter_group(
     };
 
     let mut g_pos = 0usize;
-    loop {
-        if g_pos >= group_data.len() {
-            break;
-        }
-        // The C code terminates groups at RULE_GROUP_END (0x07) or null.
-        // Also handle '~' meaning "any character matches" (return 0).
-        let gb = group_data[g_pos];
+    // The C code terminates groups at RULE_GROUP_END (0x07) or null.
+    // Also handle '~' meaning "any character matches" (return 0).
+    while let Some(&gb) = group_data.get(g_pos) {
         if gb == 0 {
             break;
         }
@@ -259,13 +260,13 @@ pub fn is_letter_group(
 
         // Each entry in the letter group is a null-terminated UTF-8 string.
         let entry_start = g_pos;
-        while g_pos < group_data.len()
-            && group_data[g_pos] != 0
-            && group_data[g_pos] != super::RULE_GROUP_END
+        while group_data
+            .get(g_pos)
+            .is_some_and(|&b| b != 0 && b != super::RULE_GROUP_END)
         {
             g_pos += 1;
         }
-        let entry = &group_data[entry_start..g_pos];
+        let entry = group_data.get(entry_start..g_pos).unwrap_or_default();
         if g_pos < group_data.len() {
             g_pos += 1;
         } // skip null
@@ -277,13 +278,13 @@ pub fn is_letter_group(
 
         let matches = if backwards {
             // Match the entry at text_pos backwards (entry is forward-oriented)
-            text_pos + 1 >= n && &text[text_pos + 1 - n..=text_pos] == entry
+            text_pos + 1 >= n && text.get(text_pos + 1 - n..=text_pos) == Some(entry)
         } else {
-            text_pos + n <= text.len() && &text[text_pos..text_pos + n] == entry
+            text.get(text_pos..text_pos + n) == Some(entry)
         };
 
         if matches {
-            return n as i32;
+            return sat(n);
         }
     }
     -1
@@ -404,7 +405,10 @@ fn dollar_rule(
     }
     // C copies up to the match point and terminates with a space, so the lookup
     // text stops at the first space or NUL anyway.
-    let text = ctx.word[ctx.word_start..end]
+    let text = ctx
+        .word
+        .get(ctx.word_start..end)
+        .unwrap_or_default()
         .split(|&b| b == 0 || b == b' ')
         .next()
         .unwrap_or(&[]);
@@ -470,7 +474,7 @@ pub fn match_rule(
 
     // Each rule is a null-terminated string.
     // We loop through rules until RULE_GROUP_END.
-    while r_pos < rules.len() && rules[r_pos] != RULE_GROUP_END {
+    while rules.get(r_pos).is_some_and(|&b| b != RULE_GROUP_END) {
         let mut check_atstart = false;
         let mut consumed = 0usize; // letters consumed from input
         let mut distance_left: i32 = -2;
@@ -490,10 +494,9 @@ pub fn match_rule(
         let mut post_ptr = ctx.word_pos + group_length; // reads forward
 
         while failed == 0 {
-            if r_pos >= rules.len() {
+            let Some(&rb) = rules.get(r_pos) else {
                 break;
-            }
-            let rb = rules[r_pos];
+            };
             r_pos += 1;
             let mut add_points: i32 = 0;
 
@@ -508,11 +511,7 @@ pub fn match_rule(
                         if let Some(cp_off) = common_phonemes {
                             // scan past condition/linenum bytes to reach phonemes
                             let mut cp = cp_off - rules_abs_offset;
-                            loop {
-                                if cp >= rules.len() {
-                                    break;
-                                }
-                                let b = rules[cp];
+                            while let Some(&b) = rules.get(cp) {
                                 cp += 1;
                                 if b == 0 || b == RULE_PHONEMES {
                                     break;
@@ -592,11 +591,10 @@ pub fn match_rule(
             match match_type {
                 0 => {
                     // consume from post direction
-                    if post_ptr >= word.len() {
+                    let Some(&letter) = word.get(post_ptr) else {
                         failed = 1;
                         break;
-                    }
-                    let letter = word[post_ptr];
+                    };
                     post_ptr += 1;
 
                     if letter == rb || (letter == REPLACED_E && rb == b'e') {
@@ -618,17 +616,18 @@ pub fn match_rule(
                     last_letter_w = letter_w;
 
                     // C checks: if post_ptr[-1] == 0, we're past end of text
-                    if post_ptr == 0
-                        || post_ptr >= word.len()
-                        || (post_ptr > 0 && word[post_ptr - 1] == 0)
-                    {
+                    let before = post_ptr.checked_sub(1).and_then(|i| word.get(i));
+                    let (Some(&letter), Some(&prev)) = (word.get(post_ptr), before) else {
+                        failed = 1;
+                        break;
+                    };
+                    if prev == 0 {
                         failed = 1;
                         break;
                     }
 
                     let (wc, xbytes) = utf8_decode(word, post_ptr);
                     letter_w = wc;
-                    let letter = word[post_ptr];
                     post_ptr += 1;
 
                     match rb {
@@ -734,7 +733,7 @@ pub fn match_rule(
                             let mut p2 = post_ptr + xbytes;
                             let mut vowel_count = 0i32;
                             let mut syllable_count = 1i32;
-                            while r_pos < rules.len() && rules[r_pos] == RULE_SYLLABLE {
+                            while rules.get(r_pos) == Some(&RULE_SYLLABLE) {
                                 r_pos += 1;
                                 syllable_count += 1;
                             }
@@ -831,19 +830,18 @@ pub fn match_rule(
                             // find the next 'e' in the consumed section and mark it
                             let search_start = ctx.word_pos + group_length;
                             let search_end = post_ptr;
-                            for k in search_start..search_end {
-                                if k < word.len() && word[k] == b'e' {
-                                    match_.del_fwd = k;
-                                    break;
-                                }
+                            let mut consumed_part =
+                                word.iter().enumerate().take(search_end).skip(search_start);
+                            if let Some((k, _)) = consumed_part.find(|&(_, &b)| b == b'e') {
+                                match_.del_fwd = k;
                             }
                         }
                         RULE_ENDING => {
                             // next 3 bytes encode the end_type
-                            if r_pos + 2 < rules.len() {
-                                let end_type = (rules[r_pos] as u32) << 16
-                                    | ((rules[r_pos + 1] & 0x7f) as u32) << 8
-                                    | (rules[r_pos + 2] & 0x7f) as u32;
+                            if let Some(&[b0, b1, b2]) = rules.get(r_pos..r_pos + 3) {
+                                let end_type = (b0 as u32) << 16
+                                    | ((b1 & 0x7f) as u32) << 8
+                                    | (b2 & 0x7f) as u32;
                                 r_pos += 3;
 
                                 if ctx.word_vowel_count == 0
@@ -884,7 +882,7 @@ pub fn match_rule(
                         distance_left = 19;
                     }
 
-                    if pre_ptr >= word.len() || word[pre_ptr] == 0 {
+                    if word.get(pre_ptr).is_none_or(|&b| b == 0) {
                         failed = 1;
                         break;
                     }
@@ -902,7 +900,7 @@ pub fn match_rule(
 
                     let (lw, xbytes) = utf8_decode_backwards(word, pre_ptr + 1);
                     letter_w = lw;
-                    let letter = word[pre_ptr];
+                    let letter = word.get(pre_ptr).copied().unwrap_or(0);
 
                     match rb {
                         RULE_LETTERGP => {
@@ -984,7 +982,7 @@ pub fn match_rule(
                         }
                         RULE_SYLLABLE => {
                             let mut syllable_count = 1i32;
-                            while r_pos < rules.len() && rules[r_pos] == RULE_SYLLABLE {
+                            while rules.get(r_pos) == Some(&RULE_SYLLABLE) {
                                 r_pos += 1;
                                 syllable_count += 1;
                             }
@@ -1055,11 +1053,11 @@ pub fn match_rule(
                             // dot in pre-section: match any dot before this position
                             let mut k = pre_ptr;
                             let mut found_dot = false;
-                            loop {
-                                if k >= word.len() || word[k] == 0 || word[k] == b' ' {
+                            while let Some(&b) = word.get(k) {
+                                if b == 0 || b == b' ' {
                                     break;
                                 }
-                                if word[k] == b'.' {
+                                if b == b'.' {
                                     add_points = 50;
                                     found_dot = true;
                                     break;
@@ -1084,20 +1082,14 @@ pub fn match_rule(
                             let target = rules.get(r_pos).copied().unwrap_or(0);
                             let mut p2 = (pre_ptr + 1).min(word.len().saturating_sub(1));
                             let mut p2_prev = p2;
-                            loop {
-                                if p2 >= word.len() {
-                                    break;
-                                }
-                                if word[p2] == target {
-                                    break;
-                                }
-                                if word[p2] == RULE_SPACE || word[p2] == 0 {
+                            while let Some(&b) = word.get(p2) {
+                                if b == target || b == RULE_SPACE || b == 0 {
                                     break;
                                 }
                                 p2_prev = p2;
                                 p2 = p2.saturating_sub(1);
                             }
-                            if p2 < word.len() && word[p2] == target {
+                            if word.get(p2) == Some(&target) {
                                 pre_ptr = p2_prev;
                             }
                         }
@@ -1134,8 +1126,10 @@ pub fn match_rule(
         // *local* copy is the one to test.  Reading the outer one instead made
         // every word unpronounceable.
         if failed == 2 && !unpron_ignore_local {
-            let at_word_start =
-                !check_atstart || (pre_ptr == 0 || word[pre_ptr.saturating_sub(1)] == b' ');
+            let at_word_start = !check_atstart
+                || pre_ptr
+                    .checked_sub(1)
+                    .is_none_or(|i| word.get(i) == Some(&b' '));
             if at_word_start {
                 if check_atstart {
                     match_.points += 4;
@@ -1149,11 +1143,12 @@ pub fn match_rule(
                 // exactly where C's `option_phonemes & espeakPHONEMES_TRACE`
                 // block sits.
                 if trace_enabled() && match_.points > 0 {
-                    let rule_end = rules[_rule_start..]
+                    let rule_bytes = rules.get(_rule_start..).unwrap_or_default();
+                    let rule_bytes = rule_bytes
                         .iter()
                         .position(|&b| b == 0)
-                        .map(|rel| _rule_start + rel)
-                        .unwrap_or(rules.len());
+                        .and_then(|end| rule_bytes.get(..end))
+                        .unwrap_or(rule_bytes);
                     let phonemes = if match_.phonemes_offset == usize::MAX {
                         Vec::new()
                     } else {
@@ -1168,7 +1163,7 @@ pub fn match_rule(
                             // The group's own letters, at the current position.
                             word.get(ctx.word_pos..(ctx.word_pos + group_length).min(word.len()))
                                 .unwrap_or(&[]),
-                            &rules[_rule_start..rule_end],
+                            rule_bytes,
                             ctx.unpron_test,
                         ),
                         phonemes,
@@ -1178,7 +1173,7 @@ pub fn match_rule(
         }
 
         // Skip to end of this rule (null terminator)
-        while r_pos < rules.len() && rules[r_pos] != 0 {
+        while rules.get(r_pos).is_some_and(|&b| b != 0) {
             r_pos += 1;
         }
         if r_pos < rules.len() {
@@ -1222,7 +1217,8 @@ pub struct RulesResult {
 }
 
 thread_local! {
-    static SYMBOL_UNMATCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SYMBOL_SCAN: std::cell::RefCell<SymbolScan> =
+        std::cell::RefCell::new(SymbolScan::default());
     static UNCOVERED_BRACKET_WORDS: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
     static RECORDING: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
@@ -1242,16 +1238,21 @@ pub fn while_spelling_characters<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// `groups1[c]`: the offset of the single-letter rule group for byte `c`.
+fn group1_offset(dict: &Dictionary, c: u8) -> Option<usize> {
+    dict.groups.groups1.get(usize::from(c)).copied().flatten()
+}
+
 fn record_uncovered_bracket(word_buf: &[u8], word_start: usize) {
     if !RECORDING.with(std::cell::Cell::get) {
         return;
     }
-    let tail = &word_buf[word_start.min(word_buf.len())..];
-    let end = tail
-        .iter()
-        .position(|&b| b == b' ' || b == 0)
-        .unwrap_or(tail.len());
-    let word = String::from_utf8_lossy(&tail[..end]).into_owned();
+    let tail = word_buf.get(word_start..).unwrap_or_default();
+    let word = tail
+        .split(|&b| b == b' ' || b == 0)
+        .next()
+        .unwrap_or_default();
+    let word = String::from_utf8_lossy(word).into_owned();
     UNCOVERED_BRACKET_WORDS.with(|s| s.borrow_mut().insert(word));
 }
 
@@ -1387,7 +1388,7 @@ pub fn translate_rules_ext(
     want_ending: bool,
     expect_verb: bool,
 ) -> RulesResult {
-    SYMBOL_UNMATCHED.with(|u| u.set(false));
+    SYMBOL_SCAN.with(|s| *s.borrow_mut() = SymbolScan::default());
     let state = TranslatorState::new(&dict.lang, expect_verb);
     if dict.rules().is_empty() {
         return RulesResult::default();
@@ -1416,12 +1417,14 @@ pub fn translate_rules_ext(
     let mut pending_del_fwd = MatchRecord::NONE;
     let mut bracket_recorded = false;
     while pos < buf.len() {
-        if pending_del_fwd != MatchRecord::NONE {
-            buf[pending_del_fwd] = REPLACED_E;
-            pending_del_fwd = MatchRecord::NONE;
+        if let Some(slot) = buf.get_mut(pending_del_fwd) {
+            *slot = REPLACED_E;
         }
+        pending_del_fwd = MatchRecord::NONE;
         let word_buf: &[u8] = &buf;
-        let c = word_buf[pos];
+        let Some(&c) = word_buf.get(pos) else {
+            break;
+        };
         if c == 0 || c == b' ' {
             break;
         }
@@ -1466,11 +1469,17 @@ pub fn translate_rules_ext(
         // Cyrillic group table.
         let lbo = dict.letter_bits_offset as u64;
         if (wc as u64) >= lbo {
-            let g3_idx = (wc as u64 - lbo) as usize;
+            let g3_idx: usize = sat(wc as u64 - lbo);
             if g3_idx < 128 {
-                let c2 = (g3_idx + 1) as u8; // c2 used for groups3[c2-1]
+                let c2 = wrap_u8(g3_idx + 1); // c2 used for groups3[c2-1]
                 if let Some(g3_rules) = dict.group3(c2) {
-                    let g3_abs = dict.groups.groups3[g3_idx].unwrap_or(0);
+                    let g3_abs = dict
+                        .groups
+                        .groups3
+                        .get(g3_idx)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(0);
                     // Use total bytes (group_length_total) to match C's group_length
                     let ctx = make_ctx(
                         word_buf,
@@ -1495,19 +1504,29 @@ pub fn translate_rules_ext(
         }
 
         // Check groups2 (two-letter chains)
-        let n = dict.groups.groups2_count[c as usize] as usize;
-        if !found && n > 0 && pos + 1 < word_buf.len() {
-            let c2 = word_buf[pos + 1];
+        let n = usize::from(
+            dict.groups
+                .groups2_count
+                .get(usize::from(c))
+                .copied()
+                .unwrap_or(0),
+        );
+        if let Some(&c2) = word_buf.get(pos + 1).filter(|_| !found && n > 0) {
             let key = (c as u16) | ((c2 as u16) << 8);
-            let g1 = dict.groups.groups2_start[c as usize] as usize;
+            let g1 = usize::from(
+                dict.groups
+                    .groups2_start
+                    .get(usize::from(c))
+                    .copied()
+                    .unwrap_or(0),
+            );
             let g_end = (g1 + n).min(dict.groups.groups2.len());
 
-            for g in g1..g_end {
-                if dict.groups.groups2[g].key == key {
+            for entry in dict.groups.groups2.get(g1..g_end).unwrap_or_default() {
+                if entry.key == key {
                     found = true;
                     group_exists = true;
-                    let entry = &dict.groups.groups2[g];
-                    let g2_rules = &dict.data[entry.offset..];
+                    let g2_rules = dict.data.get(entry.offset..).unwrap_or_default();
                     let ctx2 = make_ctx(
                         word_buf,
                         pos,
@@ -1543,7 +1562,7 @@ pub fn translate_rules_ext(
                         *word_stressed_count,
                     );
                     if let Some(g1_rules) = dict.group1(c) {
-                        let g1_abs = dict.groups.groups1[c as usize].unwrap_or(rules_abs_base);
+                        let g1_abs = group1_offset(dict, c).unwrap_or(rules_abs_base);
                         let mut np1 = pos;
                         let ctx1 = state.apply(ctx1);
                         match1 = match_rule(dict, &ctx1, g1_rules, g1_abs, &mut np1);
@@ -1559,10 +1578,11 @@ pub fn translate_rules_ext(
             }
         }
 
+        let single_chain = !found;
         if !found {
             // Single-letter chain
             if let Some(g1_rules) = dict.group1(c) {
-                let g1_abs = dict.groups.groups1[c as usize].unwrap_or(rules_abs_base);
+                let g1_abs = group1_offset(dict, c).unwrap_or(rules_abs_base);
                 let ctx = make_ctx(
                     word_buf,
                     pos,
@@ -1582,7 +1602,7 @@ pub fn translate_rules_ext(
             } else {
                 // Default group
                 if let Some(def_rules) = dict.group1(0) {
-                    let def_abs = dict.groups.groups1[0].unwrap_or(rules_abs_base);
+                    let def_abs = group1_offset(dict, 0).unwrap_or(rules_abs_base);
                     let ctx = make_ctx(
                         word_buf,
                         pos,
@@ -1614,19 +1634,24 @@ pub fn translate_rules_ext(
                 // No rule for an accented letter inside a word: replace it by its
                 // unaccented base and translate the word again from the start
                 // (LOPT_DIERESES languages carry on from the letter instead).
-                if match1.points == 0 && wc >= 0xc0 && word_buf[pos] & 0xc0 != 0x80 {
+                if match1.points == 0 && wc >= 0xc0 && c & 0xc0 != 0x80 {
                     let base = fold_accent(char::from_u32(wc).unwrap_or(' '));
                     let total = wc_bytes + 1;
-                    let alone =
-                        word_buf[pos - 1] == b' ' && word_buf.get(pos + total) == Some(&b' ');
+                    let before = pos.checked_sub(1).and_then(|i| word_buf.get(i));
+                    let alone = before == Some(&b' ') && word_buf.get(pos + total) == Some(&b' ');
                     if base.is_ascii() && base as u32 != wc && !alone {
-                        buf[pos] = base as u8;
+                        if let Some(slot) = buf.get_mut(pos) {
+                            *slot = base as u8;
+                        }
                         buf.drain(pos + 1..pos + total);
-                        let end = buf[pos..]
+                        let end = buf
+                            .get(pos..)
+                            .unwrap_or_default()
                             .iter()
                             .position(|&b| b == b' ')
                             .map_or(buf.len(), |i| pos + i);
-                        buf.splice(end + 1..end + 1, std::iter::repeat_n(b' ', total - 1));
+                        let gap = (end + 1).min(buf.len());
+                        buf.splice(gap..gap, std::iter::repeat_n(b' ', total - 1));
                         if !(diereses && matches!(wc, 0xe4 | 0xeb | 0xef | 0xf6 | 0xfc | 0xff)) {
                             out_phonemes.clear();
                             out_end_phonemes.clear();
@@ -1636,6 +1661,7 @@ pub fn translate_rules_ext(
                             *word_vowel_count = 0;
                             *word_stressed_count = 0;
                             pos = word_start;
+                            SYMBOL_SCAN.with(|s| *s.borrow_mut() = SymbolScan::default());
                         }
                         continue;
                     }
@@ -1701,10 +1727,8 @@ pub fn translate_rules_ext(
             // Append phonemes from best match
             if match1.phonemes_offset != MatchRecord::NONE {
                 let ph_start = match1.phonemes_offset.min(dict.data.len());
-                let mut ph_end = ph_start;
-                while ph_end < dict.data.len() && dict.data[ph_end] != 0 {
-                    ph_end += 1;
-                }
+                let tail = dict.data.get(ph_start..).unwrap_or_default();
+                let rule_phonemes = tail.split(|&b| b == 0).next().unwrap_or_default();
                 // A rule whose phonemes *start* with `phonSWITCH` is an
                 // instruction to translate the whole word in another language
                 // (German `igh (K  _^_EN` for English spellings, and ~30 other
@@ -1712,9 +1736,9 @@ pub fn translate_rules_ext(
                 // and returns just the marker so the caller can re-translate;
                 // appending it instead left the marker stranded inside the word
                 // (`de Copyright` → `k'o:py:r_^_t`).
-                if dict.data.get(ph_start) == Some(&crate::phoneme::PHON_SWITCH) {
+                if rule_phonemes.first() == Some(&crate::phoneme::PHON_SWITCH) {
                     out_phonemes.clear();
-                    out_phonemes.extend_from_slice(&dict.data[ph_start..ph_end]);
+                    out_phonemes.extend_from_slice(rule_phonemes);
                     out_end_phonemes.clear();
                     out_end_type = 0;
                     out_suffix_start = 0;
@@ -1730,7 +1754,7 @@ pub fn translate_rules_ext(
                 // Update vowel/stress counts from appended phonemes
                 if let Some(ph) = phdata {
                     let mut unstress_mark = false;
-                    for &code in &dict.data[ph_start..ph_end] {
+                    for &code in rule_phonemes {
                         if let Some(phoneme) = ph.get(code) {
                             if phoneme.typ == 1 {
                                 // stress-type phoneme: check std_length
@@ -1751,7 +1775,7 @@ pub fn translate_rules_ext(
                     }
                 }
                 let before_len = out_phonemes.len();
-                out_phonemes.extend_from_slice(&dict.data[ph_start..ph_end]);
+                out_phonemes.extend_from_slice(rule_phonemes);
                 // Capture the ending's phonemes.  A *prefix* match (SUFX_P)
                 // always wins — C returns from `TranslateRules` right there — but
                 // for suffixes keep the first match, which is what the rest of
@@ -1762,7 +1786,7 @@ pub fn translate_rules_ext(
                 {
                     out_stem_ph_len = before_len;
                     out_end_phonemes.clear();
-                    out_end_phonemes.extend_from_slice(&out_phonemes[before_len..]);
+                    out_end_phonemes.extend_from_slice(rule_phonemes);
                 }
             }
             if match1.end_type != 0 && want_ending {
@@ -1784,7 +1808,11 @@ pub fn translate_rules_ext(
         }
 
         if match1.points == 0 && !is_alpha_c(wc) && !(0x300..=0x36f).contains(&wc) {
-            SYMBOL_UNMATCHED.with(|u| u.set(true));
+            let at = out_phonemes.len();
+            let symbol = char::from_u32(wc).unwrap_or(char::REPLACEMENT_CHARACTER);
+            SYMBOL_SCAN.with(|s| s.borrow_mut().push(at, symbol));
+        } else if single_chain && match1.points > 0 {
+            SYMBOL_SCAN.with(|s| s.borrow_mut().rule_after_last = true);
         }
         // Advance position.
         if match1.points == 0 && !group_exists {
@@ -1817,10 +1845,40 @@ pub fn translate_rules_ext(
     }
 }
 
-/// Whether the last [`translate_rules_ext`] call on this thread met a character that is neither
-/// a letter nor a combining accent and that no rule read: C asks `LookupLetter` for its name.
-pub(crate) fn last_call_left_symbol_unmatched() -> bool {
-    SYMBOL_UNMATCHED.with(std::cell::Cell::get)
+/// A character that is neither a letter nor a combining accent, that no rule read, and that C's
+/// `TranslateRules` hands to `LookupLetter`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnmatchedSymbol {
+    /// The length of the rule phonemes before it: C appends the `LookupLetter` reading there.
+    pub at: usize,
+    pub symbol: char,
+    /// A single-letter or default-group rule matched since the previous unmatched symbol,
+    /// which resets C's `phonemes_repeat_count`.
+    pub after_rule: bool,
+}
+
+/// The unmatched symbols of the last [`translate_rules_ext`] call on this thread, in word order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SymbolScan {
+    pub symbols: Vec<UnmatchedSymbol>,
+    /// A single-letter or default-group rule matched after the last unmatched symbol.
+    pub rule_after_last: bool,
+}
+
+impl SymbolScan {
+    fn push(&mut self, at: usize, symbol: char) {
+        self.symbols.push(UnmatchedSymbol {
+            at,
+            symbol,
+            after_rule: self.rule_after_last,
+        });
+        self.rule_after_last = false;
+    }
+}
+
+/// What the last [`translate_rules_ext`] call on this thread left for `LookupLetter`.
+pub(crate) fn last_call_symbol_scan() -> SymbolScan {
+    SYMBOL_SCAN.with(|s| s.borrow().clone())
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1908,33 +1966,20 @@ fn make_ctx<'a>(
 /// Decode a UTF-8 codepoint starting at `buf[pos]`.
 /// Returns `(codepoint, extra_bytes)` where `extra_bytes` = num_bytes - 1.
 pub fn utf8_decode(buf: &[u8], pos: usize) -> (u32, usize) {
-    if pos >= buf.len() {
+    let Some([b0, rest @ ..]) = buf.get(pos..) else {
         return (0, 0);
-    }
-    let b0 = buf[pos] as u32;
-    if b0 < 0x80 {
-        return (b0, 0);
-    } else if b0 < 0xe0 {
-        if pos + 1 < buf.len() {
-            let b1 = buf[pos + 1] as u32;
-            return (((b0 & 0x1f) << 6) | (b1 & 0x3f), 1);
+    };
+    let b0 = u32::from(*b0);
+    let cont = |i: usize| rest.get(i).map(|&b| u32::from(b) & 0x3f);
+    match (b0, cont(0), cont(1), cont(2)) {
+        (0..=0x7f, ..) => (b0, 0),
+        (0x80..=0xdf, Some(b1), ..) => (((b0 & 0x1f) << 6) | b1, 1),
+        (0xe0..=0xef, Some(b1), Some(b2), _) => (((b0 & 0x0f) << 12) | (b1 << 6) | b2, 2),
+        (0xf0.., Some(b1), Some(b2), Some(b3)) => {
+            (((b0 & 0x07) << 18) | (b1 << 12) | (b2 << 6) | b3, 3)
         }
-    } else if b0 < 0xf0 {
-        if pos + 2 < buf.len() {
-            let b1 = buf[pos + 1] as u32;
-            let b2 = buf[pos + 2] as u32;
-            return (((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f), 2);
-        }
-    } else if pos + 3 < buf.len() {
-        let b1 = buf[pos + 1] as u32;
-        let b2 = buf[pos + 2] as u32;
-        let b3 = buf[pos + 3] as u32;
-        return (
-            ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f),
-            3,
-        );
+        _ => (b0, 0),
     }
-    (b0, 0)
 }
 
 /// Decode a UTF-8 codepoint ending AT `buf[pos]` (backwards scan).
@@ -1945,7 +1990,7 @@ fn utf8_decode_backwards(buf: &[u8], pos: usize) -> (u32, usize) {
     }
     // Walk backwards over continuation bytes
     let mut start = pos - 1;
-    while start > 0 && (buf[start] & 0xc0) == 0x80 {
+    while start > 0 && buf.get(start).is_some_and(|b| b & 0xc0 == 0x80) {
         start -= 1;
     }
     let (c, _) = utf8_decode(buf, start);
@@ -1955,13 +2000,12 @@ fn utf8_decode_backwards(buf: &[u8], pos: usize) -> (u32, usize) {
 /// Read the letter-group index byte from rules, advancing r_pos.
 /// The byte encodes `index = byte - 'A'`.
 fn letter_group_no(r_pos: &mut usize, rules: &[u8]) -> usize {
-    if *r_pos >= rules.len() {
+    let Some(&b) = rules.get(*r_pos) else {
         return 0;
-    }
-    let b = rules[*r_pos];
+    };
     *r_pos += 1;
     // may be negative wrap-around
-    (b as i16 - b'A' as i16).rem_euclid(N_LETTER_GROUPS as i16) as usize
+    (i32::from(b) - i32::from(b'A')).rem_euclid(sat(N_LETTER_GROUPS)) as usize
 }
 
 use super::N_LETTER_GROUPS;
@@ -2028,7 +2072,7 @@ mod tests {
         let rules_offset = u32::try_from(data.len()).unwrap();
         data[4..8].copy_from_slice(&rules_offset.to_le_bytes());
         let dict = Dictionary::from_bytes("xx", data).unwrap();
-        SYMBOL_UNMATCHED.with(|u| u.set(true));
+        SYMBOL_SCAN.with(|s| s.borrow_mut().push(0, '*'));
         let _ = translate_rules_ext(
             &dict,
             b" a \0",
@@ -2043,7 +2087,7 @@ mod tests {
             false,
             false,
         );
-        assert!(!last_call_left_symbol_unmatched());
+        assert_eq!(last_call_symbol_scan(), SymbolScan::default());
     }
 
     #[test]
@@ -2261,8 +2305,8 @@ pub fn decode_dict_flags(flags: [u32; 2]) -> String {
 
     let mut out = String::new();
     let stress = (flags[0] & 0xf) as usize;
-    if stress != 0 {
-        out.push_str(STRESS[stress]);
+    if let Some(marker) = STRESS.get(stress) {
+        out.push_str(marker);
     }
     for (bit, name) in NAMES {
         if name.is_empty() {
@@ -2315,8 +2359,7 @@ pub fn decode_rule(group_chars: &[u8], rule: &[u8], unpron_test: bool) -> String
     let mut at_start = false;
 
     let mut i = 0usize;
-    while i < rule.len() {
-        let rb = rule[i];
+    while let Some(&rb) = rule.get(i) {
         i += 1;
 
         if rb <= RULE_LINENUM {
@@ -2392,8 +2435,8 @@ pub fn decode_rule(group_chars: &[u8], rule: &[u8], unpron_test: bool) -> String
         } else if rb == RULE_LETTERGP2 {
             let value = rule.get(i).copied().unwrap_or(b'A').wrapping_sub(b'A') as usize;
             i += 1;
-            let (a, b) = (b'L', (value / 10) as u8 + b'0');
-            let last = (value % 10) as u8 + b'0';
+            let (a, b) = (b'L', wrap_u8(value / 10) + b'0');
+            let last = wrap_u8(value % 10) + b'0';
             // In a PRE context the rule reads backwards, so the marker trails.
             if match_type == RULE_PRE {
                 target.push(last);
@@ -2405,7 +2448,7 @@ pub fn decode_rule(group_chars: &[u8], rule: &[u8], unpron_test: bool) -> String
                 c = last;
             }
         } else if rb <= RULE_LAST_RULE {
-            c = SYMBOLS[rb as usize];
+            c = SYMBOLS.get(usize::from(rb)).copied().unwrap_or(b' ');
         } else if rb == RULE_SPACE {
             c = b'_';
         } else {

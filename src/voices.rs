@@ -253,7 +253,7 @@ fn catalog_voice_tag(v: &VoiceEntry, data_dir: &Path) -> String {
 
 /// C's `ScoreVoice` for a language-only request (`spec` is lower-cased).
 fn voice_language_score(spec: &str, v: &VoiceEntry) -> i32 {
-    let spec_parts = 1 + spec.matches('-').count() as i32;
+    let spec_parts = part_count(spec);
     let base = v
         .languages
         .iter()
@@ -265,8 +265,12 @@ fn voice_language_score(spec: &str, v: &VoiceEntry) -> i32 {
     (base + gender_age_bonus(v)).max(1)
 }
 
+fn part_count(code: &str) -> i32 {
+    i32::try_from(code.matches('-').count()).map_or(i32::MAX, |n| n.saturating_add(1))
+}
+
 fn language_code_score(spec: &str, spec_parts: i32, code: &str, prio: u8) -> i32 {
-    let code_parts = 1 + code.matches('-').count() as i32;
+    let code_parts = part_count(code);
     let matching = count_matching_parts(spec, code);
     if matching == 0 {
         return 0;
@@ -541,9 +545,8 @@ fn parse_voice_file(root: &Path, path: &Path) -> Option<VoiceEntry> {
             // A voice may borrow another language's dictionary / phoneme table.
             "dictionary" => dictionary = it.next().map(str::to_string),
             "pitch" => {
-                let n: Vec<i32> = it.by_ref().filter_map(|x| x.parse().ok()).collect();
-                if n.len() >= 2 {
-                    pitch = Some((n[0], n[1]));
+                if let Some(pair) = int_pair(it.by_ref()) {
+                    pitch = Some(pair);
                 }
             }
             "intonation" => intonation = it.next().and_then(|x| x.parse().ok()),
@@ -943,9 +946,8 @@ pub fn load_mbrola_voice(data_dir: &Path, name: &str) -> Option<MbrolaVoice> {
                 }
             }
             Some("pitch") => {
-                let n: Vec<i32> = f.by_ref().filter_map(|x| x.parse().ok()).collect();
-                if n.len() >= 2 {
-                    pitch = Some((n[0], n[1]));
+                if let Some(pair) = int_pair(f.by_ref()) {
+                    pitch = Some(pair);
                 }
             }
             Some("mbrola") => {
@@ -1136,13 +1138,15 @@ fn apply_variant_gender<'a>(v: &mut VariantParams, mut it: impl Iterator<Item = 
 }
 
 fn variant_formant<'a>(rest: impl Iterator<Item = &'a str>) -> Option<VariantFormant> {
-    let n = signed_ints(rest);
-    (n.len() >= 3).then(|| VariantFormant {
-        index: n[0] as u8,
-        freq: n[1],
-        height: n[2],
-        width: n.get(3).copied().unwrap_or(100),
-    })
+    match signed_ints(rest)[..] {
+        [index, freq, height, ref more @ ..] => Some(VariantFormant {
+            index: u8::try_from(index).ok()?,
+            freq,
+            height,
+            width: more.first().copied().unwrap_or(100),
+        }),
+        _ => None,
+    }
 }
 
 /// `ReadTonePoints`: up to six freq/height pairs, `-1` ending the list so the
@@ -1153,8 +1157,8 @@ fn variant_tone_points<'a>(rest: impl Iterator<Item = &'a str>) -> [i32; 12] {
     for (slot, &x) in pts.iter_mut().zip(&n) {
         *slot = x;
     }
-    if n.len() < 12 {
-        pts[n.len().min(11)] = -1;
+    if let Some(end) = pts.get_mut(n.len()) {
+        *end = -1;
     }
     pts
 }
@@ -1338,5 +1342,21 @@ roughness 4
 
         // Nonexistent variant → None.
         assert!(load_variant(&d, "definitely-not-a-variant").is_none());
+    }
+
+    #[test]
+    fn variant_formant_ignores_an_index_outside_a_byte_like_voice_formant() {
+        let line = |s: &'static str| variant_formant(s.split_whitespace());
+        assert_eq!(line("-256 120 80"), None);
+        assert_eq!(line("256 120 80"), None);
+        assert_eq!(
+            line("2 120 80"),
+            Some(VariantFormant {
+                index: 2,
+                freq: 120,
+                height: 80,
+                width: 100,
+            })
+        );
     }
 }

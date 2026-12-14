@@ -220,8 +220,12 @@ fn run() -> std::io::Result<()> {
 
     let mbrola_pho = cli.pho && espeak_ng::voices::load_mbrola_voice(&data, &cli.voice).is_some();
     let spoken = speaks_to_wav(&cli, mbrola_pho);
-    if text_outputs && !spoken && reads_stdin_lines(&cli) {
-        return stream_stdin_text_outputs(&cli);
+    if text_outputs && !spoken && reads_input_lines(&cli) {
+        return stream_text_outputs(&cli);
+    }
+    if streams_input_wav(&cli, &data, spoken) {
+        let engine = build_engine(&cli, &data, loaded_voice, loaded_pitch)?;
+        return speak_wav(&cli, &engine, input_lines(&cli));
     }
     let texts = gather_texts(&cli)?;
     let text = texts.concat();
@@ -278,27 +282,7 @@ fn run() -> std::io::Result<()> {
         }
     }
 
-    let mut b = EspeakNg::builder().voice(&cli.voice).data_dir(&data_dir);
-    if let Some(r) = cli.rate {
-        b = b.rate(r);
-    }
-    if let Some(p) = cli.pitch {
-        b = b.pitch(p);
-    }
-    if let Some(v) = cli.amplitude {
-        b = b.volume(v);
-    }
-    if let Some(pr) = cli.range {
-        b = b.range(pr);
-    }
-    let mut engine = b
-        .build()
-        .map_err(|e| std::io::Error::other(format!("{e}")))?;
-    apply_runtime_params(&mut engine, &cli);
-    engine.set_voice_file(loaded_voice);
-    if let Some(p) = loaded_pitch {
-        engine.set_voice_pitch(Some(p));
-    }
+    let engine = build_engine(&cli, &data_dir, loaded_voice, loaded_pitch)?;
 
     // `--split=<minutes>`: a new WAV file at the first sentence boundary past
     // the limit.
@@ -315,22 +299,72 @@ fn run() -> std::io::Result<()> {
         return write_split_wavs(&path, &chunks, rate, &events, minutes);
     }
 
-    let announce = |t: &str| announcement(&cli, t);
-    if cli.stdout_wav {
-        let stream = WavStream::new(&cli, engine.sample_rate(), wav_stdout_target());
-        return stream_wav(&engine, &texts, stream, &announce);
+    if let Some(p) = cli
+        .wave_out
+        .as_ref()
+        .filter(|p| !cli.stdout_wav && !wave_is_writable(p))
+    {
+        return report_unwritable(&cli, &texts, p, &|t| announcement(&cli, t));
     }
-    if let Some(ref p) = cli.wave_out {
-        if !wave_is_writable(p) {
-            return report_unwritable(&cli, &texts, p, &announce);
-        }
-        let out = Box::new(LazyWavFile::new(p.clone()));
-        let stream = WavStream::new(&cli, engine.sample_rate(), out);
-        return stream_wav(&engine, &texts, stream, &announce);
+    if cli.stdout_wav || cli.wave_out.is_some() {
+        return speak_wav(&cli, &engine, texts.into_iter().map(Ok));
     }
 
     let _ = engine.synth(&text).map_err(std::io::Error::other)?;
     fail_with(ENS_AUDIO_ERROR)
+}
+
+fn build_engine(
+    cli: &Cli,
+    data_dir: &Path,
+    loaded_voice: Option<espeak_ng::voices::VoiceEntry>,
+    loaded_pitch: Option<(i32, i32)>,
+) -> std::io::Result<EspeakNg> {
+    let mut b = EspeakNg::builder().voice(&cli.voice).data_dir(data_dir);
+    if let Some(r) = cli.rate {
+        b = b.rate(r);
+    }
+    if let Some(p) = cli.pitch {
+        b = b.pitch(p);
+    }
+    if let Some(v) = cli.amplitude {
+        b = b.volume(v);
+    }
+    if let Some(pr) = cli.range {
+        b = b.range(pr);
+    }
+    let mut engine = b
+        .build()
+        .map_err(|e| std::io::Error::other(format!("{e}")))?;
+    apply_runtime_params(&mut engine, cli);
+    engine.set_voice_file(loaded_voice);
+    if let Some(p) = loaded_pitch {
+        engine.set_voice_pitch(Some(p));
+    }
+    Ok(engine)
+}
+
+/// C reads stdin or a FIFO `-f` with `fgets` and speaks each line before reading
+/// the next, so a WAV on a pipe grows while its input is still open.
+fn streams_input_wav(cli: &Cli, data: &Path, spoken: bool) -> bool {
+    spoken
+        && reads_input_lines(cli)
+        && !cli.split_minutes.is_some_and(|m| m > 0)
+        && espeak_ng::voices::load_mbrola_voice(data, &cli.voice).is_none()
+        && (cli.stdout_wav || cli.wave_out.as_deref().is_some_and(wave_is_writable))
+}
+
+fn speak_wav(
+    cli: &Cli,
+    engine: &EspeakNg,
+    texts: impl Iterator<Item = std::io::Result<String>>,
+) -> std::io::Result<()> {
+    let out = match &cli.wave_out {
+        Some(p) if !cli.stdout_wav => Box::new(LazyWavFile::new(p.clone())) as Box<dyn WavOut>,
+        _ => wav_stdout_target(),
+    };
+    let stream = WavStream::new(cli, engine.sample_rate(), out);
+    stream_wav(engine, texts, stream, &|t| announcement(cli, t))
 }
 
 /// C opens the `-w` file in the first audio callback, after that clause's phoneme
@@ -391,16 +425,17 @@ fn speak_mbrola(
     if let Some(r) = cli.rate {
         // Same mapping the engine uses (upstream's `speed_lookup` curve).
         let f = espeak_ng::synthesize::setlengths::speed_duration_factor(r);
-        voice.speed_percent = ((100.0 / f).round() as u32).clamp(20, 800);
+        voice.speed_percent = sat_u32((100.0 / f).round()).clamp(20, 800);
     }
     // Follow the MBROLA voice's own `pitch <base> <range>` (or the language's).
     if let Some((p1, p2)) = mb
         .pitch
         .or_else(|| espeak_ng::voices::voice_pitch(data_dir, &mb.language))
     {
-        voice.pitch_hz =
+        voice.pitch_hz = sat_u32(
             espeak_ng::synthesize::intonation::base_pitch_hz(p1 as f64, cli.pitch.unwrap_or(50))
-                .round() as u32;
+                .round(),
+        );
         voice.pitch_range_units = (p2 - p1) as f64 * 108.0;
     }
     let synth = Synthesizer::new(voice);
@@ -667,16 +702,20 @@ fn voice_line(v: &Voice) -> String {
         format!("{:>3}", v.age)
     };
     let name = v.name.replace(' ', "_");
+    let ((lang, priority), others) = match v.languages.split_first() {
+        Some(((lang, priority), others)) => ((lang.as_str(), *priority), others),
+        None => (("", 0), &[][..]),
+    };
     let mut line = format!(
         "{:>2}  {}{}/{}      {} {} ",
-        v.languages[0].1,
-        pad_bytes(&v.languages[0].0, 15),
+        priority,
+        pad_bytes(lang, 15),
         age,
         v.gender,
         pad_bytes(&name, 18),
         pad_bytes(&v.file, 20),
     );
-    for (code, prio) in &v.languages[1..] {
+    for (code, prio) in others {
         line.push_str(&format!("({code} {prio})"));
     }
     line
@@ -755,8 +794,11 @@ fn decode_phonemes(codes: &[u8], phdata: &PhonemeData) -> String {
         let Some(ph) = phdata.get(c) else { continue };
         // `phSTRESS` == 1
         if ph.typ == 1 && ph.std_length <= 4 && ph.program == 0 {
-            if ph.std_length > 1 {
-                out.push(STRESS_CHARS[ph.std_length as usize]);
+            if let Some(&mark) = STRESS_CHARS
+                .get(usize::from(ph.std_length))
+                .filter(|_| ph.std_length > 1)
+            {
+                out.push(mark);
             }
         } else {
             out.push_str(&ph.mnemonic_str());
@@ -904,7 +946,7 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
     if let Some(r) = cli.rate {
         // Same mapping the engine uses (upstream's `speed_lookup` curve).
         let f = espeak_ng::synthesize::setlengths::speed_duration_factor(r);
-        voice.speed_percent = ((100.0 / f).round() as u32).clamp(20, 800);
+        voice.speed_percent = sat_u32((100.0 / f).round()).clamp(20, 800);
     }
     // The `.pho` pitch targets follow the voice's own `pitch <base> <range>` —
     // the MBROLA voice file's if it has one, else the language's.
@@ -913,9 +955,10 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
         .and_then(|v| v.pitch)
         .or_else(|| espeak_ng::voices::voice_pitch(&data_dir, &lang));
     if let Some((p1, p2)) = pitch_line {
-        voice.pitch_hz =
+        voice.pitch_hz = sat_u32(
             espeak_ng::synthesize::intonation::base_pitch_hz(p1 as f64, cli.pitch.unwrap_or(50))
-                .round() as u32;
+                .round(),
+        );
         voice.pitch_range_units = (p2 - p1) as f64 * 108.0;
     }
     let synth = Synthesizer::new(voice);
@@ -926,8 +969,12 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
 
 fn apply_voice_apostrophe(cli: &Cli, translator: &mut Translator) {
     if let Some(bits) = cli.voice_apostrophe {
-        translator.options.number_grammar.apostrophe = bits as u8;
+        translator.options.number_grammar.apostrophe = bits.to_le_bytes()[0];
     }
+}
+
+fn sat_u32(x: f64) -> u32 {
+    num_traits::cast(x).unwrap_or(if x > 0.0 { u32::MAX } else { 0 })
 }
 
 /// The phoneme text of one synthesis input, one entry per clause line.
@@ -937,7 +984,7 @@ fn phoneme_lines(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
         .map_err(|e| std::io::Error::other(format!("{e}")))?;
     apply_voice_apostrophe(cli, &mut translator);
     if let Some(k) = cli.capitals {
-        translator.options.capitals = k as u8;
+        translator.options.capitals = k.to_le_bytes()[0];
     }
     if let Some(g) = cli.word_gap {
         translator.options.word_gap = g as i32;
@@ -996,6 +1043,9 @@ fn markup_phoneme_lines(
     let settings = espeak_ng::translate::ssml_driver::SsmlSettings {
         rate_wpm: cli.rate.map_or(175, |r| r as i32),
         break_mul: cli.ssml_break.map_or(100, |b| b as i32),
+        volume: cli.amplitude.map_or(100, |v| v as i32),
+        pitch: cli.pitch.map_or(50, |p| p as i32),
+        range: cli.range.map_or(50, |r| r as i32),
         base_variant: espeak_ng::translate::split_voice_variant(&cli.voice)
             .1
             .unwrap_or_default()
@@ -1008,7 +1058,7 @@ fn markup_phoneme_lines(
             .borrow_mut()
             .load_file(path, &base)
             .ok()
-            .map(|ix| ix as i32)
+            .and_then(|ix| i32::try_from(ix).ok())
     };
     let doc = translator
         .translate_ssml_with_sounds(text, settings, &load)
@@ -1053,18 +1103,25 @@ fn fgets_chunks(bytes: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     while !rest.is_empty() {
         let limit = rest.len().min(999);
-        let end = rest[..limit]
+        let end = rest
             .iter()
+            .take(limit)
             .position(|&b| b == b'\n')
             .map_or(limit, |p| p + 1);
-        out.push(&rest[..end]);
-        rest = &rest[end..];
+        let (line, tail) = rest.split_at(end);
+        out.push(line);
+        rest = tail;
     }
     out
 }
 
-fn reads_stdin_lines(cli: &Cli) -> bool {
-    cli.file_input.is_none() && cli.positionals.is_empty() && !cli.stdin_all
+/// C's `flag_stdin == 2`: a FIFO `-f`, even with `--stdin`, or stdin when there
+/// is neither `-f`, a text argument nor `--stdin`.
+fn reads_input_lines(cli: &Cli) -> bool {
+    match &cli.file_input {
+        Some(path) => std::fs::metadata(path).is_ok_and(|found| is_pipe(&found)),
+        None => cli.positionals.is_empty() && !cli.stdin_all,
+    }
 }
 
 fn decode_input(cli: &Cli, bytes: &[u8]) -> String {
@@ -1075,17 +1132,39 @@ fn decode_input(cli: &Cli, bytes: &[u8]) -> String {
 }
 
 /// Lines longer than 999 bytes split as `fgets(buf, 1000)` splits them.
-fn stream_stdin_text_outputs(cli: &Cli) -> std::io::Result<()> {
+fn stream_text_outputs(cli: &Cli) -> std::io::Result<()> {
+    input_lines(cli).try_for_each(|line| {
+        text_output(cli, &line?, true)?;
+        std::io::stdout().flush()
+    })
+}
+
+fn line_source(cli: &Cli) -> Box<dyn std::io::BufRead> {
+    let Some(path) = &cli.file_input else {
+        return Box::new(std::io::stdin().lock());
+    };
+    std::fs::File::open(path).map_or_else(
+        |_| {
+            eprintln!("Failed to read file '{}'", path.display());
+            std::process::exit(1)
+        },
+        |file| Box::new(std::io::BufReader::new(file)) as Box<dyn std::io::BufRead>,
+    )
+}
+
+/// The FIFO `-f` or stdin one `fgets(buf, 1000)` line at a time, each read only
+/// when asked for. A `-f` that cannot be opened exits with status 1, as C does.
+fn input_lines(cli: &Cli) -> impl Iterator<Item = std::io::Result<String>> + '_ {
     use std::io::BufRead as _;
-    let mut input = std::io::stdin().lock();
-    loop {
+    let mut input = line_source(cli);
+    std::iter::from_fn(move || {
         let mut line = Vec::new();
-        if input.by_ref().take(999).read_until(b'\n', &mut line)? == 0 {
-            return Ok(());
+        match input.by_ref().take(999).read_until(b'\n', &mut line) {
+            Ok(0) => None,
+            Ok(_) => Some(Ok(decode_input(cli, &line))),
+            Err(e) => Some(Err(e)),
         }
-        text_output(cli, &decode_input(cli, &line), true)?;
-        std::io::stdout().flush()?;
-    }
+    })
 }
 
 fn read_stdin() -> std::io::Result<Vec<u8>> {
@@ -1155,8 +1234,12 @@ fn write_split_wavs(
         limit,
     );
     for (n, w) in cuts.windows(2).enumerate() {
+        let part = match w {
+            &[from, to] => pcm.get(from..to).unwrap_or_default(),
+            _ => &[],
+        };
         let mut buf = Vec::new();
-        write_wav_16_mono(&mut buf, &pcm[w[0]..w[1]], rate)
+        write_wav_16_mono(&mut buf, part, rate)
             .map_err(|e| std::io::Error::other(format!("{e}")))?;
         std::fs::write(split_part_path(path, n + 1), &buf)?;
     }
@@ -1221,7 +1304,7 @@ fn sentence_samples(events: &[espeak_ng::engine::SynthEvent]) -> Vec<usize> {
     let mut samples: Vec<usize> = events
         .iter()
         .filter(|e| matches!(e.kind, EventKind::Sentence(_)))
-        .map(|e| e.sample as usize)
+        .map(|e| usize::try_from(e.sample).unwrap_or(usize::MAX))
         .collect();
     samples.sort_unstable();
     samples
@@ -1511,30 +1594,45 @@ impl<'a> WavStream<'a> {
 }
 
 /// Writes the inputs as one WAV, one `espeak_Synth` per input and clause by
-/// clause, so audio memory stays flat. The header is a placeholder until the
-/// length is known.
+/// clause, so audio memory stays flat. Each input's audio and phoneme lines
+/// reach the output before the next input is read, and the engine state runs
+/// on from one input into the next. The header is a placeholder until the
+/// length is known. No input writes nothing.
 fn stream_wav(
     engine: &EspeakNg,
-    texts: &[String],
+    texts: impl Iterator<Item = std::io::Result<String>>,
     mut stream: WavStream,
     announce: &dyn Fn(&str) -> std::io::Result<Announcement>,
 ) -> std::io::Result<()> {
-    let mut due: VecDeque<String> = VecDeque::new();
-    for text in texts {
-        due.extend(announce(text)?);
-    }
-    let mut failure: Option<std::io::Error> = None;
+    let due: std::cell::RefCell<VecDeque<String>> = std::cell::RefCell::default();
+    let failure: std::cell::RefCell<Option<std::io::Error>> = std::cell::RefCell::default();
+    let mut spoke = false;
+    let inputs = texts.map_while(|text| {
+        let announced = text.and_then(|t| {
+            due.borrow_mut().extend(announce(&t)?);
+            Ok(t)
+        });
+        spoke |= announced.is_ok();
+        announced.map_err(|e| failure.replace(Some(e))).ok()
+    });
     engine
-        .synth_streaming_texts(texts, |chunk, last| {
-            failure = stream.clause(&mut due, chunk, last).err();
-            failure.is_some()
+        .synth_streaming_inputs_with_events(inputs, |chunk, last, _| {
+            let written = stream.clause(&mut due.borrow_mut(), chunk, last);
+            let flushed = written.and_then(|()| if last { stream.out.flush() } else { Ok(()) });
+            flushed.map_err(|e| failure.replace(Some(e))).is_err()
         })
         .map_err(std::io::Error::other)?;
-    if let Some(e) = failure {
+    if let Some(e) = failure.into_inner() {
         return Err(e);
     }
-    due.into_iter().try_for_each(|text| stream.print(&text))?;
-    stream.finish()
+    due.into_inner()
+        .into_iter()
+        .try_for_each(|line| stream.print(&line))?;
+    if spoke {
+        stream.finish()
+    } else {
+        Ok(())
+    }
 }
 
 fn parse_args(args: Vec<OsString>) -> Cli {

@@ -31,7 +31,7 @@ fuzz_target!(|data: &[u8]| {
     let settings = SsmlSettings {
         rate_wpm: 80 + i32::from(*rate),
         break_mul: i32::from(*brk) * 2,
-        base_variant: String::new(),
+        ..SsmlSettings::default()
     };
     let text = String::from_utf8_lossy(rest);
     if let Ok(document) = translator.translate_ssml(&text, settings) {

@@ -485,13 +485,18 @@ fn bench_ffi(c: &mut Criterion) {
         let id = format!("{lang}/{size}");
         group.throughput(Throughput::Bytes(text_bytes(text)));
 
-        group.bench_with_input(
-            BenchmarkId::new("c_ffi", &id),
-            &(*lang, *text),
-            |b, &(lang, text)| {
-                b.iter(|| black_box(oracle::text_to_ipa(black_box(lang), black_box(text))))
-            },
-        );
+        match oracle::text_to_ipa(lang, text) {
+            Ok(_) => {
+                group.bench_with_input(
+                    BenchmarkId::new("c_ffi", &id),
+                    &(*lang, *text),
+                    |b, &(lang, text)| {
+                        b.iter(|| black_box(oracle::text_to_ipa(black_box(lang), black_box(text))))
+                    },
+                );
+            }
+            Err(e) => eprintln!("skipping c_ffi/{id}: {e}"),
+        }
         group.bench_with_input(
             BenchmarkId::new("rust", &id),
             &(*lang, *text),

@@ -223,6 +223,7 @@ pub struct UriCall {
 /// What only markup has: a phoneme line per clause and the reader's URI callbacks.
 pub struct MarkupReport {
     pub lines: Vec<String>,
+    pub replaced: Vec<Vec<String>>,
     pub uri_calls: Vec<UriCall>,
     /// `option_tone_flags` after the voices the markup selected, when one had an `intonation`.
     pub tone_flags: Option<i32>,
@@ -382,6 +383,7 @@ fn render_clauses(
         clause_tone_flags: done.clause_tone_flags,
         voice_switched: done.voice_switched,
         clause_voice_switched: done.clause_voice_switched,
+        replaced: done.replace_lines,
     };
     Ok(Rendered {
         clauses,

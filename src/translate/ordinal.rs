@@ -5,7 +5,6 @@
 // `langopts.numbers2` bitmasks, so a language gets the composition C gives it
 // (Spanish "vigésimo primero", German "einundzwanzigste", English "hundred
 // and first") without a per-language special case here.
-
 use super::{lookup_num_phonemes, trim_lookup, PHON_END_WORD};
 use crate::dictionary::file::Dictionary;
 use crate::phoneme::load::PhonemeData;
@@ -197,22 +196,19 @@ pub(super) struct OrdinalNumbers<'a> {
 /// C's `NUM_SINGLE_STRESS[_L]`: keep one primary stress in a tens-and-units
 /// pair, the last (or with `_L` the first), and demote the others.
 pub(super) fn limit_single_stress(numbers: u32, out: &mut [u8]) {
-    let demote = |out: &mut [u8], order: &mut dyn Iterator<Item = usize>| {
+    let demote = |order: &mut dyn Iterator<Item = &mut u8>| {
         let mut seen = false;
-        for ix in order {
-            if out[ix] == PHON_STRESS_P {
-                if seen {
-                    out[ix] = PHON_STRESS_3;
-                }
-                seen = true;
+        for code in order.filter(|code| **code == PHON_STRESS_P) {
+            if seen {
+                *code = PHON_STRESS_3;
             }
+            seen = true;
         }
     };
-    let len = out.len();
     if numbers & NUM_SINGLE_STRESS_L != 0 {
-        demote(out, &mut (0..len));
+        demote(&mut out.iter_mut());
     } else if numbers & NUM_SINGLE_STRESS != 0 {
-        demote(out, &mut (0..len).rev());
+        demote(&mut out.iter_mut().rev());
     }
 }
 
@@ -429,7 +425,7 @@ impl OrdinalNumbers<'_> {
             );
         }
         if self.has(NUM_SINGLE_VOWEL) && !p.digits.is_empty() {
-            let next = if is_stress_code(p.digits[0]) {
+            let next = if p.digits.first().is_some_and(|&c| is_stress_code(c)) {
                 p.digits.get(1)
             } else {
                 p.digits.first()

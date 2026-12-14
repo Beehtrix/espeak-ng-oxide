@@ -18,5 +18,4 @@ Cargo rejects hyphens in library names, so the build produces `libespeak_ng_capi
 * `SAMPLERATE`, `SENTENCE`, `WORD`, `MARK` and `END` events follow C. Word positions can drift where a token expands to several words, and `audio_position` can differ from C by a few ms.
 * `espeak_Synth` honours character, word and sentence start positions and ignores `end_position`.
 * `espeak_ng_SetOutputHooks`, `SetConstF0`, `SetRandSeed` and every `espeak_ng_Compile*` function except `CompileDictionary` return `ENS_NOT_SUPPORTED`.
-* With `espeak_SetPhonemeTrace` bit 3 set, SSML requests print no `Replace:` lines.
 * Invalid pointers are not detected. Null pointers return error codes.

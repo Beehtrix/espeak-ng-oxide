@@ -57,6 +57,9 @@ fn markup_ipa(lang: &str, text: &str) -> Option<String> {
     let settings = SsmlSettings {
         rate_wpm: 175,
         break_mul: 100,
+        volume: 100,
+        pitch: 50,
+        range: 50,
         base_variant: String::new(),
     };
     let doc = t.translate_ssml(text, settings).unwrap();

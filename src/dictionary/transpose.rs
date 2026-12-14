@@ -236,7 +236,7 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
     if !cfg.is_active() {
         // No compression — use raw UTF-8 bytes.
         let bytes = word.as_bytes().to_vec();
-        let wlen = bytes.len() as u8;
+        let [wlen, ..] = bytes.len().to_le_bytes();
         return TransposeResult { bytes, wlen };
     }
 
@@ -257,11 +257,7 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
                 }
                 Some(map) => {
                     let idx = (cp - cfg.transpose_min) as usize;
-                    if idx < map.len() {
-                        map[idx] as u32
-                    } else {
-                        0
-                    }
+                    map.get(idx).map_or(0, |&m| u32::from(m))
                 }
             };
             if code > 0 {
@@ -276,7 +272,7 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
     if !all_alpha {
         // Not all chars mapped — store uncompressed (raw UTF-8).
         let bytes = word.as_bytes().to_vec();
-        let wlen = bytes.len() as u8;
+        let [wlen, ..] = bytes.len().to_le_bytes();
         return TransposeResult { bytes, wlen };
     }
 
@@ -284,33 +280,30 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
     //
     // C code iterates the pairs list forward while `c2 >= pairs_list[ix]`.
     if let Some(pairs_list) = cfg.frequent_pairs {
-        let mut i = 0;
         let mut merged: Vec<u32> = Vec::with_capacity(codes.len());
-        while i < codes.len() {
-            if i + 1 < codes.len() {
-                let c2 = codes[i] | (codes[i + 1] << 8);
-                let mut found = false;
-                for (ix, &pair) in pairs_list.iter().enumerate() {
+        let mut rest: &[u32] = &codes;
+        while let Some((&first, tail)) = rest.split_first() {
+            let mut found = false;
+            if let Some((&second, after_pair)) = tail.split_first() {
+                let c2 = first | (second << 8);
+                for (ix, &pair) in (0u32..).zip(pairs_list) {
                     if pair == 0x7fff || pair == 0 {
                         break;
                     }
-                    if c2 as u16 == pair {
-                        merged.push(ix as u32 + pairs_start);
-                        i += 2;
+                    if (c2 & 0xffff) as u16 == pair {
+                        merged.push(ix + pairs_start);
+                        rest = after_pair;
                         found = true;
                         break;
                     }
-                    if c2 < pair as u32 {
+                    if c2 < u32::from(pair) {
                         break;
                     }
                 }
-                if !found {
-                    merged.push(codes[i]);
-                    i += 1;
-                }
-            } else {
-                merged.push(codes[i]);
-                i += 1;
+            }
+            if !found {
+                merged.push(first);
+                rest = tail;
             }
         }
         codes = merged;
@@ -333,7 +326,7 @@ pub fn transpose_alphabet(word: &str, cfg: &TransposeConfig) -> TransposeResult 
         out.push(((acc << (8 - bits)) & 0xff) as u8);
     }
 
-    let byte_count = out.len() as u8;
+    let [byte_count, ..] = out.len().to_le_bytes();
     let wlen = byte_count | 0x40; // bit 6 = compressed
     TransposeResult { bytes: out, wlen }
 }

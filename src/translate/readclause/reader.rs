@@ -1,5 +1,4 @@
 //! The `ReadClause` main loop (readclause.c:466-969).
-
 use super::ctype::{self as ct, ch};
 use super::decoder::Decoder;
 use super::entity::parse_reference;
@@ -98,7 +97,9 @@ impl Scan {
         if self.charix.len() <= index {
             self.charix.resize(index + 1, 0);
         }
-        self.charix[index] = value;
+        if let Some(slot) = self.charix.get_mut(index) {
+            *slot = value;
+        }
     }
 
     pub fn put(&mut self, c: u32, count: i32) {

@@ -5,6 +5,7 @@
 use super::readclause::{ClauseReader, TagProcessor};
 use super::ssml_driver::TranslatedClause;
 use super::{CodeMarker, PhonemeCode};
+use crate::cast::sat;
 use crate::phoneme::{
     PHON_END_WORD, PHON_PAUSE, PHON_PAUSE_LONG, PHON_PAUSE_NOLINK, PHON_PAUSE_SHORT,
     PHON_PAUSE_VSHORT,
@@ -62,7 +63,7 @@ pub(super) fn arm<T: TagProcessor>(start: Option<&StartAt>, reader: &mut ClauseR
 fn opening(start: Option<&StartAt>, clause: &TranslatedClause) -> Option<usize> {
     match *start? {
         StartAt::Word(n) => {
-            let words = clause.word_ix.len() as u32;
+            let words: u32 = sat(clause.word_ix.len());
             let first = clause.counters.start_word;
             (n < first.saturating_add(words)).then(|| n.saturating_sub(first) as usize)
         }

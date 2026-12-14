@@ -10,7 +10,7 @@
 //
 // Each row's last field says which of the four this port reproduces.  The others differ from C
 // for reasons that have nothing to do with the flag: a `\n\n` paragraph pause, the pause after
-// a Mandarin clause, the word event of `?~`, a one-letter clause's final pause.
+// a Mandarin clause, a one-letter clause's final pause.
 
 mod repo_data;
 
@@ -29,8 +29,8 @@ const ROWS: &[Row] = &[
     ("en", "~ ~.\n~ ~", "t'Ild@ t'Ild@\nt'Ild@ t'Ild@", "tˈɪldə tˈɪldə\ntˈɪldə tˈɪldə", 94256, 0x1659a8dbb43d6361, 0xf4409c340f3d9cf2, ALL),
     ("en", "~.\n\n~", "t'Ild@\nt'Ild@", "tˈɪldə\ntˈɪldə", 73916, 0x9a3d88935012170c, 0xdaca74c935c85dba, X | IPA),
     ("en", "². ~", "t'u:\nt'Ild@", "tˈuː\ntˈɪldə", 59628, 0xb7d2c8ce96288911, 0xfe8a7b80d255f785, ALL),
-    ("en", "Hi. . ?~", "h'aI\nt'Ild@", "hˈaɪ\ntˈɪldə", 59904, 0x86f5a73f61ddee64, 0xd8e817087a4ec5bc, X | IPA | WAV),
-    ("en", "Mr. . ?~", "m'Ist3\nt'Ild@", "mˈɪstə\ntˈɪldə", 47598, 0xb0dca13a06d72223, 0x08dd1135a195d353, X | IPA | WAV),
+    ("en", "Hi. . ?~", "h'aI\nt'Ild@", "hˈaɪ\ntˈɪldə", 59904, 0x86f5a73f61ddee64, 0xd8e817087a4ec5bc, ALL),
+    ("en", "Mr. . ?~", "m'Ist3\nt'Ild@", "mˈɪstə\ntˈɪldə", 47598, 0xb0dca13a06d72223, 0x08dd1135a195d353, ALL),
     ("en", "~.", "t'Ild@", "tˈɪldə", 31974, 0x11c83743bc5e57a9, 0x4356cddbd9d8cb73, ALL),
     ("en", "~ ~ ~.", "t'Ild@ t'Ild@ t'Ild@", "tˈɪldə tˈɪldə tˈɪldə", 62118, 0x33fbba39824cf1c3, 0x25e1ea21a0fce983, ALL),
     ("en", "+.", "pl'Vs", "plˈʌs", 29660, 0xe887ec4b62da082a, 0xc003a35532cdf9f2, ALL),
@@ -59,8 +59,8 @@ const ROWS: &[Row] = &[
     ("de", "~.\n~", "t'Ild@\nt'Ild@", "tˈɪldə\ntˈɪldə", 62936, 0x9fc0bb7866a488ce, 0xc2a2dc9c8e1d51a1, ALL),
     ("de", "~.\n\n~", "t'Ild@\nt'Ild@", "tˈɪldə\ntˈɪldə", 72902, 0x2ae4c1be70d4ae5e, 0x2ee1a1552227e30f, X | IPA),
     ("de", "². ~", "tsv'aI\nt'Ild@", "tsvˈaɪ\ntˈɪldə", 65746, 0x14456ab78b28b8dd, 0xa0c226194e22a1cc, ALL),
-    ("de", "Hi. . ?~", "h'aI\nt'Ild@", "hˈaɪ\ntˈɪldə", 58398, 0x3ef3dd6ebea3f554, 0x0bb72d3e363dbb9e, X | IPA | WAV),
-    ("de", "Mr. . ?~", "_!,Em'Er\nt'Ild@", "ˌɛmˈɛɾ\ntˈɪldə", 59386, 0xa43d869d36100872, 0x7239dde86503f2ef, X | IPA | WAV),
+    ("de", "Hi. . ?~", "h'aI\nt'Ild@", "hˈaɪ\ntˈɪldə", 58398, 0x3ef3dd6ebea3f554, 0x0bb72d3e363dbb9e, ALL),
+    ("de", "Mr. . ?~", "_!,Em'Er\nt'Ild@", "ˌɛmˈɛɾ\ntˈɪldə", 59386, 0xa43d869d36100872, 0x7239dde86503f2ef, ALL),
     ("de", "~.", "t'Ild@", "tˈɪldə", 31462, 0xc6f1baa6638999de, 0x955ac8ee494293a8, ALL),
     ("de", "+.", "pl'Us", "plˈʊs", 29152, 0x5d81cbb790fa8e8e, 0x97593b15d2f6ad06, ALL),
     ("de", "/ .  ...", "", "", 13274, 0xc3bcf1d6f6c00dcd, 0x4d7e3a4436cdd246, ALL),
@@ -70,8 +70,8 @@ const ROWS: &[Row] = &[
     ("fr", "~.\n~", "tild'e\ntild'e", "tildˈe\ntildˈe", 61622, 0x2cab2ed29eae6278, 0x3ea0782110799949, ALL),
     ("fr", "~.\n\n~", "tild'e\ntild'e", "tildˈe\ntildˈe", 71588, 0x4de7bb25a94d02a0, 0x59691f03f45a77a8, X | IPA),
     ("fr", "². ~", "pyis'A~s d'Y\ntild'e", "pyisˈɑ̃s dˈø\ntildˈe", 71570, 0xf24cc9112eba2331, 0xe1084558d2bbe939, ALL),
-    ("fr", "Hi. . ?~", "_|'i\ntild'e", "ˈi\ntildˈe", 50038, 0x60e93ac094623c6f, 0x36557c138fb1e1c0, X | IPA | WAV),
-    ("fr", "Mr. . ?~", "m@sj'Y\ntild'e", "məsjˈø\ntildˈe", 62760, 0x4ed63a1348f516e5, 0xf51ffa30259a4836, X | IPA | WAV),
+    ("fr", "Hi. . ?~", "_|'i\ntild'e", "ˈi\ntildˈe", 50038, 0x60e93ac094623c6f, 0x36557c138fb1e1c0, ALL),
+    ("fr", "Mr. . ?~", "m@sj'Y\ntild'e", "məsjˈø\ntildˈe", 62760, 0x4ed63a1348f516e5, 0xf51ffa30259a4836, ALL),
     ("fr", "~.", "tild'e", "tildˈe", 30814, 0xec0b3ce85eff3e5f, 0xf711acf946a4538e, ALL),
     ("fr", "+.", "pl'ys", "plˈys", 29278, 0x9d4c1b1ada03dc67, 0x819dd0380cdb5d78, ALL),
     ("fr", "/ .  ...", "", "", 13274, 0xc3bcf1d6f6c00dcd, 0x4d7e3a4436cdd246, ALL),
@@ -82,8 +82,8 @@ const ROWS: &[Row] = &[
     ("es", "~.\n~", "(en)t'Ild@(es)\n(en)t'Ild@(es)", "(en)tˈɪldə(es)\n(en)tˈɪldə(es)", 61866, 0xfb4e4ef158a791e8, 0x8b353d71a6369c52, ALL),
     ("es", "~.\n\n~", "(en)t'Ild@(es)\n(en)t'Ild@(es)", "(en)tˈɪldə(es)\n(en)tˈɪldə(es)", 71832, 0xe4880ae3e7bbced0, 0x98989dca87078148, X | IPA),
     ("es", "². ~", "d'os\n(en)t'Ild@(es)", "dˈos\n(en)tˈɪldə(es)", 56602, 0x54a7aa38a04dcd4d, 0x74f4ee89a0dec9ac, ALL),
-    ("es", "Hi. . ?~", "'i\n(en)t'Ild@(es)", "ˈi\n(en)tˈɪldə(es)", 51634, 0x806b7b62e48f9991, 0x5bf369122be5b865, X | IPA | WAV),
-    ("es", "Mr. . ?~", ",eme'ER2e\n(en)t'Ild@(es)", "ˌemeˈɛre\n(en)tˈɪldə(es)", 62858, 0xbd7ebee9f90ac63b, 0xa8141c2d6d25de03, X | IPA | WAV),
+    ("es", "Hi. . ?~", "'i\n(en)t'Ild@(es)", "ˈi\n(en)tˈɪldə(es)", 51634, 0x806b7b62e48f9991, 0x5bf369122be5b865, ALL),
+    ("es", "Mr. . ?~", ",eme'ER2e\n(en)t'Ild@(es)", "ˌemeˈɛre\n(en)tˈɪldə(es)", 62858, 0xbd7ebee9f90ac63b, 0xa8141c2d6d25de03, ALL),
     ("es", "~.", "(en)t'Ild@(es)", "(en)tˈɪldə(es)", 30936, 0xb7f57d0fba40ce93, 0x705feaa1c36231cd, ALL),
     ("es", "+.", "m'as", "mˈas", 28198, 0x304784f3d355aab2, 0x4ed4489553329f1d, ALL),
     ("es", "/ .  ...", "b'aRR2a", "bˈara", 31644, 0x881ca024888b4cdf, 0xb05d20317887cc92, ALL),
@@ -93,7 +93,7 @@ const ROWS: &[Row] = &[
     ("ru", "~.\n~", "t;'ilda#\nt;'ilda#", "tʲˈiɭda\ntʲˈiɭda", 48196, 0xb3c7731585398622, 0x914012b91a0460f7, ALL),
     ("ru", "~.\n\n~", "t;'ilda#\nt;'ilda#", "tʲˈiɭda\ntʲˈiɭda", 58162, 0x099f240fe71e50da, 0x6a948c83a47c6677, X | IPA),
     ("ru", "². ~", "dv'A\nt;'ilda#", "dvˈɑ\ntʲˈiɭda", 49538, 0xecd0be2a4d2cef36, 0xd10a6d973f824d66, ALL),
-    ("ru", "Hi. . ?~", "(en)h'aI(ru)\nt;'ilda#", "(en)hˈaɪ(ru)\ntʲˈiɭda", 52668, 0x89dd189d063eca3f, 0x48ac729d482e5a12, X | IPA | WAV),
+    ("ru", "Hi. . ?~", "(en)h'aI(ru)\nt;'ilda#", "(en)hˈaɪ(ru)\ntʲˈiɭda", 52668, 0x89dd189d063eca3f, 0x48ac729d482e5a12, ALL),
     ("ru", "Mr. . ?~", "(en)m'Ist3(ru)\nt;'ilda#", "(en)mˈɪstə(ru)\ntʲˈiɭda", 39920, 0x9b0b2d3827d82595, 0xb2ae07222a194890, X | IPA),
     ("ru", "~.", "t;'ilda#", "tʲˈiɭda", 24088, 0x6eee9d313d1566a1, 0x97e4ea6ce5c4cb90, ALL),
     ("ru", "+.", "pl;'u\"s", "pɭʲˈu\"s", 29310, 0xbb1df1fada658c5a, 0x7af3360088b2a157, ALL),
@@ -128,7 +128,7 @@ const ROWS: &[Row] = &[
     ("ko", "~.\n~", "(en)t'Ild@(ko)\n(en)t'Ild@(ko)", "(en)tˈɪldə(ko)\n(en)tˈɪldə(ko)", 65194, 0x7e2a78e7bf228803, 0xc6a6e38b3e566ac8, ALL),
     ("ko", "~.\n\n~", "(en)t'Ild@(ko)\n(en)t'Ild@(ko)", "(en)tˈɪldə(ko)\n(en)tˈɪldə(ko)", 75160, 0xcaf68572315253d3, 0xa0776be6e84f1663, X | IPA),
     ("ko", "². ~", "'i_!\n(en)t'Ild@(ko)", "ˈi\n(en)tˈɪldə(ko)", 55874, 0xb09a40520e00f373, 0xac62a78f4444bf29, ALL),
-    ("ko", "Hi. . ?~", "(en)h'aI(ko)\n(en)t'Ild@(ko)", "(en)hˈaɪ(ko)\n(en)tˈɪldə(ko)", 61166, 0x45c5cef9a486af72, 0xfe664ed3ef78e5d1, X | IPA | WAV),
+    ("ko", "Hi. . ?~", "(en)h'aI(ko)\n(en)t'Ild@(ko)", "(en)hˈaɪ(ko)\n(en)tˈɪldə(ko)", 61166, 0x45c5cef9a486af72, 0xfe664ed3ef78e5d1, ALL),
     ("ko", "Mr. . ?~", "(en)m'Ist3(ko)\n(en)t'Ild@(ko)", "(en)mˈɪstə(ko)\n(en)tˈɪldə(ko)", 49302, 0xc34f1eb17ed5572b, 0x2e394b545da18870, X | IPA),
     ("ko", "~.", "(en)t'Ild@(ko)", "(en)tˈɪldə(ko)", 32596, 0xcd095f32665d0aaa, 0x3e057ae561dd5808, ALL),
     ("ko", "+.", "(en)pl'Vs(ko)", "(en)plˈʌs(ko)", 30314, 0xd2d59be3e738c514, 0x59af12171fee2e92, ALL),
@@ -139,8 +139,8 @@ const ROWS: &[Row] = &[
     ("ca", "~.\n~", "t'idl^@\nt'idl^@", "tˈidʎə\ntˈidʎə", 60764, 0x94a91f5d832da0d6, 0xb55722bd65b09642, ALL),
     ("ca", "~.\n\n~", "t'idl^@\nt'idl^@", "tˈidʎə\ntˈidʎə", 70730, 0x1068ead53191fc8e, 0xed4dfc9100d44891, X | IPA),
     ("ca", "². ~", "d'os\nt'idl^@", "dˈos\ntˈidʎə", 56154, 0x196cf5ef61edab5c, 0xdc9c71ce940dc948, ALL),
-    ("ca", "Hi. . ?~", "'i\nt'idl^@", "ˈi\ntˈidʎə", 50488, 0x872bad5cae405547, 0x71ba323e81457876, X | IPA | WAV),
-    ("ca", "Mr. . ?~", ",em@'eR@\nt'idl^@", "ˌeməˈerə\ntˈidʎə", 62350, 0x3522ac1133e4fbd5, 0xd6306e82bab29d10, X | IPA | WAV),
+    ("ca", "Hi. . ?~", "'i\nt'idl^@", "ˈi\ntˈidʎə", 50488, 0x872bad5cae405547, 0x71ba323e81457876, ALL),
+    ("ca", "Mr. . ?~", ",em@'eR@\nt'idl^@", "ˌeməˈerə\ntˈidʎə", 62350, 0x3522ac1133e4fbd5, 0xd6306e82bab29d10, ALL),
     ("ca", "~.", "t'idl^@", "tˈidʎə", 30382, 0xfaadacf0aab39cb5, 0x96fe2066e6718b21, ALL),
     ("ca", "+.", "m'es", "mˈes", 27214, 0x576c5aa4db68e069, 0xae70e84737f22fb9, ALL),
     ("ca", "/ .  ...", "b'aR@", "bˈarə", 27424, 0x9fd30105b5736fa5, 0x52b2082729dd41a8, ALL),

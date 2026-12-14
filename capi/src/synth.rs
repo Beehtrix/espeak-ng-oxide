@@ -101,10 +101,12 @@ impl Session {
         })
     }
 
-    fn replaced_lines(&self) -> Vec<Vec<String>> {
-        match self.plain_text() && self.prints_trace() {
-            true => ops::replace_lines(&self.job.settings, &self.job.text, self.trace_mode),
-            false => Vec::new(),
+    fn replaced_lines(&self, rendered: &Rendered) -> Vec<Vec<String>> {
+        let traced = self.trace_mode & crate::phonemes::PHONEMES_TRACE != 0;
+        match (&rendered.markup, self.prints_trace()) {
+            (Some(markup), true) if traced => markup.replaced.clone(),
+            (None, true) => ops::replace_lines(&self.job.settings, &self.job.text, self.trace_mode),
+            _ => Vec::new(),
         }
     }
 
@@ -117,7 +119,7 @@ impl Session {
         };
         Trace {
             lines,
-            replaced: self.replaced_lines(),
+            replaced: self.replaced_lines(rendered),
             print: self.prints_trace(),
             stream: self.trace_stream,
             callback: self.callbacks.phoneme,
@@ -172,8 +174,8 @@ impl Session {
         globals.restore(pre_call);
         let (rendered, flow) = self.pass(target, known, from)?;
         // C keeps the flags a call's markup left, unless a callback wrote `espeakINTONATION`
-        // while the call delivered audio: that later write wins, and only the group of the
-        // last voice load is kept from the rendering.
+        // while the call delivered audio: that later write stands as `Settings::set_param`
+        // stored it, and nothing from the rendering is kept.
         match flow {
             Flow::Done => {
                 with_state(|s| {

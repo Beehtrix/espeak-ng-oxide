@@ -5,10 +5,10 @@
 //! after a digit, punctuation after a letter, a capital after a lower-case letter, ...).  The
 //! tokenizer cuts differently, so this walks the same characters the way C does and only keeps
 //! what the events need: how many words C made, and where each one starts and how long it is.
-
 use super::letters;
 use super::plain_events::next_position;
 use super::ucd_alpha::{is_alpha, is_emoji};
+use crate::cast::{sat, wrap_u8};
 use crate::phoneme::{PHON_PAUSE, PHON_PAUSE_NOLINK};
 
 const N_CLAUSE_WORDS: usize = 300;
@@ -26,6 +26,7 @@ pub(crate) struct CutOptions {
     pub lang: String,
     pub letter_bits_offset: u32,
     pub tone_numbers: bool,
+    pub ideographs: bool,
     pub caps_in_word: bool,
     pub caps_word_split: bool,
     pub apostrophe: u8,
@@ -92,10 +93,8 @@ pub(crate) fn cut_words(
 ) -> Vec<CutWord> {
     let top = charix.len().saturating_sub(1);
     let mut ix = charix.to_vec();
-    ix.resize(top + 4, 0);
-    ix[top + 1] = 0;
-    ix[top + 2] = 0x7fff;
-    ix[top + 3] = 0;
+    ix.resize(top + 1, 0);
+    ix.extend([0, 0x7fff, 0]);
     let mut cut = Cut {
         o,
         source: text.bytes().chain([0, 0, 0, 0]).collect(),
@@ -128,6 +127,7 @@ impl super::Translator {
             lang: super::primary_bcp47_subtag(&self.options.lang).to_string(),
             letter_bits_offset: self.options.letter_bits_offset,
             tone_numbers: g.tone_numbers,
+            ideographs: g.ideographs,
             caps_in_word: g.caps_mark_stress,
             caps_word_split: g.caps_word_split,
             apostrophe: g.apostrophe,
@@ -152,7 +152,7 @@ impl CutWord {
     pub(crate) fn source(&self) -> super::SourceIx {
         super::SourceIx {
             ix: self.sourceix.max(0) as u32,
-            len: self.length.min(31) as u8,
+            len: wrap_u8(self.length.min(31)),
         }
     }
 }
@@ -161,7 +161,7 @@ impl CutWord {
 /// for the word it lies inside when C translated that one word in several pieces.
 pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
     let switched: Vec<bool> = (0..codes.len())
-        .map(|i| opens_switch(&codes[i..]))
+        .map(|i| opens_switch(codes.get(i..).unwrap_or_default()))
         .collect();
     let cut: Vec<CutWord> = cut.iter().copied().filter(|w| !w.silent).collect();
     let starts = codes.iter().filter(|c| c.source.is_some()).count();
@@ -208,7 +208,7 @@ fn opens_switch(codes: &[super::PhonemeCode]) -> bool {
 /// pieces (one per character) that all report the whole word.
 fn covers(word: &CutWord, ix: u32) -> bool {
     let first = word.first.max(0) as u32;
-    first > 0 && (first..first + word.length as u32).contains(&ix)
+    first > 0 && (first..first + sat::<_, u32>(word.length)).contains(&ix)
 }
 
 fn is_digit09(c: u32) -> bool {
@@ -336,7 +336,9 @@ impl Cut<'_> {
             return None;
         }
         if next_in == u32::from('n') && afrikaans {
-            self.source[source_index] = b' ';
+            if let Some(b) = self.source.get_mut(source_index) {
+                *b = b' ';
+            }
         }
         Some(SCHWA)
     }
@@ -396,7 +398,7 @@ impl Cut<'_> {
 
     /// `utf8_in`: the character at byte `j` and its length.
     fn char_at(&self, j: usize) -> (u32, usize) {
-        let rest = &self.source[j.min(self.source.len())..];
+        let rest = self.source.get(j..).unwrap_or_default();
         let n = match rest.first() {
             Some(b) if *b >= 0xf0 => 4,
             Some(b) if *b >= 0xe0 => 3,
@@ -443,12 +445,11 @@ impl Cut<'_> {
         if matches!(self.byte(at), b'+' | b'-') {
             at += 1;
         }
-        let digits = self.source[at.min(self.source.len())..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
-        let value = std::str::from_utf8(&self.source[at..at + digits])
-            .ok()
+        let rest = self.source.get(at..).unwrap_or_default();
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        let value = rest
+            .get(..digits)
+            .and_then(|d| std::str::from_utf8(d).ok())
             .and_then(|s| s.parse::<i32>().ok());
         at += digits;
         let letter = self.byte(at);
@@ -561,7 +562,11 @@ impl Cut<'_> {
             s.source_index = end;
         }
         s.prev_in_save = s.prev_in;
-        (srcix..s.source_index).for_each(|j| self.source[j] = b' ');
+        self.source
+            .iter_mut()
+            .take(s.source_index)
+            .skip(srcix)
+            .for_each(|b| *b = b' ');
         s.source_index = srcix;
         Flow::Skip
     }
@@ -660,7 +665,7 @@ impl Cut<'_> {
         let foreign = |x: u32| {
             letters::alphabet_from_char(x).is_some_and(|a| a.offset != o.letter_bits_offset)
         };
-        let split_ideograph = o.tone_numbers && (st.c > 0x3040 || s.prev_out > 0x3040);
+        let split_ideograph = o.ideographs && (st.c > 0x3040 || s.prev_out > 0x3040);
         let starts_word = emoji_break
             || !alpha(s.prev_out)
             || split_ideograph
@@ -692,8 +697,7 @@ impl Cut<'_> {
                 s.next_nospace = true;
             }
         } else if s.prev_out == 0x20
-            && s.sbuf.len() >= 2
-            && is_digit09(s.sbuf[s.sbuf.len() - 2])
+            && s.sbuf.iter().rev().nth(1).is_some_and(|&x| is_digit09(x))
             && !is_digit09(s.prev_in)
         {
             s.insert_space_before_word();
@@ -729,7 +733,10 @@ impl Cut<'_> {
 
     fn split_capital_after_lower(&self, s: &mut Scan, st: &mut Step) {
         let o = self.o;
-        let word = s.sbuf[s.cur.start.min(s.sbuf.len())..]
+        let word = s
+            .sbuf
+            .get(s.cur.start..)
+            .unwrap_or_default()
             .iter()
             .filter_map(|&x| char::from_u32(x));
         let keeps = o.irish_prefix_capitals
@@ -1035,7 +1042,10 @@ fn emoji_joins(s: &Scan, c: u32) -> (bool, bool) {
         return (false, false);
     }
     if is_regional_indicator(c) && is_regional_indicator(s.prev_out) {
-        let n_ri = s.sbuf[s.cur.start.min(s.sbuf.len())..]
+        let n_ri = s
+            .sbuf
+            .get(s.cur.start..)
+            .unwrap_or_default()
             .iter()
             .rev()
             .take_while(|&&x| is_regional_indicator(x))
@@ -1077,6 +1087,7 @@ mod tests {
                 lang: "haw".to_string(),
                 letter_bits_offset: 0,
                 tone_numbers: false,
+                ideographs: false,
                 caps_in_word: false,
                 caps_word_split: false,
                 apostrophe: 0,

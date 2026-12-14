@@ -72,12 +72,18 @@
 
 // The only `unsafe` in the crate is the FFI behind the `c-oracle` test feature.
 #![cfg_attr(not(feature = "c-oracle"), forbid(unsafe_code))]
+#![deny(
+    clippy::cast_possible_truncation,
+    clippy::indexing_slicing,
+    clippy::unwrap_used
+)]
 
 // ---------------------------------------------------------------------------
 // Modules
 // ---------------------------------------------------------------------------
 
 pub mod async_synth;
+mod cast;
 pub mod dictionary;
 pub mod encoding;
 pub mod engine;

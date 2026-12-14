@@ -2,7 +2,6 @@
 //!
 //! C equivalents: `HashDictionary()`, `LookupDict2()`, `LookupDictList()`
 //! in `dictionary.c`.
-
 use super::file::Dictionary;
 use super::flags::{DictFlags1, DictFlags2};
 use super::transpose::transpose_alphabet;
@@ -139,21 +138,18 @@ pub fn lookup_dict2_follow(
         let ix = compressed_word.len();
         let mut hash_buf: Vec<u8> = compressed_word.clone();
         // Append original word chars starting at position ix (until implicit null)
-        if ix < word.len() {
-            hash_buf.extend_from_slice(&word[ix..]);
+        if let Some(rest) = word.get(ix..) {
+            hash_buf.extend_from_slice(rest);
         }
         hash_word(&hash_buf)
     };
-    let bucket_start = dict.hashtab[hash];
+    let bucket_start = *dict.hashtab.get(hash)?;
 
     let data = &dict.data;
     let mut pos = bucket_start;
 
-    loop {
-        if pos >= data.len() {
-            break;
-        }
-        let entry_len = data[pos] as usize;
+    while let Some(&len_byte) = data.get(pos) {
+        let entry_len = len_byte as usize;
         if entry_len == 0 {
             break;
         } // end of bucket
@@ -167,13 +163,14 @@ pub fn lookup_dict2_follow(
         //   bits 0-5: word byte count
         //   bit  6  : compressed flag
         //   bit  7  : no_phonemes flag
-        let word_info = data[pos + 1];
+        let Some(&word_info) = data.get(pos + 1) else {
+            break;
+        };
         let stored_len = word_info & 0x7f; // bits 0-6 must equal wlen (incl. compressed bit)
         let actual_len = (wlen & 0x3f) as usize; // byte count for memcmp
 
         if stored_len != wlen
-            || pos + 2 + actual_len > data.len()
-            || &data[pos + 2..pos + 2 + actual_len] != compressed_word.as_slice()
+            || data.get(pos + 2..pos + 2 + actual_len) != Some(compressed_word.as_slice())
         {
             pos = entry_end;
             continue;
@@ -225,11 +222,14 @@ fn read_phonemes(
     if no_phonemes {
         return (Vec::new(), start);
     }
-    let mut p = start;
-    while p < entry_end && data[p] != 0 {
-        p += 1;
-    }
-    let phonemes = data[start..p].to_vec();
+    let phonemes: Vec<u8> = data
+        .get(start..entry_end)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|&&b| b != 0)
+        .copied()
+        .collect();
+    let mut p = start + phonemes.len();
     if p < entry_end {
         p += 1;
     }
@@ -258,13 +258,15 @@ fn decode_flag_bytes(
     };
     let mut p = start;
     while p < entry_end {
-        let flag = data[p];
+        let Some(&flag) = data.get(p) else {
+            break;
+        };
         p += 1;
         if flag > 80 && flag < 100 {
             p = apply_multi_word_flag(
                 &mut decoded,
                 flag,
-                &data[p..entry_end],
+                data.get(p..entry_end).unwrap_or_default(),
                 ctx,
                 follow,
                 entry_end,

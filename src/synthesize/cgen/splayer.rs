@@ -1,6 +1,6 @@
 //! Port of the NV Speech Player generator (`speechPlayer/src`) that `klatt 6`
 //! voices use, with the glibc `rand()` stream it draws its noise from.
-
+use crate::cast::{sat, wrap_u32};
 use std::collections::VecDeque;
 use std::f64::consts::PI;
 
@@ -51,27 +51,37 @@ pub struct LibcRand {
 
 impl LibcRand {
     pub fn new() -> Self {
-        let mut r = [0u32; 344];
-        r[0] = 1;
-        for i in 1..31 {
-            let prev = i64::from(r[i - 1] as i32);
-            let word = 16807 * (prev % 127_773) - 2836 * (prev / 127_773);
-            r[i] = (if word < 0 { word + 2_147_483_647 } else { word }) as u32;
+        let mut r: Vec<u32> = Vec::with_capacity(344);
+        let mut prev = 1u32;
+        r.push(prev);
+        for _ in 1..31 {
+            let p = i64::from(prev as i32);
+            let word = 16807 * (p % 127_773) - 2836 * (p / 127_773);
+            prev = wrap_u32(if word < 0 { word + 2_147_483_647 } else { word });
+            r.push(prev);
         }
-        for i in 31..34 {
-            r[i] = r[i - 31];
-        }
-        for i in 34..344 {
-            r[i] = r[i - 31].wrapping_add(r[i - 3]);
+        for i in 31..344 {
+            let back = |n: usize| r.get(i - n).copied().unwrap_or_default();
+            let next = if i < 34 {
+                back(31)
+            } else {
+                back(31).wrapping_add(back(3))
+            };
+            r.push(next);
         }
         let mut ring = [0u32; 34];
-        ring.copy_from_slice(&r[310..344]);
+        ring.iter_mut()
+            .zip(r.iter().skip(310))
+            .for_each(|(slot, &v)| *slot = v);
         LibcRand { ring, pos: 0 }
     }
 
     pub fn draw(&mut self) -> i32 {
-        let v = self.ring[(self.pos + 3) % 34].wrapping_add(self.ring[(self.pos + 31) % 34]);
-        self.ring[self.pos] = v;
+        let at = |i: usize| self.ring.get(i % 34).copied().unwrap_or_default();
+        let v = at(self.pos + 3).wrapping_add(at(self.pos + 31));
+        if let Some(slot) = self.ring.get_mut(self.pos) {
+            *slot = v;
+        }
         self.pos = (self.pos + 1) % 34;
         (v >> 1) as i32
     }
@@ -81,6 +91,10 @@ impl Default for LibcRand {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn param(p: &[f64], at: usize) -> f64 {
+    p.get(at).copied().unwrap_or_default()
 }
 
 fn fade(old: f64, new: f64, ratio: f64) -> f64 {
@@ -207,8 +221,8 @@ impl Cascade {
         let input = input / 2.0;
         let n0 = self.n0.resonate(input, p[CF_N0], p[CB_N0]);
         let mut out = fade(input, self.np.resonate(n0, p[CF_NP], p[CB_NP]), p[CA_NP]);
-        for k in (0..6).rev() {
-            out = self.r[k].resonate(out, p[CF1 + k], p[CB1 + k]);
+        for (k, r) in self.r.iter_mut().enumerate().rev() {
+            out = r.resonate(out, param(p, CF1 + k), param(p, CB1 + k));
         }
         out
     }
@@ -230,8 +244,9 @@ impl Parallel {
         let p = &f.0;
         let input = input / 2.0;
         let mut out = 0.0;
-        for k in 0..6 {
-            out += (self.r[k].resonate(input, p[PF1 + k], p[PB1 + k]) - input) * p[PA1 + k];
+        for (k, r) in self.r.iter_mut().enumerate() {
+            let resonated = r.resonate(input, param(p, PF1 + k), param(p, PB1 + k));
+            out += (resonated - input) * param(p, PA1 + k);
         }
         fade(out, input, p[PARALLEL_BYPASS])
     }
@@ -311,8 +326,9 @@ impl Frames {
             return;
         }
         let ratio = f64::from(self.counter) / f64::from(new.fade_samples);
-        for i in 0..N_PARAMS {
-            self.cur.0[i] = fade(self.old.frame.0[i], new.frame.0[i], ratio);
+        let pairs = self.old.frame.0.iter().zip(&new.frame.0);
+        for (cur, (&old, &new)) in self.cur.0.iter_mut().zip(pairs) {
+            *cur = fade(old, new, ratio);
         }
         self.new = Some(new);
     }
@@ -371,7 +387,7 @@ impl SpeechPlayer {
             let fric = self.fric.next(rand) * 0.3 * f.0[FRICATION_AMPLITUDE];
             let parallel = self.parallel.next(&f, fric * gain);
             let level = (cascade + parallel) * f.0[OUTPUT_GAIN] * 4000.0;
-            out.push((level as i32).clamp(-32000, 32000) as i16);
+            out.push(sat::<i32, i16>(sat::<f64, i32>(level).clamp(-32000, 32000)));
         }
         out
     }

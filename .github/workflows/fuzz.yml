@@ -24,6 +24,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 jobs:
   fuzz:
     runs-on: ubuntu-latest
@@ -63,9 +67,10 @@ jobs:
 
       # A dated nightly keeps the build cache valid between runs; bump it deliberately.
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
-        with:
-          toolchain: nightly-2026-11-20
+        shell: bash
+        run: |
+          rustup toolchain install nightly-2026-11-20 --profile minimal --no-self-update
+          rustup default nightly-2026-11-20
 
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

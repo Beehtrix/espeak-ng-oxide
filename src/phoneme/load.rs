@@ -21,6 +21,13 @@ use crate::error::{Error, Result};
 
 const PHONEME_TAB_ENTRY_SIZE: usize = 16;
 
+/// The little-endian `u16` at word `index` of `bytes`, or `None` past the end.
+fn le_word(bytes: &[u8], index: usize) -> Option<u16> {
+    let start = index.checked_mul(2)?;
+    let pair: [u8; 2] = bytes.get(start..start + 2)?.try_into().ok()?;
+    Some(u16::from_le_bytes(pair))
+}
+
 // Sample rate to assume when phondata is absent. Every espeak-ng voice is
 // 22.05 kHz, and the phonemizer doesn't care about it anyway.
 const DEFAULT_SAMPLE_RATE: u32 = 22050;
@@ -161,7 +168,16 @@ impl PhonemeData {
         let mut chain = vec![number];
         let mut idx = number;
         loop {
-            let includes = self.tables[idx].includes;
+            let includes = self
+                .tables
+                .get(idx)
+                .ok_or_else(|| {
+                    Error::InvalidData(format!(
+                        "phoneme table index {idx} out of range (have {})",
+                        self.tables.len()
+                    ))
+                })?
+                .includes;
             if includes == 0 {
                 return Ok(chain);
             }
@@ -184,10 +200,12 @@ impl PhonemeData {
 
     /// Install all phonemes of table `idx`, indexed by code.
     fn overlay_table(&mut self, idx: usize) {
-        for (entry_idx, ph) in self.tables[idx].phonemes.iter().enumerate() {
-            let code = usize::from(ph.code);
-            if code < N_PHONEME_TAB {
-                self.active[code] = Some((idx, entry_idx));
+        let Some(table) = self.tables.get(idx) else {
+            return;
+        };
+        for (entry_idx, ph) in table.phonemes.iter().enumerate() {
+            if let Some(slot) = self.active.get_mut(usize::from(ph.code)) {
+                *slot = Some((idx, entry_idx));
             }
         }
     }
@@ -233,10 +251,7 @@ impl PhonemeData {
     }
 
     fn get_from_active(&self, code: usize) -> Option<&PhonemeTab> {
-        if code >= N_PHONEME_TAB {
-            return None;
-        }
-        let (table_idx, entry_idx) = self.active[code]?;
+        let (table_idx, entry_idx) = (*self.active.get(code)?)?;
         self.tables.get(table_idx)?.phonemes.get(entry_idx)
     }
 
@@ -308,11 +323,9 @@ impl PhonemeData {
 
         let mut i = 0usize;
         while i < 16 {
-            let off = (prog + i) * 2;
-            if off + 2 > pi.len() {
+            let Some(w) = le_word(pi, prog + i) else {
                 break;
-            }
-            let w = u16::from_le_bytes([pi[off], pi[off + 1]]);
+            };
             let instn_type = w >> 12;
             let instn2 = ((w >> 8) & 0xf) as u8;
             let data_u8 = (w & 0xff) as u8; // lower 8 bits for phoneme code / jump offset
@@ -324,10 +337,10 @@ impl PhonemeData {
                 //   others (0,1,2) → fires when NOT stressed
                 let fires = if instn2 == STRESS_IS_PRIMARY {
                     is_stressed
-                } else if (instn2 as usize) < CONDITION_LEVEL.len() {
-                    stress_level < CONDITION_LEVEL[instn2 as usize]
                 } else {
-                    false
+                    CONDITION_LEVEL
+                        .get(usize::from(instn2))
+                        .is_some_and(|&level| stress_level < level)
                 };
 
                 if fires && data_u8 != 0 {
@@ -343,9 +356,7 @@ impl PhonemeData {
                 // Next word should be JUMP_FALSE (0x68xx) — skip by `data` if NOT stressed.
                 if !is_stressed {
                     // Condition is false when not stressed; check for JUMP_FALSE to skip
-                    let next_off = (prog + i + 1) * 2;
-                    if next_off + 2 <= pi.len() {
-                        let jw = u16::from_le_bytes([pi[next_off], pi[next_off + 1]]);
+                    if let Some(jw) = le_word(pi, prog + i + 1) {
                         if (jw & 0xf800) == 0x6800 {
                             // JUMP_FALSE: jump by data when condition is false
                             let jump = (jw & 0xff) as usize;
@@ -357,9 +368,7 @@ impl PhonemeData {
                     break;
                 } else {
                     // Condition is TRUE (stressed); skip the JUMP_FALSE instruction
-                    let next_off = (prog + i + 1) * 2;
-                    if next_off + 2 <= pi.len() {
-                        let jw = u16::from_le_bytes([pi[next_off], pi[next_off + 1]]);
+                    if let Some(jw) = le_word(pi, prog + i + 1) {
                         if (jw & 0xf800) == 0x6800 {
                             // Skip the JUMP_FALSE, continue after it
                             i += 2;
@@ -371,9 +380,7 @@ impl PhonemeData {
             } else if instn_type == 2 || instn_type == 3 {
                 // Other type-2/3 conditionals (context-dependent): skip both the
                 // condition and any following JUMP_FALSE
-                let next_off = (prog + i + 1) * 2;
-                if next_off + 2 <= pi.len() {
-                    let jw = u16::from_le_bytes([pi[next_off], pi[next_off + 1]]);
+                if let Some(jw) = le_word(pi, prog + i + 1) {
                     if (jw & 0xf800) == 0x6800 {
                         // Skip condition + JUMP_FALSE + skip the FALSE branch
                         let jump = (jw & 0xff) as usize;
@@ -436,12 +443,7 @@ impl PhonemeData {
         let phonindex = &self.phonindex;
         let prog = program as usize;
 
-        let first_offset = prog * 2;
-        if first_offset + 2 > phonindex.len() {
-            return None;
-        }
-        let first_instn =
-            u16::from_le_bytes([phonindex[first_offset], phonindex[first_offset + 1]]);
+        let first_instn = le_word(phonindex, prog)?;
 
         // Synthesis-only phonemes (i_FMT=0xb000+, i_WAV=0xc000+, etc.) have no
         // conditional IPA logic — scanning forward would bleed into adjacent phoneme
@@ -455,12 +457,9 @@ impl PhonemeData {
 
         // Scan through up to max_scan instructions looking for i_IPA_NAME.
         for i in 0..max_scan {
-            let offset = (prog + i) * 2;
-            if offset + 2 > phonindex.len() {
+            let Some(instn) = le_word(phonindex, prog + i) else {
                 break;
-            }
-
-            let instn = u16::from_le_bytes([phonindex[offset], phonindex[offset + 1]]);
+            };
             let instn_type = instn >> 12;
             let instn2 = (instn >> 8) & 0xf;
             let data = (instn & 0xff) as usize;
@@ -497,11 +496,9 @@ impl PhonemeData {
                 let mut ipa_bytes = Vec::with_capacity(data);
                 let n_words = data.div_ceil(2);
                 for j in 0..n_words {
-                    let word_off = (prog + i + 1 + j) * 2;
-                    if word_off + 2 > phonindex.len() {
+                    let Some(word) = le_word(phonindex, prog + i + 1 + j) else {
                         break;
-                    }
-                    let word = u16::from_le_bytes([phonindex[word_off], phonindex[word_off + 1]]);
+                    };
                     ipa_bytes.push(((word >> 8) & 0xff) as u8);
                     ipa_bytes.push((word & 0xff) as u8);
                 }
@@ -527,47 +524,44 @@ impl PhonemeData {
 /// Parse the binary `phontab` format into phoneme tables — the inverse of
 /// [`compile_phontab`](super::table::compile_phontab).
 pub fn parse_phontab(data: &[u8]) -> Result<Vec<PhonemeTabList>> {
-    if data.is_empty() {
+    let Some(&n_tables) = data.first() else {
         return Err(Error::InvalidData("phontab is empty".into()));
-    }
-
-    let n_tables = data[0] as usize;
+    };
+    let n_tables = usize::from(n_tables);
     let mut pos = 4usize; // skip [n_tables, 0, 0, 0]
     let mut tables = Vec::with_capacity(n_tables);
 
     for _i in 0..n_tables {
         // 4-byte table header
-        if pos + 4 > data.len() {
+        let Some(&[n_phonemes, includes, _, _]) = data.get(pos..pos + 4) else {
             return Err(Error::InvalidData(
                 "phontab truncated in table header".into(),
             ));
-        }
-        let n_phonemes = data[pos] as usize;
-        let includes = data[pos + 1];
+        };
+        let n_phonemes = usize::from(n_phonemes);
         pos += 4;
 
         // 32-byte name
-        if pos + N_PHONEME_TAB_NAME > data.len() {
-            return Err(Error::InvalidData("phontab truncated in table name".into()));
-        }
-        let name_buf: &[u8; N_PHONEME_TAB_NAME] =
-            data[pos..pos + N_PHONEME_TAB_NAME].try_into().unwrap();
+        let name_buf: &[u8; N_PHONEME_TAB_NAME] = data
+            .get(pos..pos + N_PHONEME_TAB_NAME)
+            .and_then(|name| name.try_into().ok())
+            .ok_or_else(|| Error::InvalidData("phontab truncated in table name".into()))?;
         let name = PhonemeTabList::parse_name(name_buf);
         pos += N_PHONEME_TAB_NAME;
 
         // n_phonemes × 16-byte entries
         let entries_size = n_phonemes * PHONEME_TAB_ENTRY_SIZE;
-        if pos + entries_size > data.len() {
+        let Some(entries) = data.get(pos..pos + entries_size) else {
             return Err(Error::InvalidData(format!(
                 "phontab truncated in phoneme entries for table '{name}'"
             )));
-        }
-        let mut phonemes = Vec::with_capacity(n_phonemes);
-        for j in 0..n_phonemes {
-            let off = pos + j * PHONEME_TAB_ENTRY_SIZE;
-            let entry: &[u8; 16] = data[off..off + 16].try_into().unwrap();
-            phonemes.push(PhonemeTab::from_bytes(entry));
-        }
+        };
+        let phonemes: Vec<PhonemeTab> = entries
+            .as_chunks::<PHONEME_TAB_ENTRY_SIZE>()
+            .0
+            .iter()
+            .map(PhonemeTab::from_bytes)
+            .collect();
         pos += entries_size;
 
         tables.push(PhonemeTabList {
@@ -775,7 +769,7 @@ mod tests {
         assert!(idx < d.n_tables());
         // Should be idempotent
         d.select_table(idx).unwrap();
-        assert_eq!(d.current_table, idx as i32);
+        assert_eq!(usize::try_from(d.current_table).ok(), Some(idx));
     }
 
     #[test]

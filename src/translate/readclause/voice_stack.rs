@@ -4,7 +4,6 @@
 //! pushes a frame and the `n--` that pops one change a copy. The frame is
 //! written at `frames[n]`, but the real depth stays at its initial 1. This port
 //! keeps that behaviour (see [`VoiceStack::depth`]).
-
 use super::attrs::{attr_copy, attr_lookup, attr_number, get_ssml_attribute};
 use crate::voices::select::{select_voice, sorted_voices, voice_by_name, VoiceRequest};
 use crate::voices::VoiceEntry;
@@ -136,7 +135,9 @@ pub struct VoiceStack {
 impl VoiceStack {
     pub fn new(base: BaseVoice, base_variant: &str) -> VoiceStack {
         let mut frames = vec![SsmlFrame::default(); N_SSML_STACK];
-        frames[0] = base.frame0();
+        if let Some(first) = frames.first_mut() {
+            *first = base.frame0();
+        }
         VoiceStack {
             frames,
             depth: 1,
@@ -150,7 +151,10 @@ impl VoiceStack {
 
     /// `ssml_stack[*n_ssml_stack - 1].tag_type`.
     pub fn top_tag(&self) -> u32 {
-        self.frames[self.depth - 1].tag_type
+        self.depth
+            .checked_sub(1)
+            .and_then(|top| self.frames.get(top))
+            .map_or(0, |frame| frame.tag_type)
     }
 
     /// `GetVoiceAttributes`: [`VOICE_CHANGE`] when the resolved voice differs
@@ -167,14 +171,14 @@ impl VoiceStack {
         if tag_type & TAG_CLOSE != 0 {
             n = if n > 1 { n - 1 } else { n };
         } else {
-            match self.frame_from_tag(buf, px, tag_type) {
-                None => return 0,
-                Some(frame) if n < N_SSML_STACK => {
-                    self.frames[n] = frame;
-                    n += 1;
-                }
-                Some(_) => return 0,
-            }
+            let Some(frame) = self.frame_from_tag(buf, px, tag_type) else {
+                return 0;
+            };
+            let Some(slot) = self.frames.get_mut(n) else {
+                return 0;
+            };
+            *slot = frame;
+            n += 1;
         }
         let id = self.voice_from_stack(cat, n);
         if id == self.current_voice_id {
@@ -207,7 +211,7 @@ impl VoiceStack {
 
     /// `VoiceFromStack` over the first `n` frames.
     pub fn voice_from_stack(&mut self, cat: &dyn VoiceCatalog, n: usize) -> String {
-        let f0 = self.frames[0].clone();
+        let f0 = self.frames.first().cloned().unwrap_or_default();
         let mut sel = VoiceSelect {
             name: f0.voice_name,
             identifier: String::new(),
@@ -216,9 +220,9 @@ impl VoiceStack {
             gender: f0.gender,
             variant: f0.variant,
         };
-        for ix in 0..n {
-            let frame = self.frames[ix].clone();
-            self.apply_frame(cat, &frame, &mut sel);
+        let frames: Vec<SsmlFrame> = self.frames.iter().take(n).cloned().collect();
+        for frame in &frames {
+            self.apply_frame(cat, frame, &mut sel);
         }
         sel.identifier = self.identifier.clone();
         let Some(id) = cat.select(&sel) else {
@@ -261,9 +265,9 @@ impl VoiceStack {
     /// `base_voice->languages` points at the static list `LoadVoice` rewrites for every voice
     /// it loads, so the list is that of the voice loaded last.
     fn base_language_for(&self, language: &str) -> String {
-        match self.loaded_languages.iter().any(|l| l == language) {
-            true => self.loaded_languages[0].clone(),
-            false => language.to_string(),
+        match self.loaded_languages.first() {
+            Some(first) if self.loaded_languages.iter().any(|l| l == language) => first.clone(),
+            _ => language.to_string(),
         }
     }
 

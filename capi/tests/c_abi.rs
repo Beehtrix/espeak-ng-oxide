@@ -178,7 +178,12 @@ fn trace_scenarios() -> Vec<Scenario> {
 /// Trace bit 3 also prints C's word-lookup lines; only the `Replace:` ones are ported, so these
 /// scenarios are recorded in full and compared on those lines alone.
 fn replace_trace_scenarios() -> Vec<Scenario> {
-    let rows: [(&str, &str, &str); 3] = [
+    let rows: [(&str, &str, &str); 4] = [
+        (
+            "ssml_de",
+            "de",
+            "<speak>Das ist \u{2211} und \u{c4}pfel \u{a7} 3.</speak>",
+        ),
         (
             "en",
             "en",
@@ -195,9 +200,14 @@ fn replace_trace_scenarios() -> Vec<Scenario> {
         .map(|(name, voice, text)| {
             let fixture: &'static str =
                 Box::leak(format!("expected/trace_replace_{name}.txt").into_boxed_str());
+            let flags = if text.starts_with("<speak>") {
+                "0x1010"
+            } else {
+                "0x1000"
+            };
             Scenario {
                 fixture,
-                args: args(&["trace", "9", voice, "0x1000", text, "0"]),
+                args: args(&["trace", "9", voice, flags, text, "0"]),
             }
         })
         .collect()
@@ -239,6 +249,11 @@ fn trace_bit3_prints_the_replace_lines_of_listed_replacement_text() {
 #[test]
 fn trace_bit3_prints_the_replace_lines_before_each_clause() {
     assert_replace_lines("expected/trace_replace_de.txt");
+}
+
+#[test]
+fn trace_bit3_prints_the_replace_lines_of_an_ssml_request() {
+    assert_replace_lines("expected/trace_replace_ssml_de.txt");
 }
 
 #[test]

@@ -14,7 +14,7 @@
 
 // Instruction opcode constants mirror synthesize.h and are used internally.
 #![allow(missing_docs)]
-
+use crate::cast::{wrap_u16, wrap_u32, wrap_u8};
 use crate::phoneme::PhonemeTab;
 
 // ---------------------------------------------------------------------------
@@ -58,7 +58,7 @@ pub fn num_instn_words(instn: u16) -> usize {
     const N_WORDS: [u8; 16] = [0, 1, 0, 0, 1, 1, 0, 1, 1, 2, 4, 0, 0, 0, 0, 0];
 
     let hi4 = (instn >> 12) as usize;
-    let n = N_WORDS[hi4];
+    let n = N_WORDS.get(hi4).copied().unwrap_or(0);
     if n > 0 {
         return n as usize;
     }
@@ -68,7 +68,7 @@ pub fn num_instn_words(instn: u16) -> usize {
             // Group 0: most are 1 word; i_IPA_NAME has trailing data words.
             // Encoding: word = (opcode << 8) | operand; opcode is in HIGH byte.
             let opcode = (instn >> 8) as u8;
-            if opcode == I_IPA_NAME as u8 {
+            if u16::from(opcode) == I_IPA_NAME {
                 let data = (instn & 0xff) as usize; // UTF-8 byte count
                 1 + data.div_ceil(2) // header + ceil(data/2) words
             } else {
@@ -218,7 +218,7 @@ pub fn select_vowel_start(program: u16, phonindex: &[u8], next_start_type: u8) -
     }
     let voweltype = voweltype as usize;
     let max_words = phonindex.len() / 2;
-    let word = |i: usize| -> u16 { u16::from_le_bytes([phonindex[i * 2], phonindex[i * 2 + 1]]) };
+    let word = |i: usize| word_at(phonindex, i);
     let mut pc = program as usize;
     let scan_limit = pc + 128;
     while pc < max_words && pc < scan_limit {
@@ -260,8 +260,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             break;
         }
 
-        let byte_off = pc * 2;
-        let instn = u16::from_le_bytes([phonindex[byte_off], phonindex[byte_off + 1]]);
+        let instn = word_at(phonindex, pc);
 
         // ── RETURN ───────────────────────────────────────────────────────────
         if instn == INSTN_RETURN {
@@ -275,8 +274,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                 // i_FMT: followed by one address word.
                 // Address = ((instn & 0xf) << 18) | (next_word << 2)
                 if result.fmt_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex[(pc + 1) * 2], phonindex[(pc + 1) * 2 + 1]]);
+                    let next = word_at(phonindex, pc + 1);
                     let addr = ((instn & 0xf) as u32) << 18 | ((next as u32) << 2);
                     result.fmt_addr = Some(addr);
                     // The param is stored in bits 11-4 of the instruction, sign-extended.
@@ -286,8 +284,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                 // (VWLSTART selection is handled separately by
                 // `select_vowel_start`, which does its own bounded scan.)
                 if pc + 2 < max_words {
-                    let next2 =
-                        u16::from_le_bytes([phonindex[(pc + 2) * 2], phonindex[(pc + 2) * 2 + 1]]);
+                    let next2 = word_at(phonindex, pc + 2);
                     if next2 >> 12 == 0xf {
                         pc += 2;
                         continue;
@@ -298,8 +295,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0xc => {
                 // i_WAV: sampled waveform
                 if result.wav_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex[(pc + 1) * 2], phonindex[(pc + 1) * 2 + 1]]);
+                    let next = word_at(phonindex, pc + 1);
                     let addr = ((instn & 0xf) as u32) << 18 | ((next as u32) << 2);
                     result.wav_addr = Some(addr);
                     result.wav_param = ((instn >> 4) & 0xff) as i8;
@@ -309,8 +305,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0xd => {
                 // i_VWLSTART
                 if result.vwlstart_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex[(pc + 1) * 2], phonindex[(pc + 1) * 2 + 1]]);
+                    let next = word_at(phonindex, pc + 1);
                     result.vwlstart_addr =
                         Some(((instn & 0xf) as u32) << 18 | ((next as u32) << 2));
                 }
@@ -320,8 +315,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0xe => {
                 // i_VWLENDING
                 if result.vwlending_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex[(pc + 1) * 2], phonindex[(pc + 1) * 2 + 1]]);
+                    let next = word_at(phonindex, pc + 1);
                     result.vwlending_addr =
                         Some(((instn & 0xf) as u32) << 18 | ((next as u32) << 2));
                 }
@@ -331,8 +325,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0xf => {
                 // i_WAVADD
                 if result.wav_addr.is_none() && pc + 1 < max_words {
-                    let next =
-                        u16::from_le_bytes([phonindex[(pc + 1) * 2], phonindex[(pc + 1) * 2 + 1]]);
+                    let next = word_at(phonindex, pc + 1);
                     result.wav_addr = Some(((instn & 0xf) as u32) << 18 | ((next as u32) << 2));
                 }
                 // WAVADD after FMT → this was the last instruction
@@ -344,12 +337,11 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                 if instn2 == 1 && pc + 1 < max_words {
                     // i_CALLPH: the next word is the program index to call.
                     // data = ((instn & 0xf) << 16) | next_word
-                    let next =
-                        u16::from_le_bytes([phonindex[(pc + 1) * 2], phonindex[(pc + 1) * 2 + 1]]);
+                    let next = word_at(phonindex, pc + 1);
                     let called_prog = ((((instn & 0xf) as u32) << 16) | next as u32) as usize;
                     // Recursively scan the called program and merge results.
                     if called_prog > 0 && called_prog < max_words {
-                        let sub = scan_phoneme(called_prog as u16, phonindex);
+                        let sub = scan_phoneme(wrap_u16(called_prog), phonindex);
                         if result.fmt_addr.is_none() {
                             result.fmt_addr = sub.fmt_addr;
                             result.fmt_param = sub.fmt_param;
@@ -364,9 +356,13 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                         if result.vwlending_addr.is_none() {
                             result.vwlending_addr = sub.vwlending_addr;
                         }
-                        for k in 0..4 {
-                            if result.vowel_transition[k] == 0 {
-                                result.vowel_transition[k] = sub.vowel_transition[k];
+                        for (have, &called) in result
+                            .vowel_transition
+                            .iter_mut()
+                            .zip(&sub.vowel_transition)
+                        {
+                            if *have == 0 {
+                                *have = called;
                             }
                         }
                     }
@@ -378,7 +374,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
             0 => {
                 // Group 0: check for i_CHANGE_PHONEME (opcode in high byte = 0x01)
                 let opcode = (instn >> 8) as u8;
-                if opcode == I_CHANGE_PHONEME as u8 {
+                if u16::from(opcode) == I_CHANGE_PHONEME {
                     // Record the target phoneme code (low byte); prefer last unconditional
                     result.change_phoneme_code = Some((instn & 0xff) as u8);
                 }
@@ -390,10 +386,7 @@ pub fn scan_phoneme(program: u16, phonindex: &[u8]) -> PhonemeExtract {
                 // data. C (synthdata.c): vt[k]=((prog0&0xff)<<16)+prog1,
                 //                        vt[k+1]=(prog2<<16)+prog3.
                 if pc + 3 < max_words {
-                    let w = |o: usize| {
-                        u16::from_le_bytes([phonindex[(pc + o) * 2], phonindex[(pc + o) * 2 + 1]])
-                            as u32
-                    };
+                    let w = |o: usize| u32::from(word_at(phonindex, pc + o));
                     let t0 = ((instn as u32 & 0xff) << 16) | w(1);
                     let t1 = (w(2) << 16) | w(3);
                     match (instn >> 8) & 0xf {
@@ -604,11 +597,9 @@ impl Default for Neighbours {
 /// Read a little-endian u16 word at word-index `i` (0 if out of bounds).
 #[inline]
 fn word_at(phonindex: &[u8], i: usize) -> u16 {
-    let b = i * 2;
-    if b + 1 < phonindex.len() {
-        u16::from_le_bytes([phonindex[b], phonindex[b + 1]])
-    } else {
-        0
+    match phonindex.get(i * 2..) {
+        Some([lo, hi, ..]) => u16::from_le_bytes([*lo, *hi]),
+        _ => 0,
     }
 }
 
@@ -671,8 +662,7 @@ where
     let mut vowel_transition: [u32; 4] = [0; 4];
 
     const N_RETURN: usize = 10;
-    let mut return_stack: [usize; N_RETURN] = [0; N_RETURN];
-    let mut n_return = 0usize;
+    let mut return_stack: Vec<usize> = Vec::with_capacity(N_RETURN);
 
     let mut pc = program as usize;
     let mut end_flag: i32 = 0;
@@ -718,7 +708,7 @@ where
                     pc += 1 + data.div_ceil(2); // header + ceil(data/2) UTF-8 words
                 } else {
                     let param = (instn & 0xff) as u8;
-                    match instn2 as u16 {
+                    match wrap_u16(instn2) {
                         I_CHANGE_PHONEME => {
                             change_phoneme = Some(param);
                             if phoneme_list_mode {
@@ -750,7 +740,7 @@ where
                 // synthesis time `tr` is NULL and the instruction is skipped.
                 if phoneme_list_mode
                     && instn2 < 8
-                    && stress_condition(nb, (instn2 & 7) as u16, 1, true, &lookup)
+                    && stress_condition(nb, wrap_u16(instn2 & 7), 1, true, &lookup)
                 {
                     change_phoneme = Some((instn & 0xff) as u8);
                     end_flag = 1; // change phoneme, exit
@@ -830,20 +820,19 @@ where
                 match instn2 {
                     1 => {
                         // Call another phoneme/procedure.
-                        if n_return < N_RETURN && data > 0 && data < max_words {
-                            return_stack[n_return] = pc + 2;
-                            n_return += 1;
+                        if return_stack.len() < N_RETURN && data > 0 && data < max_words {
+                            return_stack.push(pc + 2);
                             pc = data;
                         } else {
                             pc += 2;
                         }
                     }
                     2 => {
-                        result.pitch_env = data as u32;
+                        result.pitch_env = wrap_u32(data);
                         pc += 2;
                     }
                     3 => {
-                        result.amp_env = data as u32;
+                        result.amp_env = wrap_u32(data);
                         pc += 2;
                     }
                     _ => {
@@ -874,8 +863,12 @@ where
                 let idx = (hi4 - 0xb) as usize; // 0..4
                 let addr =
                     ((instn & 0xf) as u32) << 18 | ((word_at(phonindex, pc + 1) as u32) << 2);
-                sound_addr[idx] = addr;
-                sound_param[idx] = ((instn >> 4) & 0xff) as i8; // signed char
+                if let (Some(slot), Some(param)) =
+                    (sound_addr.get_mut(idx), sound_param.get_mut(idx))
+                {
+                    *slot = addr;
+                    *param = ((instn >> 4) & 0xff) as i8;
+                }
                 let after = word_at(phonindex, pc + 2);
                 if after != INSTN_CONTINUE {
                     if idx < 2 {
@@ -897,10 +890,11 @@ where
         }
 
         // Return from a called procedure/phoneme (mirrors the loop-bottom pop).
-        if end_flag == 1 && n_return > 0 {
-            end_flag = 0;
-            n_return -= 1;
-            pc = return_stack[n_return];
+        if end_flag == 1 {
+            if let Some(back) = return_stack.pop() {
+                end_flag = 0;
+                pc = back;
+            }
         }
     }
 
@@ -924,10 +918,14 @@ where
         result.vwlending_addr = Some(sound_addr[3]);
     }
     result.sound_addr = sound_addr;
-    result.sound_param = std::array::from_fn(|i| match i {
-        2 | 3 => sound_param[i] as i32,
-        _ => sound_param[i] as u8 as i32,
-    });
+    let [fmt, wav, vwlstart, vwlend, addwav] = sound_param;
+    result.sound_param = [
+        i32::from(fmt as u8),
+        i32::from(wav as u8),
+        i32::from(vwlstart),
+        i32::from(vwlend),
+        i32::from(addwav as u8),
+    ];
     result.change_phoneme_code = change_phoneme;
     result.vowel_transition = vowel_transition;
     result
@@ -1063,15 +1061,16 @@ fn phoneme_match_condition<F>(data: u16, ph: &PhonemeTab, check_endtype: bool, l
 where
     F: Fn(u8) -> Option<PhonemeTab>,
 {
-    if let Some(target) = lookup(data as u8) {
+    let data = wrap_u8(data);
+    if let Some(target) = lookup(data) {
         if target.mnemonic != 0 && target.mnemonic == ph.mnemonic {
             return true;
         }
     }
     if check_endtype && ph.typ == PH_VOWEL {
-        return data as u8 == ph.end_type; // prevPh() match on end_type
+        return data == ph.end_type; // prevPh() match on end_type
     }
-    data as u8 == ph.start_type // thisPh()/nextPh() match on start_type
+    data == ph.start_type // thisPh()/nextPh() match on start_type
 }
 
 fn attribute_condition<F>(
@@ -1232,7 +1231,9 @@ where
     match condition {
         4 /* STRESS_IS_PRIMARY */ => level >= wordstress as u16,
         3 /* STRESS_IS_SECONDARY */ => level > 3,
-        c => level < CONDITION_LEVEL[(c & 3) as usize],
+        c => CONDITION_LEVEL
+            .get((c & 3) as usize)
+            .is_some_and(|&limit| level < limit),
     }
 }
 
