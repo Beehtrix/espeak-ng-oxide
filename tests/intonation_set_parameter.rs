@@ -121,6 +121,7 @@ fn restored_tone_flags_leave_the_parameter_value() {
     assert_eq!(e.get_parameter(Parameter::Intonation), 256);
     fresh.set_intonation_state(None, 2);
     assert_eq!(fresh.get_parameter(Parameter::Intonation), 0);
+    assert!(!e.synth("Hello world.").expect("synth").0.is_empty());
 }
 
 /// The samples of the last of `texts`, spoken one call after another on one engine.

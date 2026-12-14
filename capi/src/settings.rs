@@ -216,6 +216,18 @@ impl Settings {
 mod tests {
     use super::*;
     use crate::ops::{MarkupReport, Rendered};
+    use crate::repo_data;
+
+    /// The repository data directory, or `None` when it is absent.
+    ///
+    /// # Panics
+    /// Panics when the path exists but is not a directory.
+    fn data_dir() -> Option<PathBuf> {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("espeak-ng-data");
+        repo_data::load_from(&dir, |d| Ok::<_, String>(d.to_path_buf()))
+    }
 
     fn markup(switched: Vec<bool>) -> Rendered {
         Rendered {
@@ -281,33 +293,29 @@ mod tests {
 
     #[test]
     fn build_engine_applies_intonation_like_c() {
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("espeak-ng-data");
-        if !data.is_dir() {
+        let Some(data) = data_dir() else {
             return;
-        }
+        };
         let mut s = Settings::new(data);
         assert!(s.set_param(PARAM_INTONATION, 2, false));
         let engine = s.build_engine().expect("engine");
         assert_eq!(engine.get_parameter(Parameter::Intonation), 2);
+        assert!(!engine.synth("Hello world.").expect("synth").0.is_empty());
     }
 
     /// C: `espeak_SetParameter(espeakINTONATION, 256)`, a `<voice xml:lang="pl">` (which has
     /// `intonation 2`) and `espeak_GetParameter(espeakINTONATION, 1)` give 256.
     #[test]
     fn voice_keyword_does_not_change_the_parameter_value() {
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("espeak-ng-data");
-        if !data.is_dir() {
+        let Some(data) = data_dir() else {
             return;
-        }
+        };
         let mut s = Settings::new(data);
         assert!(s.set_param(PARAM_INTONATION, 256, false));
         s.set_tone_flags(2);
         let engine = s.build_engine().expect("engine");
         assert_eq!(engine.get_parameter(Parameter::Intonation), 256);
+        assert!(!engine.synth("Hello world.").expect("synth").0.is_empty());
     }
 
     enum Op {
@@ -343,12 +351,9 @@ mod tests {
         const PL: &str = "<voice xml:lang=\"pl\">tak</voice>";
         use Op::{File as F, Intonation as I, Markup as M, Voice as V};
 
-        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("espeak-ng-data");
-        if !data.is_dir() {
+        let Some(data) = data_dir() else {
             return;
-        }
+        };
         let voice_file = TempVoiceFile(std::env::temp_dir().join(format!(
             "espeak_oxide_capi_intonation_{}",
             std::process::id()
